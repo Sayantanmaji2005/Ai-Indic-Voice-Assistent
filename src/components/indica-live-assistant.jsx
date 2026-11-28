@@ -151,16 +151,25 @@ export function IndicaLiveAssistant({
     }, [initAudioContext]);
 
     // =========================================================================
-    // 60FPS Flowing Undulating Audio Wave ("Laharata Hua") Animation
+    // Stable, Silky-Smooth Audio Wave & Core Glow Animation (Zero Flicker)
     // =========================================================================
     useEffect(() => {
         let isRunning = true;
+        let lastTimestamp = 0;
+        let smoothLevel = 0.08;
         const dataArray = new Uint8Array(32);
 
-        const animateWaveform = () => {
+        const animateWaveform = (timestamp) => {
             if (!isRunning) return;
 
-            let currentLevel = 0;
+            // Stable 30FPS frame pacing to eliminate micro-jitter and React state thrashing
+            if (timestamp - lastTimestamp < 32) {
+                animationFrameRef.current = requestAnimationFrame(animateWaveform);
+                return;
+            }
+            lastTimestamp = timestamp;
+
+            let targetLevel = 0.08;
             if (stateRef.current === "listening" && analyserRef.current) {
                 analyserRef.current.getByteFrequencyData(dataArray);
                 let sum = 0;
@@ -168,40 +177,43 @@ export function IndicaLiveAssistant({
                     sum += dataArray[i];
                 }
                 const avg = sum / 18;
-                currentLevel = Math.min(1, Math.max(0, avg / 120));
+                targetLevel = Math.min(1, Math.max(0, avg / 120));
 
-                if (currentLevel > 0.08) {
+                if (targetLevel > 0.08) {
                     userSpokeRef.current = true;
                 }
             } else if (stateRef.current === "speaking") {
-                // Energetic speaking modulation when Indica is talking
-                const time = Date.now() / 90;
-                currentLevel = 0.45 + 0.35 * Math.sin(time);
+                // Calming, gentle breathing oscillation (Zero vibrating flicker)
+                const time = Date.now() / 420;
+                targetLevel = 0.4 + 0.25 * Math.sin(time);
             } else if (stateRef.current === "thinking") {
-                currentLevel = 0.35;
+                const time = Date.now() / 550;
+                targetLevel = 0.28 + 0.12 * Math.sin(time);
             }
 
-            setAudioVolume((prev) => prev * 0.4 + currentLevel * 0.6);
+            // Exponential smoothing (low-pass filter) to eliminate rapid flickering spikes
+            smoothLevel = smoothLevel * 0.72 + targetLevel * 0.28;
+            setAudioVolume(smoothLevel);
 
-            // Flowing wave time variable
-            const time = Date.now() / 220;
+            // Flowing, calm wave time variable
+            const time = Date.now() / 500;
 
             // Generate flowing wave heights for Left Bars
             const newLeft = BASE_WAVE_ENVELOPE.map((baseH, i) => {
-                const wavePhase = time + i * 0.42;
-                const waveUndulation = Math.sin(wavePhase) * (6 + currentLevel * 20);
-                const voiceSurge = currentLevel * 32 * Math.sin((i / 16) * Math.PI);
-                const computed = baseH * (0.65 + currentLevel * 1.35) + waveUndulation + voiceSurge;
-                return Math.max(4, Math.min(76, Math.round(computed)));
+                const wavePhase = time + i * 0.38;
+                const waveUndulation = Math.sin(wavePhase) * (4 + smoothLevel * 14);
+                const voiceSurge = smoothLevel * 24 * Math.sin((i / 16) * Math.PI);
+                const computed = baseH * (0.75 + smoothLevel * 1.1) + waveUndulation + voiceSurge;
+                return Math.max(4, Math.min(74, Math.round(computed)));
             });
 
             // Generate flowing wave heights for Right Bars
             const newRight = BASE_WAVE_ENVELOPE.map((baseH, i) => {
-                const wavePhase = time - i * 0.42;
-                const waveUndulation = Math.sin(wavePhase) * (6 + currentLevel * 20);
-                const voiceSurge = currentLevel * 32 * Math.sin((i / 16) * Math.PI);
-                const computed = baseH * (0.65 + currentLevel * 1.35) + waveUndulation + voiceSurge;
-                return Math.max(4, Math.min(76, Math.round(computed)));
+                const wavePhase = time - i * 0.38;
+                const waveUndulation = Math.sin(wavePhase) * (4 + smoothLevel * 14);
+                const voiceSurge = smoothLevel * 24 * Math.sin((i / 16) * Math.PI);
+                const computed = baseH * (0.75 + smoothLevel * 1.1) + waveUndulation + voiceSurge;
+                return Math.max(4, Math.min(74, Math.round(computed)));
             });
 
             setLeftBarHeights(newLeft);
@@ -903,8 +915,8 @@ export function IndicaLiveAssistant({
                         <div
                             className="indica-orb-ambient-halo"
                             style={{
-                                transform: `scale(${1 + audioVolume * 0.35})`,
-                                boxShadow: `0 0 ${haloSpread}px 14px rgba(211, 91, 55, ${0.28 + audioVolume * 0.4})`,
+                                transform: `scale(${1 + audioVolume * 0.18}) translateZ(0)`,
+                                opacity: 0.7 + audioVolume * 0.3,
                             }}
                         />
 
@@ -912,9 +924,9 @@ export function IndicaLiveAssistant({
                         <div className="indica-orb-bevel-ring">
                             <div className="indica-orb-neon-ring">
                                 <div
-                                    className={`indica-orb-navy-core ${state === "speaking" ? "is-speaking" : ""}`}
+                                    className="indica-orb-navy-core"
                                     style={{
-                                        transform: `scale(${coreScale})`,
+                                        transform: `scale(${1 + audioVolume * 0.1}) translateZ(0)`,
                                     }}
                                 >
                                     <Mic size={36} strokeWidth={2.2} className="indica-core-mic-icon" />

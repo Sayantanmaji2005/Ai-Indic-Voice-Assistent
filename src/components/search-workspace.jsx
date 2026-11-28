@@ -322,7 +322,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
               aria-label="Launch Your Live Assistant"
             >
               <span className="live-assistant-status-dot" />
-              <span>Say &ldquo;Hay Indica&rdquo; or Launch Assistant</span>
+              <span className="launch-btn-desktop-text">Say &ldquo;Hay Indica&rdquo; or Launch Assistant</span>
+              <span className="launch-btn-mobile-text">Live Voice</span>
               <ChevronRight size={14} strokeWidth={2.2} className="live-assistant-arrow-icon" />
             </button>
             <button type="button" onClick={handleGoHome} className="help-button" title="Home - Return to Landing Page" aria-label="Home">

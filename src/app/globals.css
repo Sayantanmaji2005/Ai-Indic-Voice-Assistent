@@ -787,11 +787,25 @@ a {
   flex-shrink: 0;
 }
 
+.launch-btn-mobile-text {
+  display: none;
+}
+
 @media (max-width: 640px) {
+  .launch-btn-desktop-text {
+    display: none;
+  }
+  .launch-btn-mobile-text {
+    display: inline;
+    font-weight: 600;
+  }
   .launch-live-assistant-btn {
-    padding: 6px 12px;
+    padding: 6px 11px;
     font-size: 12px;
     gap: 6px;
+  }
+  .launch-live-assistant-btn .live-assistant-arrow-icon {
+    display: none;
   }
 }
 
@@ -4723,8 +4737,26 @@ a {
     padding: 16px 14px 36px;
   }
   .content:not(.has-results) {
-    padding: 16px 14px 20px;
-    justify-content: center;
+    padding: 14px 14px 95px !important;
+    justify-content: flex-start !important;
+  }
+  .pro-workspace-hero {
+    margin-bottom: 18px !important;
+  }
+  .pro-greeting-pill {
+    padding: 4px 12px !important;
+    font-size: 10.5px !important;
+    margin-bottom: 12px !important;
+  }
+  .pro-workspace-title {
+    font-size: clamp(24px, 6.8vw, 32px) !important;
+    line-height: 1.15 !important;
+    margin-bottom: 10px !important;
+  }
+  .pro-workspace-subtitle {
+    font-size: 13.5px !important;
+    line-height: 1.45 !important;
+    margin-bottom: 6px !important;
   }
   .headline-block h1 {
     font-size: clamp(28px, 8vw, 36px);
@@ -9009,6 +9041,28 @@ a {
   animation: launcherEntrance 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@media (max-width: 640px) {
+  .aesthetic-floating-corner-launcher {
+    bottom: 18px;
+    right: 18px;
+  }
+  .floating-launcher-btn {
+    padding: 8px !important;
+    border-radius: 50% !important;
+    width: 48px !important;
+    height: 48px !important;
+    justify-content: center !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22) !important;
+  }
+  .floating-launcher-content {
+    display: none !important;
+  }
+  .floating-mic-circle {
+    width: 32px !important;
+    height: 32px !important;
+  }
+}
+
 @keyframes launcherEntrance {
   from { opacity: 0; transform: translateY(20px) scale(0.9); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -9390,8 +9444,11 @@ a {
   min-height: 5px;
   border-radius: 9999px;
   background: linear-gradient(180deg, #0b252a 0%, #d35b37 100%);
-  box-shadow: 0 0 6px rgba(211, 91, 55, 0.25);
-  transition: height 0.04s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.1s ease;
+  box-shadow: 0 0 6px rgba(211, 91, 55, 0.2);
+  transition: height 0.1s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.12s ease;
+  transform: translateZ(0);
+  will-change: height, opacity;
+  backface-visibility: hidden;
   flex-shrink: 0;
 }
 
@@ -9418,10 +9475,12 @@ a {
   position: absolute;
   inset: -14px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(211, 91, 55, 0.28) 0%, rgba(11, 37, 42, 0.12) 50%, transparent 70%);
-  filter: blur(14px);
+  background: radial-gradient(circle, rgba(211, 91, 55, 0.32) 0%, rgba(245, 158, 11, 0.16) 45%, transparent 70%);
+  box-shadow: 0 0 42px 10px rgba(211, 91, 55, 0.26);
   pointer-events: none;
-  transition: transform 0.1s ease-out, box-shadow 0.15s ease;
+  transform: translateZ(0);
+  will-change: transform, opacity;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
 }
 
 /* Beveled Outer Ring */
@@ -9464,11 +9523,9 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.08s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.indica-orb-navy-core.is-speaking {
-  animation: corePulseSpeaking 1.2s infinite alternate;
+  transform: translateZ(0);
+  will-change: transform;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .indica-core-mic-icon {
@@ -9871,7 +9928,13 @@ a {
 @media (max-width: 680px) {
   .pro-suggestions-grid {
     grid-template-columns: 1fr;
-    gap: 10px;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .pro-suggestion-card {
+    padding: 12px 14px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
   }
 }
 
