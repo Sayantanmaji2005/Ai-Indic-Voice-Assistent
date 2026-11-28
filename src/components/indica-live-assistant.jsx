@@ -31,6 +31,17 @@ export function IndicaLiveAssistant({
     const [currentUserText, setCurrentUserText] = useState("");
     const [currentAiText, setCurrentAiText] = useState("");
     const [conversationHistory, setConversationHistory] = useState([]);
+    const chatScrollRef = useRef(null);
+
+    // Auto-scroll conversation stream to latest turn smoothly
+    useEffect(() => {
+        if (chatScrollRef.current) {
+            chatScrollRef.current.scrollTo({
+                top: chatScrollRef.current.scrollHeight,
+                behavior: "smooth",
+            });
+        }
+    }, [conversationHistory, currentUserText, currentAiText]);
 
     // Live search grounding states
     const [liveSearchSources, setLiveSearchSources] = useState([]);
@@ -767,94 +778,39 @@ export function IndicaLiveAssistant({
 
     return (
         <div className="indica-live-aesthetic-wrapper">
-            {/* Top-Left Soft Cyan Wave Ribbon */}
-            <svg
-                className="indica-bg-wave-top-left"
-                viewBox="0 0 700 450"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                preserveAspectRatio="none"
-            >
-                <path
-                    d="M-50,0 C150,180 320,80 520,160 C640,210 700,280 720,340 L720,0 Z"
-                    fill="url(#topWaveGrad)"
-                    opacity="0.65"
-                />
-                <path
-                    d="M-50,0 C120,240 280,140 460,220 C580,270 650,330 680,410 L680,0 Z"
-                    fill="url(#topWaveGrad2)"
-                    opacity="0.35"
-                />
-                <defs>
-                    <linearGradient id="topWaveGrad" x1="0" y1="0" x2="600" y2="300" gradientUnits="userSpaceOnUse">
-                        <stop stopColor="#bae6fd" stopOpacity="0.8" />
-                        <stop offset="1" stopColor="#e0f2fe" stopOpacity="0.05" />
-                    </linearGradient>
-                    <linearGradient id="topWaveGrad2" x1="0" y1="0" x2="600" y2="400" gradientUnits="userSpaceOnUse">
-                        <stop stopColor="#7dd3fc" stopOpacity="0.6" />
-                        <stop offset="1" stopColor="#f0f9ff" stopOpacity="0" />
-                    </linearGradient>
-                </defs>
-            </svg>
-
-            {/* Bottom-Right Navy Ribbon Waves with Golden Line Accent */}
-            <svg
-                className="indica-bg-wave-bottom-right"
-                viewBox="0 0 900 450"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                preserveAspectRatio="none"
-            >
-                <path
-                    d="M0,450 C320,380 480,440 640,320 C760,230 840,160 920,120"
-                    stroke="#f59e0b"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    opacity="0.9"
-                />
-                <path
-                    d="M0,450 C320,380 480,440 640,320 C760,230 840,160 920,120 L920,450 Z"
-                    fill="url(#bottomWaveGrad1)"
-                />
-                <path
-                    d="M120,450 C400,420 540,460 700,380 C800,320 860,260 920,220 L920,450 Z"
-                    fill="url(#bottomWaveGrad2)"
-                    opacity="0.95"
-                />
-                <defs>
-                    <linearGradient id="bottomWaveGrad1" x1="500" y1="200" x2="900" y2="450" gradientUnits="userSpaceOnUse">
-                        <stop stopColor="#0284c7" />
-                        <stop offset="0.5" stopColor="#0c4a6e" />
-                        <stop offset="1" stopColor="#082f49" />
-                    </linearGradient>
-                    <linearGradient id="bottomWaveGrad2" x1="600" y1="300" x2="900" y2="450" gradientUnits="userSpaceOnUse">
-                        <stop stopColor="#075985" />
-                        <stop offset="1" stopColor="#0a2540" />
-                    </linearGradient>
-                </defs>
-            </svg>
+            {/* Ambient Editorial Acoustic Mesh & Warm Dune Glow */}
+            <div className="indica-live-ambient-backdrop" />
+            <div className="indica-live-acoustic-rings" />
 
             {/* TOP BAR */}
             <header className="indica-live-aesthetic-header">
-                {/* Top-Left Floating Pill Card */}
-                <div className="indica-live-ref-card">
-                    <div className="indica-live-ref-logo-wrap">
-                        <Image
-                            src="/indica-symbol.png"
-                            alt="Indica AI"
-                            width={36}
-                            height={36}
-                            className="indica-live-ref-logo-img"
-                            priority
-                        />
-                    </div>
-                    <div className="indica-live-ref-text-col">
-                        <div className="indica-live-ref-brand-name">
-                            <span className="brand-navy">Indic</span>
-                            <span className="brand-gold">a</span>
-                        </div>
-                        <span className="indica-live-ref-brand-sub">AI VOICE ASSISTANT</span>
-                    </div>
+                {/* Designer Pure Typographic Wordmark */}
+                <div
+                    className="designer-brand-wordmark live-brand-pill"
+                    onClick={onClose}
+                    style={{ cursor: "pointer" }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Return / Close Live Assistant"
+                >
+                    <span className="wordmark-main">
+                        Indic<span className="wordmark-highlight">a</span>
+                    </span>
+                    <span className="wordmark-badge">LIVE AI</span>
+                </div>
+
+                {/* Central Status Pill */}
+                <div className="indica-live-agent-pill" title={`Indica - ${activeAgent.language} Voice Companion`}>
+                    <span className="indica-agent-dot" />
+                    <span className="indica-agent-name">
+                        {state === "speaking" ? "Indica Speaking" : state === "thinking" ? "Indica Reasoning" : "Listening..."}
+                    </span>
+                    <span className="indica-agent-sep">•</span>
+                    <span className="indica-agent-lang">
+                        {selectedLanguage === "auto" && detectedLangCode
+                            ? `${languageByCode(detectedLangCode).nativeLabel} Voice`
+                            : `${activeAgent.nativeLanguage} Voice`}
+                    </span>
                 </div>
 
                 {/* Top-Right Controls */}
@@ -892,7 +848,7 @@ export function IndicaLiveAssistant({
                                                 <span className="font-semibold text-slate-800">{l.nativeLabel}</span>
                                                 <span className="text-xs text-slate-500">({l.label})</span>
                                             </div>
-                                            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-100">
+                                            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                                                 {l.script}
                                             </span>
                                         </div>
@@ -928,14 +884,14 @@ export function IndicaLiveAssistant({
                                     className={`indica-sound-bar ${isDot ? "bar-dot" : ""}`}
                                     style={{
                                         height: `${h}px`,
-                                        opacity: Math.max(0.5, 0.45 + (h / 76) * 0.55),
+                                        opacity: Math.max(0.4, 0.35 + (h / 76) * 0.65),
                                     }}
                                 />
                             );
                         })}
                     </div>
 
-                    {/* CENTRAL LIVING GLOWING ORB */}
+                    {/* CENTRAL LIVING ACOUSTIC ORB */}
                     <div
                         className="indica-live-orb-button-wrap"
                         onClick={handleOrbClick}
@@ -943,27 +899,25 @@ export function IndicaLiveAssistant({
                         tabIndex={0}
                         title={state === "speaking" ? "Tap to interrupt" : "Tap to speak / send"}
                     >
-                        {/* Outer Soft Cyan Ambient Glow Halo */}
+                        {/* Outer Soft Golden Ambient Glow Halo */}
                         <div
                             className="indica-orb-ambient-halo"
                             style={{
                                 transform: `scale(${1 + audioVolume * 0.35})`,
-                                boxShadow: `0 0 ${haloSpread}px 14px rgba(56, 189, 248, ${0.35 + audioVolume * 0.45})`,
+                                boxShadow: `0 0 ${haloSpread}px 14px rgba(211, 91, 55, ${0.28 + audioVolume * 0.4})`,
                             }}
                         />
 
                         {/* Beveled Outer Ring */}
                         <div className="indica-orb-bevel-ring">
-                            {/* Inner Cyan Glowing Neon Rim */}
                             <div className="indica-orb-neon-ring">
-                                {/* Deep Navy Gradient Core Sphere */}
                                 <div
                                     className={`indica-orb-navy-core ${state === "speaking" ? "is-speaking" : ""}`}
                                     style={{
                                         transform: `scale(${coreScale})`,
                                     }}
                                 >
-                                    <Mic size={38} strokeWidth={2.4} className="indica-core-mic-icon" />
+                                    <Mic size={36} strokeWidth={2.2} className="indica-core-mic-icon" />
                                 </div>
                             </div>
                         </div>
@@ -979,7 +933,7 @@ export function IndicaLiveAssistant({
                                     className={`indica-sound-bar ${isDot ? "bar-dot" : ""}`}
                                     style={{
                                         height: `${h}px`,
-                                        opacity: Math.max(0.5, 0.45 + (h / 76) * 0.55),
+                                        opacity: Math.max(0.4, 0.35 + (h / 76) * 0.65),
                                     }}
                                 />
                             );
@@ -987,47 +941,80 @@ export function IndicaLiveAssistant({
                     </div>
                 </div>
 
-                {/* ACTIVE DEDICATED AI VOICE AGENT PILL */}
-                <div className="indica-live-agent-pill" title={`Indica - ${activeAgent.language} Voice Companion`}>
-                    <span className="indica-agent-dot" style={{ backgroundColor: activeAgent.avatarColor || "#0284c7" }} />
-                    <span className="indica-agent-name">Indica</span>
-                    <span className="indica-agent-sep">•</span>
-                    <span className="indica-agent-lang">
-                        {selectedLanguage === "auto" && detectedLangCode
-                            ? `✨ ${languageByCode(detectedLangCode).nativeLabel} Voice`
-                            : `${activeAgent.nativeLanguage} Voice`}
-                    </span>
-                </div>
-
-                {/* TYPOGRAPHY HEADINGS */}
+                {/* TYPOGRAPHY HEADINGS (Didone Editorial Luxury) */}
                 <div className="indica-live-text-stack">
-                    <h2 className="indica-live-hero-title">{heroTitle}</h2>
+                    <h2 className="indica-live-hero-title">
+                        {state === "speaking" ? (
+                            <>Indica is <span className="editorial-serif-italic">Speaking</span></>
+                        ) : state === "thinking" ? (
+                            <>Indica is <span className="editorial-serif-italic">Reasoning...</span></>
+                        ) : isMuted ? (
+                            <>Microphone <span className="editorial-serif-italic">Muted</span></>
+                        ) : (
+                            <>Indica is <span className="editorial-serif-italic">Listening...</span></>
+                        )}
+                    </h2>
                     <p className="indica-live-hero-subtitle">{heroSubtitle}</p>
                 </div>
 
-                {/* LIVE SPOKEN DIALOGUE SUBTITLES + LIVE SEARCH GROUNDING CARD */}
-                {showTranscript && (currentUserText || currentAiText) && (
-                    <div className="indica-live-speech-card">
-                        {state === "speaking" && currentAiText && (
-                            <div className="indica-speech-ai-row">
-                                <span className="indica-speech-tag-ai">
-                                    Indica
-                                </span>
-                                <p className="indica-speech-text-ai">{currentAiText}</p>
-                            </div>
-                        )}
-                        {(state === "listening" || state === "thinking") && currentUserText && (
-                            <div className="indica-speech-user-row">
-                                <span className="indica-speech-tag-user">You</span>
-                                <p className="indica-speech-text-user">{currentUserText}</p>
-                            </div>
-                        )}
+                {/* LIVE DYNAMIC CONVERSATION STREAM (HUMAN & SMOOTH STREAMING) */}
+                {showTranscript && (
+                    <div className="indica-live-dialogue-wrapper">
+                        <div ref={chatScrollRef} className="indica-live-dialogue-stream">
+                            {conversationHistory.length === 0 && !currentUserText && !currentAiText ? (
+                                <div className="indica-dialogue-empty-hint">
+                                    <Sparkles size={15} className="hint-icon" />
+                                    <span>Speak naturally in any Indian language. Indica listens, reasons, and converses with human warmth.</span>
+                                </div>
+                            ) : (
+                                <>
+                                    {conversationHistory.map((turn, idx) => (
+                                        <div
+                                            key={`hist-${idx}`}
+                                            className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}
+                                        >
+                                            <div className="turn-header">
+                                                <span className="turn-author">
+                                                    {turn.role === "user" ? "You" : "Indica"}
+                                                </span>
+                                            </div>
+                                            <p className="turn-bubble">{turn.content}</p>
+                                        </div>
+                                    ))}
+
+                                    {/* Active Live Turn while Speaking */}
+                                    {(state === "listening" || state === "thinking") && currentUserText && (
+                                        <div className="indica-dialogue-turn turn-user is-active-turn">
+                                            <div className="turn-header">
+                                                <span className="turn-author">You</span>
+                                                <span className="live-streaming-indicator">
+                                                    <span className="streaming-dot" /> Speaking...
+                                                </span>
+                                            </div>
+                                            <p className="turn-bubble">{currentUserText}</p>
+                                        </div>
+                                    )}
+
+                                    {state === "speaking" && currentAiText && (
+                                        <div className="indica-dialogue-turn turn-assistant is-active-turn">
+                                            <div className="turn-header">
+                                                <span className="turn-author">Indica</span>
+                                                <span className="live-streaming-indicator">
+                                                    <span className="streaming-dot" /> Voice Response
+                                                </span>
+                                            </div>
+                                            <p className="turn-bubble">{currentAiText}</p>
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                        </div>
 
                         {/* Live Search Engine Grounding & Chat Workspace Integration */}
                         {liveSearchSources.length > 0 && (
                             <div className="indica-live-grounding-row">
                                 <div className="indica-live-source-pill">
-                                    <Globe size={13} className="text-sky-500" />
+                                    <Globe size={13} />
                                     <span>Grounded with {liveSearchSources.length} Live Web Sources</span>
                                 </div>
                                 <button
@@ -1052,7 +1039,7 @@ export function IndicaLiveAssistant({
                         type="button"
                         className={`indica-live-dock-btn ${showTranscript ? "active" : ""}`}
                         onClick={() => setShowTranscript(!showTranscript)}
-                        title={showTranscript ? "Hide subtitles" : "Show subtitles"}
+                        title={showTranscript ? "Hide live conversation" : "Show live conversation"}
                     >
                         <MessageSquare size={18} />
                     </button>

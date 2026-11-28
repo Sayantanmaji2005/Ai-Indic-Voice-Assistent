@@ -29,14 +29,18 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({ currentQuery,
     return (<aside className={`gpt-sidebar ${isOpen ? "sidebar-open" : "sidebar-collapsed"}`}>
       {/* Top Header Row */}
       <div className="gpt-sidebar-header">
-        <div className="gpt-brand-title" onClick={onReturnHome} style={{ cursor: onReturnHome ? "pointer" : "default" }} role="button" tabIndex={0} aria-label="Indica AI Voice Assistant">
-          <Image src="/indica-symbol.png" alt="Indica Emblem" width={42} height={32} className="gpt-brand-icon" priority/>
-          <div className="gpt-brand-text-block">
-            <span className="indica-logo-title">
-              <span className="logo-color-navy">Indic</span><span className="logo-color-gold">a</span>
-            </span>
-            <span className="indica-logo-subtitle">AI VOICE ASSISTANT</span>
-          </div>
+        <div
+          className="designer-brand-wordmark"
+          onClick={onReturnHome}
+          style={{ cursor: onReturnHome ? "pointer" : "default" }}
+          role="button"
+          tabIndex={0}
+          aria-label="Indica AI Voice Assistant"
+        >
+          <span className="wordmark-main">
+            Indic<span className="wordmark-highlight">a</span>
+          </span>
+          <span className="wordmark-badge">AI</span>
         </div>
         <div className="gpt-header-actions">
           <button className="gpt-icon-btn" onClick={() => setIsSearchingHistory(!isSearchingHistory)} title="Search chats" aria-label="Search chats">

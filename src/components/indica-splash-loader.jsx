@@ -14,13 +14,14 @@ export function IndicaSplashLoader({ onComplete }) {
         onCompleteRef.current = onComplete;
     }, [onComplete]);
 
+    // Exact titlecase matching designer wordmark: Indic + terracotta a
     const letters = [
         { char: "I", isAccent: false },
-        { char: "N", isAccent: false },
-        { char: "D", isAccent: false },
-        { char: "I", isAccent: false },
-        { char: "C", isAccent: false },
-        { char: "A", isAccent: true },
+        { char: "n", isAccent: false },
+        { char: "d", isAccent: false },
+        { char: "i", isAccent: false },
+        { char: "c", isAccent: false },
+        { char: "a", isAccent: true },
     ];
 
     const finish = useCallback(() => {
@@ -29,84 +30,62 @@ export function IndicaSplashLoader({ onComplete }) {
         setIsFadingOut(true);
         setTimeout(() => {
             setIsVisible(false);
-            if (typeof window !== "undefined") {
-                try {
-                    sessionStorage.setItem("indica_splash_shown", "1");
-                } catch {
-                    // ignore
-                }
-            }
             if (onCompleteRef.current) {
                 onCompleteRef.current();
             }
-        }, 250);
+        }, 500); // 500ms smooth fadeout to complete 4 seconds
     }, []);
 
     useEffect(() => {
-        // If already shown in this tab session, skip immediately
-        if (typeof window !== "undefined") {
-            try {
-                if (sessionStorage.getItem("indica_splash_shown") === "1") {
-                    setIsVisible(false);
-                    if (onCompleteRef.current) onCompleteRef.current();
-                    return;
-                }
-            } catch {
-                // ignore
-            }
-        }
-
         const timers = [];
 
-        // Fast & smooth letter-by-letter reveal (total ~600ms)
+        // Staggered letter-by-letter reveal across 4.0 seconds total duration
+        // Letter 1 (I): 350ms
+        // Letter 2 (n): 800ms
+        // Letter 3 (d): 1250ms
+        // Letter 4 (i): 1700ms
+        // Letter 5 (c): 2150ms
+        // Letter 6 (a): 2600ms
         letters.forEach((_, index) => {
             const t = setTimeout(() => {
                 setRevealedCount(index + 1);
-            }, 80 + index * 90); // 80ms, 170ms, 260ms, 350ms, 440ms, 530ms
+            }, 350 + index * 450);
             timers.push(t);
         });
 
         // Mark all letters complete
         const allDoneTimer = setTimeout(() => {
             setIsAllRevealed(true);
-        }, 650);
+        }, 2750);
         timers.push(allDoneTimer);
 
-        // Quick clean exit
-        const exitTimer = setTimeout(() => {
+        // Smooth fadeout trigger at 3.5s, finishing fully at 4.0s
+        const fadeOutTimer = setTimeout(() => {
             finish();
-        }, 1100);
-        timers.push(exitTimer);
+        }, 3500);
+        timers.push(fadeOutTimer);
 
-        // Absolute fail-safe: Force dismiss after 1.6s under any circumstances
-        const hardSafetyTimer = setTimeout(() => {
+        // Safety hard finish at 4.0s
+        const hardFinishTimer = setTimeout(() => {
             finish();
-        }, 1600);
-        timers.push(hardSafetyTimer);
+        }, 4000);
+        timers.push(hardFinishTimer);
 
         return () => {
             timers.forEach(clearTimeout);
         };
-    }, [finish]); // Only depends on stable finish callback
+    }, [finish]);
 
     if (!isVisible) return null;
 
     return (
         <div
             className={`indica-aesthetic-splash-screen ${isFadingOut ? "aesthetic-splash-fade-out" : ""}`}
-            onClick={finish}
-            role="button"
-            tabIndex={0}
-            title="Click to skip"
-            aria-label="Indica loading - Click to skip"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading Indica"
         >
-            {/* Subtle 2D Dot Texture Background */}
-            <div className="aesthetic-splash-grid-bg" />
-
-            {/* Ambient warm sunset glow aura behind the brand name */}
-            <div className="aesthetic-splash-ambient-glow" />
-
-            {/* Main Container: The big designer brand name */}
+            {/* Pure white background with dead-center brand name only */}
             <div className="aesthetic-splash-content">
                 <h1 className={`aesthetic-splash-brand-title ${isAllRevealed ? "brand-title-all-revealed" : ""}`}>
                     {letters.map((item, index) => {

@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -12,6 +13,7 @@ import {
   Pause,
   Play,
   Plus,
+  Minus,
   Radio,
   ShieldCheck,
   Zap,
@@ -21,13 +23,8 @@ import {
   AudioWaveform,
   Cpu,
   Layers,
-  Compass,
-  MessageSquareQuote,
-  Activity,
   ScanLine,
-  Lock,
   Workflow,
-  Sparkle,
   Code2,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -71,7 +68,7 @@ const SAMPLE_PROMPTS = [
     category: "Real-time Digest",
   },
   {
-    text: "హైదరాబాద్‌లో ఈరోజు తాజా వাতావరణం ఎలా ఉంది?",
+    text: "హైదరాబాద్‌లో ఈరోజు తాజా వాతావరణం ఎలా ఉంది?",
     lang: "te",
     label: "తెలుగు",
     region: "Telangana & AP",
@@ -85,78 +82,66 @@ const SAMPLE_PROMPTS = [
     label: "मराठी",
     region: "Maharashtra",
     audioResponse:
-      "मुंबईत आज हवामान उष्ण व दमট राहील. वेस्टर्न आणि सेंट्रल लोकल सेवा सर्वसाधारण वेळापत्रकानुसार सुरळीत सुरू आहेत.",
+      "मुंबईत आज हवामान उष्ण व दमट राहील. वेस्टर्न आणि सेंट्रल लोकल सेवा सर्वसाधारण वेळापत्रकानुसार सुरळीत सुरू आहेत.",
     category: "Metropolitan Life",
   },
 ];
 
-const BENTO_FEATURES = [
+const DIGITAL_WORKERS = [
   {
-    icon: Globe2,
-    tag: "NATIVE LINGUISTICS",
-    title: "Dialects & Code-Switching,",
-    titleItalic: "zero friction.",
-    description:
-      "From colloquial Delhi Hinglish to pure rural Bengali and Tanglish, Indica's acoustic models eliminate accent penalties and awkward mishears.",
-    badge: "99.4% Accuracy",
-    visualType: "dialects",
+    id: "aarav",
+    name: "Aarav",
+    role: "Hindi & North Regional Specialist",
+    tag: "Colloquial Dialects",
+    accent: "Awadhi, Bhojpuri & Hinglish",
+    speed: "170ms",
+    image: "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80",
+    bio: "Understands authentic northern colloquial phrasing, code-switching, and regional idioms with zero transliteration lag.",
+    sampleQuery: "आज 24 कैरेट सोने का भाव और बाजार की स्थिति क्या है?",
+    lang: "hi",
   },
   {
-    icon: ScanLine,
-    tag: "MULTIMODAL REASONING",
-    title: "Smart Document & OCR Scanner,",
-    titleItalic: "human insight.",
-    description:
-      "Upload medical lab reports, resumes, bills, or handwriting. Indica extracts every detail and speaks a compassionate explanation in your language.",
-    badge: "100% Offline OCR",
-    visualType: "multimodal",
+    id: "ananya",
+    name: "Ananya",
+    role: "Bengali & Multimodal Medical Lead",
+    tag: "Clinical & OCR",
+    accent: "Kolkata & Eastern Dialects",
+    speed: "165ms",
+    image: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=800&q=80",
+    bio: "Specializes in patient prescriptions, lab reports, and complex documents, explaining every detail with human empathy.",
+    sampleQuery: "কলকাতার বর্তমান প্রধান খবর এবং আবহাওয়া বলো।",
+    lang: "bn",
   },
   {
-    icon: AudioWaveform,
-    tag: "ACOUSTIC INTELLIGENCE",
-    title: "Instant Neural Speech,",
-    titleItalic: "human cadence.",
-    description:
-      "Zero robot stutter. Ultra-low latency voice synthesis that responds in under 180ms with natural breathing pauses and comforting intonation.",
-    badge: "< 180ms Latency",
-    visualType: "latency",
+    id: "kavitha",
+    name: "Kavitha",
+    role: "Tamil & Enterprise Operations",
+    tag: "Corporate & Law",
+    accent: "Pure Dravidian Phonetics",
+    speed: "185ms",
+    image: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80",
+    bio: "Trained on high-speed enterprise turn-taking, regulatory synthesis, and natural Tamil phonetics without accent distortion.",
+    sampleQuery: "இன்றைய வானிலை மற்றும் முக்கிய செய்திகள் என்ன?",
+    lang: "ta",
   },
   {
-    icon: ShieldCheck,
-    tag: "EPHEMERAL PRIVACY",
-    title: "Zero Data Retention,",
-    titleItalic: "RAM-only vault.",
-    description:
-      "Audio is processed in encrypted memory buffers and wiped instantly. Your personal medical reports, resumes, and voiceprints are never retained.",
-    badge: "Zero Retention",
-    visualType: "shield",
-  },
-  {
-    icon: Zap,
-    tag: "REAL-TIME GROUNDING",
-    title: "Live Web Evidence,",
-    titleItalic: "zero hallucination.",
-    description:
-      "Autonomous multi-engine search cross-references live news, weather, cricket scores, and market prices with verified source citations.",
-    badge: "Live Web Engine",
-    visualType: "grounding",
-  },
-  {
-    icon: Workflow,
-    tag: "HANDS-FREE ACTIONS",
-    title: "Natural Voice Workflows,",
-    titleItalic: "real results.",
-    description:
-      "Manage daily reminders, draft bilingual emails, inspect technical specs, and summarize long papers entirely through spoken conversation.",
-    badge: "Full Automation",
-    visualType: "actions",
+    id: "dev",
+    name: "Dev",
+    role: "Gujarati & Market Operations",
+    tag: "Commerce & Trade",
+    accent: "Western Indic Business",
+    speed: "175ms",
+    image: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=800&q=80",
+    bio: "Automates real-time commodity monitoring, bilingual trade correspondence, and voice-to-spreadsheet pipelines.",
+    sampleQuery: "Plan my day around the weather and meetings.",
+    lang: "en",
   },
 ];
 
 const METRICS_LIST = [
   { value: "13+", label: "Scheduled Indian Languages", hint: "Native accents, zero transliteration lag" },
-  { value: "<180ms", label: "Streaming Audio Latency", hint: "Faster than human turn-taking" },
-  { value: "100%", label: "Private Ephemeral RAM", hint: "Zero voice retention or public training" },
+  { value: "< 180ms", label: "Streaming Audio Latency", hint: "Faster than human conversational turn-taking" },
+  { value: "100%", label: "Private Ephemeral RAM", hint: "Zero voice retention or public model training" },
   { value: "99.4%", label: "Hinglish & Dialect Accuracy", hint: "Trained on authentic colloquial speech" },
 ];
 
@@ -197,36 +182,6 @@ const session = await indica.voice.startSession({
   }'`,
 };
 
-const TESTIMONIALS = [
-  {
-    quote:
-      "Having an AI that effortlessly understands spoken Bengali and analyzes my medical reports without breaking cadence feels like true magic.",
-    author: "Dr. Ananya Roy",
-    role: "Senior AI Researcher",
-    location: "Kolkata, WB",
-    initials: "AR",
-    tag: "Linguistics & Healthcare",
-  },
-  {
-    quote:
-      "Indica is the first voice assistant where our grandparents in Varanasi can speak fluent Awadhi and Hindi without ever touching a screen keyboard.",
-    author: "Vikramaditya Sharma",
-    role: "Founder, BharatStack",
-    location: "New Delhi",
-    initials: "VS",
-    tag: "Elderly Accessibility",
-  },
-  {
-    quote:
-      "The latency is under 200 milliseconds. The Tamil pronunciation has zero Americanized accent—it sounds like talking to an educated friend.",
-    author: "Karthik Subramanian",
-    role: "Product Director",
-    location: "Chennai, TN",
-    initials: "KS",
-    tag: "Enterprise Engineering",
-  },
-];
-
 const FAQS = [
   {
     question: "How does Indica understand Hinglish and mixed-language sentences?",
@@ -260,6 +215,20 @@ const FAQS = [
   },
 ];
 
+// Pre-computed deterministic integer coordinates with GPU scale factors (120 FPS Zero-Lag)
+const HERO_ACOUSTIC_PILLARS = Array.from({ length: 68 }, (_, i) => {
+  const minH = Math.round(10 + Math.sin((i / 68) * Math.PI * 3) * 6 + ((i % 4) * 3));
+  const maxH = Math.round(44 + Math.sin((i / 68) * Math.PI) * 72 + ((i % 6) * 8));
+  const minScale = Math.max(0.12, Number((minH / maxH).toFixed(2)));
+  return {
+    id: i,
+    delay: `${((i * 0.07) % 2.2).toFixed(2)}s`,
+    duration: `${(1.3 + ((i * 13) % 19) * 0.07).toFixed(2)}s`,
+    height: `${maxH}px`,
+    minScale,
+  };
+});
+
 export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const { openAuthModal, isAuthenticated } = useAuth();
   const { isSpeaking: isPlayingAudio, speak, stopAudio } = useAudioPlayer();
@@ -268,10 +237,49 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const [activeCodeTab, setActiveCodeTab] = useState("python");
   const [copiedCode, setCopiedCode] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
-  const [activeDayRoutine, setActiveDayRoutine] = useState("morning");
 
   const containerRef = useRef(null);
   const currentPrompt = SAMPLE_PROMPTS[selectedPromptIdx];
+
+  // Dynamic Scroll Unlock for smooth 120 FPS natural scrolling
+  useEffect(() => {
+    const prevHtmlOverflow = document.documentElement.style.overflowY;
+    const prevBodyOverflow = document.body.style.overflowY;
+    const prevHtmlHeight = document.documentElement.style.height;
+    const prevBodyHeight = document.body.style.height;
+
+    document.documentElement.style.overflowY = "auto";
+    document.body.style.overflowY = "auto";
+    document.documentElement.style.height = "auto";
+    document.body.style.height = "auto";
+
+    return () => {
+      document.documentElement.style.overflowY = prevHtmlOverflow;
+      document.body.style.overflowY = prevBodyOverflow;
+      document.documentElement.style.height = prevHtmlHeight;
+      document.body.style.height = prevBodyHeight;
+    };
+  }, []);
+
+  // High-performance 120 FPS Scroll-driven Reveal Observer
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("revealed");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+    );
+
+    const revealElements = document.querySelectorAll(".scroll-reveal");
+    revealElements.forEach((el) => observer.observe(el));
+
+    return () => observer.disconnect();
+  }, []);
 
   // Auth Gate: unauthenticated users open auth modal first
   const handleLaunchWithAuth = (query, language) => {
@@ -286,9 +294,6 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   };
 
   const handleScrollToTop = () => {
-    if (containerRef.current) {
-      containerRef.current.scrollTo({ top: 0, behavior: "smooth" });
-    }
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -301,36 +306,6 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
-
-  // High-performance 120 FPS Native IntersectionObserver for smooth scroll animations
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const revealElements = container.querySelectorAll(".reveal-on-scroll");
-    if (!revealElements.length) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-revealed");
-          }
-        });
-      },
-      {
-        root: null,
-        rootMargin: "0px 0px -60px 0px",
-        threshold: 0.12,
-      }
-    );
-
-    revealElements.forEach((el) => observer.observe(el));
-
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
 
   const handleToggleAudio = () => {
     if (isPlayingAudio) {
@@ -347,533 +322,431 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   };
 
   return (
-    <div className="aesthetic-landing-page modern-theme" ref={containerRef}>
+    <div className="editorial-page" ref={containerRef}>
       {/* =========================================================================
-          TOP NAVIGATION BAR (FROSTED GLASSMORPHISM)
+          1. FLOATING ROUNDED CAPSULE NAVIGATION BAR (FIXED TOP, PILL SHAPE)
           ========================================================================= */}
-      <header className="aesthetic-header modern-header">
-        <div className="aesthetic-header-content">
-          {/* Brand Corner */}
+      <div className="floating-capsule-nav-wrapper">
+        <header className="floating-capsule-nav">
+          {/* Brand Left - Pure Stylized Designer Wordmark */}
           <div
-            className="aesthetic-brand-corner"
+            className="designer-brand-wordmark"
             onClick={handleScrollToTop}
             role="button"
             tabIndex={0}
-            title="Indica AI - Click to scroll to top"
+            title="Indica AI"
           >
-            <div className="aesthetic-brand-emblem-wrap">
-              <Image
-                src="/indica-symbol.png"
-                alt="Indica Emblem"
-                width={36}
-                height={36}
-                className="aesthetic-brand-logo-img"
-                priority
-              />
-              <span className="aesthetic-brand-glow-ring" />
-            </div>
-            <div className="aesthetic-brand-text-lockup">
-              <span className="aesthetic-brand-title">
-                <span className="brand-navy">Indic</span>
-                <span className="brand-terracotta">a</span>
-              </span>
-              <span className="aesthetic-brand-badge">AI VOICE ASSISTANT</span>
-            </div>
+            <span className="wordmark-main">
+              Indic<span className="wordmark-highlight">a</span>
+            </span>
           </div>
 
-          {/* Center Links with Outline Icons */}
-          <nav className="aesthetic-nav-links modern-nav">
+          {/* Links Center */}
+          <nav className="capsule-nav-links">
+            <a
+              href="#workers"
+              onClick={(e) => handleNavClick(e, "workers")}
+              className="capsule-nav-link"
+            >
+              Digital Workers
+            </a>
             <a
               href="#capabilities"
               onClick={(e) => handleNavClick(e, "capabilities")}
-              className="aesthetic-nav-item"
+              className="capsule-nav-link"
             >
-              <Cpu size={14} className="nav-icon" />
-              <span>Capabilities</span>
+              Capabilities
             </a>
             <a
               href="#playground"
               onClick={(e) => handleNavClick(e, "playground")}
-              className="aesthetic-nav-item"
+              className="capsule-nav-link"
             >
-              <AudioWaveform size={14} className="nav-icon" />
-              <span>Voice Studio</span>
+              Voice Studio
             </a>
             <a
-              href="#routine"
-              onClick={(e) => handleNavClick(e, "routine")}
-              className="aesthetic-nav-item"
+              href="#developers"
+              onClick={(e) => handleNavClick(e, "developers")}
+              className="capsule-nav-link"
             >
-              <Workflow size={14} className="nav-icon" />
-              <span>Workflow</span>
-            </a>
-            <a
-              href="#developer"
-              onClick={(e) => handleNavClick(e, "developer")}
-              className="aesthetic-nav-item"
-            >
-              <Code2 size={14} className="nav-icon" />
-              <span>Developers</span>
+              Developers
             </a>
             <a
               href="#faq"
               onClick={(e) => handleNavClick(e, "faq")}
-              className="aesthetic-nav-item"
+              className="capsule-nav-link"
             >
-              <FileText size={14} className="nav-icon" />
-              <span>FAQ</span>
+              FAQ
             </a>
           </nav>
 
-          {/* Right Header Actions */}
-          <div className="aesthetic-header-actions">
+          {/* Right Actions: Badge + Filled CTA */}
+          <div className="capsule-nav-actions">
+            <div className="capsule-badge-chip">
+              <span>ENTERPRISE</span>
+            </div>
             <button
               type="button"
-              className="aesthetic-waitlist-btn modern-action-btn"
+              className="capsule-cta-btn"
               onClick={() => handleLaunchWithAuth()}
             >
-              <Mic size={15} className="btn-icon" />
-              <span>Talk to Indica</span>
-              <span className="live-pill-dot" />
+              <Mic size={14} />
+              <span className="capsule-cta-text">Talk to Indica</span>
+              <span className="capsule-cta-text-mobile">Talk</span>
+            </button>
+          </div>
+        </header>
+      </div>
+
+      {/* =========================================================================
+          2. FULL-BLEED CINEMATIC TERRAIN HERO SECTION (SUNLIT DUNES & ACOUSTIC MESH)
+          ========================================================================= */}
+      <section className="editorial-hero-section">
+        {/* Ambient Acoustic Soundwave Mesh */}
+        <div className="hero-acoustic-mesh" aria-hidden="true">
+          <div className="acoustic-wave-path" />
+        </div>
+
+        <div className="editorial-container editorial-hero-content">
+          <h1 className="editorial-display-xl editorial-hero-title">
+            Every Voice Has a Question.<br />
+            INDICA Has the Answer.
+          </h1>
+
+          <p className="editorial-hero-subtitle">
+            Indica replaces awkward machine transliteration with native acoustic reasoning.
+            Speak in any Indian dialect—Indica retrieves live multi-engine evidence, analyzes
+            dense documents, and speaks with human warmth.
+          </p>
+
+          <div className="editorial-hero-actions">
+            <button
+              type="button"
+              className="editorial-pill-btn-white"
+              onClick={() => {
+                if (onLaunchLiveAssistant) onLaunchLiveAssistant();
+                else handleLaunchWithAuth();
+              }}
+            >
+              <Mic size={16} />
+              <span>Talk to Indica Live</span>
+            </button>
+
+            <button
+              type="button"
+              className="editorial-pill-btn-outline-white"
+              onClick={() => handleLaunchWithAuth()}
+            >
+              <span>Open Search Workspace</span>
+              <ArrowRight size={15} />
             </button>
           </div>
         </div>
-      </header>
 
-      {/* =========================================================================
-          HERO SECTION (RECONSTRUCTED WITH MODERN OUTLINE ACCENTS & AMBIENT GLOW)
-          ========================================================================= */}
-      <section className="aesthetic-hero-section modern-hero" style={{ position: "relative" }}>
-        {/* Subtle Architectural Dot Matrix & Registration Crosshairs */}
-        <div className="aesthetic-2d-dot-grid modern-grid" />
-        <span className="aesthetic-2d-crosshair crosshair-top-left">+</span>
-        <span className="aesthetic-2d-crosshair crosshair-top-right">+</span>
-        <span className="aesthetic-2d-crosshair crosshair-bottom-left">+</span>
-        <span className="aesthetic-2d-crosshair crosshair-bottom-right">+</span>
-
-        <div className="aesthetic-hero-container" style={{ position: "relative", zIndex: 2 }}>
-          {/* Left Column: Typography & CTAs */}
-          <div className="aesthetic-hero-text hero-animate-in">
-            {/* Live Indicator Pill */}
-            <div className="aesthetic-eyebrow-tag modern-pill">
-              <span className="live-sparkle-dot">
-                <Sparkles size={13} className="text-amber-500 animate-spin-slow" />
-              </span>
-              <span>NEXT-GEN INDIC AI • VOICE & MULTIMODAL INTELLIGENCE</span>
-            </div>
-
-            {/* Reconstructed Headline */}
-            <h1 className="aesthetic-headline modern-headline">
-              The Voice of Bharat,
-              <br />
-              <span className="aesthetic-serif-italic hero-gradient-serif">reimagined for you.</span>
-            </h1>
-
-            {/* Subtitle */}
-            <p className="aesthetic-subheading modern-subheading">
-              Meet Indica, the thoughtful AI companion that speaks 13+ native Indian languages,
-              reads and explains medical reports & resumes, and powers your everyday life hands-free.
-            </p>
-
-            {/* Action Buttons Row */}
-            <div className="aesthetic-hero-actions-row modern-hero-actions">
-              <button
-                type="button"
-                className="aesthetic-talk-btn modern-primary-btn"
-                onClick={() => handleLaunchWithAuth()}
-              >
-                <div className="aesthetic-mic-circle modern-mic-circle">
-                  <Mic size={16} />
-                  <span className="hero-mic-pulse" />
-                </div>
-                <span>Talk to Indica Live</span>
-                <ArrowRight size={15} className="ml-1" />
-              </button>
-
-              <button
-                type="button"
-                className="aesthetic-see-more-btn modern-secondary-btn"
-                onClick={() => {
-                  stopAudio();
-                  const nextIdx = (selectedPromptIdx + 1) % SAMPLE_PROMPTS.length;
-                  setSelectedPromptIdx(nextIdx);
-                  void speak(SAMPLE_PROMPTS[nextIdx].audioResponse, SAMPLE_PROMPTS[nextIdx].lang);
-                }}
-              >
-                <Play size={14} fill="currentColor" />
-                <span>Hear Voice Sample</span>
-                <span className="hero-sample-badge">{currentPrompt.label}</span>
-              </button>
-            </div>
-
-            {/* Social Proof & Trust Badges */}
-            <div className="aesthetic-social-proof modern-proof">
-              <div className="aesthetic-avatar-group">
-                <div className="aesthetic-avatar av-1" />
-                <div className="aesthetic-avatar av-2" />
-                <div className="aesthetic-avatar av-3" />
-                <div className="aesthetic-avatar av-plus">
-                  <span>5k+</span>
-                </div>
-              </div>
-              <div className="modern-proof-copy">
-                <div className="proof-stars">★★★★★</div>
-                <span className="aesthetic-proof-text">
-                  Loved across 13+ Indian languages with zero accent penalty
-                </span>
-              </div>
-            </div>
-
-            {/* Acoustic Pipeline Strip */}
-            <div className="aesthetic-2d-waveform-strip modern-pipeline-strip">
-              <span className="pipeline-dot" />
-              <div className="wave-mini-bars">
-                <span className="wave-line h-2" />
-                <span className="wave-line h-4" />
-                <span className="wave-line h-6" />
-                <span className="wave-line h-3" />
-                <span className="wave-line h-5" />
-              </div>
-              <span className="pipeline-text">
-                Active Neural Pipeline: <strong>Sub-180ms Turn-Taking</strong>
-              </span>
-            </div>
-          </div>
-
-          {/* Right Column: Glowing Sonic Orb & 3D Interactive Floating Cards */}
-          <div className="aesthetic-hero-visual hero-animate-in-delayed">
-            <div className="aesthetic-orb-stage modern-orb-stage">
-              {/* Floating Technical Feature Badges */}
-              <div className="aesthetic-2d-badge badge-top-right modern-card-float-1">
-                <div className="badge-row">
-                  <span className="badge-icon icon-teal">
-                    <Zap size={14} strokeWidth={2} />
-                  </span>
-                  <span className="badge-title">Sub-180ms Latency</span>
-                </div>
-                <span className="badge-sub">Ultra-Fast Voice Streaming</span>
-              </div>
-
-              <div className="aesthetic-2d-badge badge-bottom-left modern-card-float-2">
-                <div className="badge-row">
-                  <span className="badge-icon icon-indigo">
-                    <ScanLine size={14} strokeWidth={2} />
-                  </span>
-                  <span className="badge-title">Multimodal OCR</span>
-                </div>
-                <span className="badge-sub">Medical & Document Vision</span>
-              </div>
-
-              {/* Floating Top-Left Tag */}
-              <div className="aesthetic-floating-chip chip-top-left modern-chip">
-                <span className="chip-dot-pulse" />
-                <span>13+ Scheduled Languages Live</span>
-              </div>
-
-              {/* Concentric Ambient Energy Rings */}
-              <div className="aesthetic-ambient-ring ring-outer">
-                <span className="satellite-node node-1" />
-              </div>
-              <div className="aesthetic-ambient-ring ring-mid">
-                <span className="satellite-node node-2" />
-              </div>
-
-              {/* Glowing Sunset Interactive Sonic Orb */}
-              <div
-                className={`aesthetic-sonic-orb modern-sonic-orb ${isPlayingAudio ? "is-pulsing" : ""}`}
-                onClick={handleToggleAudio}
-                title="Click to hear Indica neural voice"
-                role="button"
-                tabIndex={0}
-              >
-                {/* 9 Equalizer Audio Bars */}
-                <div className="aesthetic-soundwave-center">
-                  {[32, 55, 75, 48, 92, 58, 80, 45, 30].map((h, i) => (
-                    <span
-                      key={i}
-                      className={`aesthetic-bar ${isPlayingAudio ? "bar-active" : "bar-idle"}`}
-                      style={{
-                        height: isPlayingAudio ? `${h}%` : `${24 + (i % 3) * 12}%`,
-                        animationDelay: `${i * 0.08}s`,
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Floating Interactive "TRY SAYING" Badge */}
-              <div
-                className="aesthetic-try-saying-badge modern-try-badge"
-                onClick={() => handleLaunchWithAuth(currentPrompt.text, currentPrompt.lang)}
-                role="button"
-                tabIndex={0}
-                title="Click to speak this in Indica"
-              >
-                <div className="try-saying-label">
-                  <Sparkles size={12} className="text-amber-600" />
-                  <span>TRY ASKING IN YOUR LANGUAGE</span>
-                </div>
-                <div className="try-saying-quote">&ldquo;{currentPrompt.text}&rdquo;</div>
-                <div className="try-saying-sub">
-                  <span>
-                    {currentPrompt.label} • {currentPrompt.region}
-                  </span>
-                  <ArrowRight size={13} className="try-arrow" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          METRICS & TRUST BANNER (HIGH-IMPACT MODERN STATS)
-          ========================================================================= */}
-      <section className="modern-metrics-section reveal-on-scroll">
-        <div className="modern-metrics-container">
-          {METRICS_LIST.map((metric, i) => (
-            <div key={i} className="modern-metric-card">
-              <strong className="metric-val">{metric.value}</strong>
-              <span className="metric-title">{metric.label}</span>
-              <small className="metric-desc">{metric.hint}</small>
-            </div>
+        {/* Live Acoustic Frequency Waveform Pillars (Rising upwards from bottom edge - Pure White, 120 FPS GPU Accelerated) */}
+        <div className="hero-bottom-acoustic-pillars" aria-hidden="true" suppressHydrationWarning>
+          {HERO_ACOUSTIC_PILLARS.map((p) => (
+            <span
+              key={p.id}
+              className="hero-acoustic-pillar"
+              suppressHydrationWarning
+              style={{
+                "--idx": p.id,
+                "--delay": p.delay,
+                "--duration": p.duration,
+                "--h": p.height,
+                "--min-scale": p.minScale,
+              }}
+            />
           ))}
         </div>
       </section>
 
       {/* =========================================================================
-          RECONSTRUCTED BENTO CAPABILITIES GRID 2.0 (MODERN CARDS & OUTLINE ICONS)
+          3. EDITORIAL METRICS SPREAD BAND (BONE #f6f5f5, HAIRLINE DIVIDERS)
           ========================================================================= */}
-      <section id="capabilities" className="aesthetic-bento-section modern-bento-section">
-        <div className="aesthetic-bento-container">
-          <div className="aesthetic-section-header text-center reveal-on-scroll">
-            <span className="aesthetic-pill-tag modern-section-tag">
-              <Cpu size={13} />
-              <span>COGNITIVE CAPABILITIES</span>
-            </span>
-            <h2 className="aesthetic-section-title">
-              Crafted for India’s diversity,
-              <br />
-              <span className="aesthetic-serif-italic">engineered with global excellence.</span>
-            </h2>
-            <p className="aesthetic-section-subtitle">
-              Every acoustic layer is tuned to capture colloquial rhythms, bilingual code-switching,
-              medical documents, and deep contextual reasoning.
-            </p>
-          </div>
-
-          <div className="aesthetic-bento-grid modern-grid-bento">
-            {BENTO_FEATURES.map((bento, i) => {
-              const IconComp = bento.icon;
-              return (
-                <div
-                  key={i}
-                  className={`aesthetic-bento-card modern-bento-card bento-card-${i + 1} reveal-on-scroll reveal-delay-${(i % 3) + 1}`}
-                >
-                  <div className="bento-top-row">
-                    <div className="bento-icon-wrapper">
-                      <IconComp size={18} strokeWidth={2} />
-                    </div>
-                    <span className="bento-badge-pill">{bento.badge}</span>
-                  </div>
-
-                  <span className="bento-tag">{bento.tag}</span>
-
-                  <h3 className="bento-title">
-                    {bento.title}{" "}
-                    {bento.titleItalic && (
-                      <span className="aesthetic-serif-italic bento-italic">
-                        {bento.titleItalic}
-                      </span>
-                    )}
-                  </h3>
-
-                  <p className="bento-desc">{bento.description}</p>
-
-                  {/* Micro Visual Renderers */}
-                  {bento.visualType === "dialects" && (
-                    <div className="bento-visual-dialects modern-visual">
-                      <span className="dialect-pill">Hinglish</span>
-                      <span className="dialect-pill">Benglish</span>
-                      <span className="dialect-pill">Tanglish</span>
-                      <span className="dialect-pill">Shuddh Hindi</span>
-                      <span className="dialect-pill highlight">99.4% Acc</span>
-                    </div>
-                  )}
-
-                  {bento.visualType === "multimodal" && (
-                    <div className="bento-visual-doc modern-visual">
-                      <div className="doc-pill-chip">
-                        <FileText size={13} className="text-emerald-700" />
-                        <span>Medical Lab Reports</span>
-                      </div>
-                      <div className="doc-pill-chip">
-                        <ScanLine size={13} className="text-indigo-700" />
-                        <span>Resumes & CVs</span>
-                      </div>
-                      <div className="doc-pill-chip">
-                        <Zap size={13} className="text-amber-700" />
-                        <span>Invoices & Bills</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {bento.visualType === "latency" && (
-                    <div className="bento-visual-latency modern-visual">
-                      <div className="latency-bar-wrap">
-                        <div className="latency-bar active" />
-                      </div>
-                      <div className="latency-numbers">
-                        <span>Standard Global APIs (850ms)</span>
-                        <strong className="text-terracotta">Indica Voice (178ms)</strong>
-                      </div>
-                    </div>
-                  )}
-
-                  {bento.visualType === "shield" && (
-                    <div className="bento-visual-shield modern-visual">
-                      <div className="shield-chip">
-                        <ShieldCheck size={14} className="text-emerald-700" />
-                        <span>Ephemeral RAM Only</span>
-                      </div>
-                      <div className="shield-chip">
-                        <Lock size={14} className="text-teal-700" />
-                        <span>Zero Voice Retention</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {bento.visualType === "grounding" && (
-                    <div className="bento-visual-grounding modern-visual">
-                      <span className="ground-tag">Wikipedia</span>
-                      <span className="ground-tag">DuckDuckGo</span>
-                      <span className="ground-tag">Tavily Web</span>
-                      <span className="ground-tag highlight">100% Verified</span>
-                    </div>
-                  )}
-
-                  {bento.visualType === "actions" && (
-                    <div className="bento-visual-actions modern-visual">
-                      <span className="action-tag">Web Research</span>
-                      <span className="action-tag">Calendar Sync</span>
-                      <span className="action-tag">Email Drafts</span>
-                      <span className="action-tag">Document Readout</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+      <section className="editorial-metrics-band">
+        <div className="editorial-container">
+          <div className="editorial-metrics-grid">
+            {METRICS_LIST.map((metric, i) => (
+              <div key={i} className={`editorial-metric-col scroll-reveal scroll-delay-${i + 1}`}>
+                <div className="editorial-metric-val">{metric.value}</div>
+                <div className="editorial-metric-label">{metric.label}</div>
+                <div className="editorial-metric-sub">{metric.hint}</div>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* =========================================================================
-          INTERACTIVE VOICE STUDIO & DIALECT PLAYGROUND
+          4. FEATURED DIGITAL WORKERS (PORTRAIT CARDS, 32PX RADIUS, LIVE STATUS)
           ========================================================================= */}
-      <section id="playground" className="aesthetic-studio-section modern-studio">
-        <div className="aesthetic-studio-container">
-          <div className="aesthetic-section-header text-center reveal-on-scroll">
-            <span className="aesthetic-pill-tag modern-section-tag">
-              <AudioWaveform size={13} />
-              <span>VOICE & DIALECT STUDIO</span>
-            </span>
-            <h2 className="aesthetic-section-title">
-              Hear India in its
-              <span className="aesthetic-serif-italic"> true accents.</span>
+      <section id="workers" className="editorial-workers-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Digital Workers</span>
+            <h2 className="editorial-heading-lg">
+              Specialized linguistic agents for every corner of Bharat.
             </h2>
-            <p className="aesthetic-section-subtitle">
-              Switch languages and tap the speaker to hear Indica’s low-latency natural voice synthesis.
-            </p>
           </div>
 
-          {/* Interactive Dialect Chips */}
-          <div className="aesthetic-studio-tabs modern-tabs">
-            {SAMPLE_PROMPTS.map((p, idx) => (
-              <button
-                key={p.lang}
-                type="button"
-                className={`aesthetic-studio-tab modern-tab ${selectedPromptIdx === idx ? "is-active" : ""}`}
-                onClick={() => {
-                  const wasPlaying = isPlayingAudio;
-                  stopAudio();
-                  setSelectedPromptIdx(idx);
-                  if (wasPlaying) {
-                    void speak(p.audioResponse, p.lang);
-                  }
-                }}
-              >
-                <span className="tab-lang-label">{p.label}</span>
-                <span className="tab-region-hint">{p.lang.toUpperCase()}</span>
-              </button>
+          <div className="editorial-workers-grid">
+            {DIGITAL_WORKERS.map((worker, idx) => (
+              <div key={worker.id} className={`editorial-worker-card scroll-reveal scroll-delay-${idx + 1}`}>
+                <div className="editorial-worker-image-wrap">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={worker.image}
+                    alt={worker.name}
+                    className="editorial-worker-img"
+                    loading="lazy"
+                  />
+                  <div className="editorial-worker-badge">
+                    <span className="worker-status-dot" />
+                    <span>Active • {worker.speed}</span>
+                  </div>
+                </div>
+
+                <div className="editorial-worker-info">
+                  <div className="editorial-worker-name">{worker.name}</div>
+                  <div className="editorial-worker-role">{worker.role}</div>
+                  <p className="editorial-worker-desc">{worker.bio}</p>
+
+                  <button
+                    type="button"
+                    className="editorial-pill-btn-outline-black"
+                    onClick={() => handleLaunchWithAuth(worker.sampleQuery, worker.lang)}
+                  >
+                    <span>Converse with {worker.name}</span>
+                    <ArrowRight size={14} />
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
+        </div>
+      </section>
 
-          {/* Interactive Voice Player Glass Card */}
-          <div className="aesthetic-voice-card modern-voice-card reveal-on-scroll">
-            <div className="aesthetic-voice-card-top">
-              <div className="aesthetic-voice-meta">
-                <span className="meta-badge">
-                  <Globe2 size={13} />
-                  {currentPrompt.label} ({currentPrompt.region})
-                </span>
-                <span className="meta-speed">
-                  <Zap size={13} className="text-amber-600" />
-                  Neural Latency: <strong>178ms</strong>
-                </span>
+      {/* =========================================================================
+          5. PASTEL VARIANT FEATURE CARDS (THE ONLY COLOR PUNCTUATION ON LIGHT SPREAD)
+          ========================================================================= */}
+      <section id="capabilities" className="editorial-pastels-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Capabilities</span>
+            <h2 className="editorial-heading-lg">
+              Engineered with extreme acoustic rigor.
+            </h2>
+          </div>
+
+          <div className="editorial-pastels-grid">
+            {/* 1. Dusty Sky (#c5d5e8) */}
+            <div className="editorial-pastel-card pastel-dusty-sky scroll-reveal scroll-delay-1">
+              <div>
+                <div className="editorial-pastel-tag">Multimodal Reasoning</div>
+                <h3 className="editorial-pastel-heading">
+                  Smart Document &amp; Medical OCR Scanner.
+                </h3>
+                <p className="editorial-pastel-body">
+                  Upload patient prescriptions, blood panels, resumes, or financial bills.
+                  Indica analyzes every cell and explains the document with human warmth in your mother tongue.
+                </p>
               </div>
+              <div className="editorial-pastel-footer">
+                <span className="editorial-pastel-badge">100% Offline OCR</span>
+                <ArrowUpRight size={18} />
+              </div>
+            </div>
+
+            {/* 2. Mist Mint (#d4e6eb) */}
+            <div className="editorial-pastel-card pastel-mist-mint scroll-reveal scroll-delay-2">
+              <div>
+                <div className="editorial-pastel-tag">Live Grounding</div>
+                <h3 className="editorial-pastel-heading">
+                  Real-time multi-engine evidence, zero hallucination.
+                </h3>
+                <p className="editorial-pastel-body">
+                  Autonomous web crawlers cross-reference live commodity prices, cricket scores,
+                  and local news across verified regional sources with full citation trails.
+                </p>
+              </div>
+              <div className="editorial-pastel-footer">
+                <span className="editorial-pastel-badge">Multi-Engine Verification</span>
+                <ArrowUpRight size={18} />
+              </div>
+            </div>
+
+            {/* 3. Wisteria (#efe5f9) */}
+            <div className="editorial-pastel-card pastel-wisteria scroll-reveal scroll-delay-3">
+              <div>
+                <div className="editorial-pastel-tag">Acoustic Intelligence</div>
+                <h3 className="editorial-pastel-heading">
+                  Dialects, accents &amp; effortless code-switching.
+                </h3>
+                <p className="editorial-pastel-body">
+                  From colloquial Delhi Hinglish to rural Bengali and Tanglish, Indica&apos;s dual-token
+                  models eliminate accent penalties and awkward mishears.
+                </p>
+              </div>
+              <div className="editorial-pastel-footer">
+                <span className="editorial-pastel-badge">13+ Scheduled Languages</span>
+                <ArrowUpRight size={18} />
+              </div>
+            </div>
+
+            {/* 4. Desert Clay (#e7d3bf) */}
+            <div className="editorial-pastel-card pastel-desert-clay scroll-reveal scroll-delay-4">
+              <div>
+                <div className="editorial-pastel-tag">Hands-Free Execution</div>
+                <h3 className="editorial-pastel-heading">
+                  Complete complex workflows without touching a screen.
+                </h3>
+                <p className="editorial-pastel-body">
+                  Manage daily agendas, draft bilingual emails, inspect technical specs, and
+                  summarize papers entirely through spoken conversational flow.
+                </p>
+              </div>
+              <div className="editorial-pastel-footer">
+                <span className="editorial-pastel-badge">Autonomous Workflows</span>
+                <ArrowUpRight size={18} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          6. DARK NARRATIVE BAND (DEEP TEAL #0b252a, CONTINUOUS FLOWING MARQUEE)
+          ========================================================================= */}
+      <section className="editorial-narrative-section">
+        <div className="editorial-container editorial-narrative-inner">
+          <span className="editorial-eyebrow scroll-reveal" style={{ color: "var(--ed-mist-mint)" }}>
+            The Architecture of Bharat
+          </span>
+
+          <h2 className="editorial-display editorial-narrative-title scroll-reveal">
+            Designed for Bharat. Engineered with zero compromises.
+          </h2>
+
+          <p className="editorial-narrative-desc scroll-reveal">
+            The first conversational AI built ground-up for the rich linguistic diversity,
+            subtle tonal cadence, and real-world multi-dialect speech of the Indian subcontinent.
+          </p>
+
+          {/* Continuous Flowing Tag Marquee */}
+          <div className="editorial-marquee-wrap">
+            <div className="editorial-marquee-track">
+              <span className="editorial-tag-pill">13+ Native Accents</span>
+              <span className="editorial-tag-pill">100% Offline OCR</span>
+              <span className="editorial-tag-pill">&lt; 180ms Neural Latency</span>
+              <span className="editorial-tag-pill">Zero Data Retention</span>
+              <span className="editorial-tag-pill">Dual-Token Acoustic Decoder</span>
+              <span className="editorial-tag-pill">Groq LLaMA 3.3 70B</span>
+              <span className="editorial-tag-pill">RAM-Only Vault</span>
+              {/* Duplicate track for seamless infinite scroll */}
+              <span className="editorial-tag-pill">13+ Native Accents</span>
+              <span className="editorial-tag-pill">100% Offline OCR</span>
+              <span className="editorial-tag-pill">&lt; 180ms Neural Latency</span>
+              <span className="editorial-tag-pill">Zero Data Retention</span>
+              <span className="editorial-tag-pill">Dual-Token Acoustic Decoder</span>
+              <span className="editorial-tag-pill">Groq LLaMA 3.3 70B</span>
+              <span className="editorial-tag-pill">RAM-Only Vault</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="editorial-pill-btn-white scroll-reveal"
+            onClick={() => {
+              if (onLaunchLiveAssistant) onLaunchLiveAssistant();
+              else handleLaunchWithAuth();
+            }}
+          >
+            <Mic size={16} />
+            <span>Experience Indica Live</span>
+          </button>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          7. INTERACTIVE VOICE STUDIO / PLAYGROUND (SANDSTONE #f5ece5, DANCING EQ)
+          ========================================================================= */}
+      <section id="playground" className="editorial-studio-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Acoustic Studio</span>
+            <h2 className="editorial-heading-lg">
+              Hear the cadence in your language.
+            </h2>
+          </div>
+
+          <div className="editorial-studio-card scroll-reveal">
+            {/* Prompt Selector Pills */}
+            <div className="editorial-prompt-pills">
+              {SAMPLE_PROMPTS.map((prompt, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`editorial-prompt-pill ${selectedPromptIdx === idx ? "active" : ""}`}
+                  onClick={() => {
+                    stopAudio();
+                    setSelectedPromptIdx(idx);
+                  }}
+                >
+                  <span>{prompt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Spoken Query Display */}
+            <div style={{ marginBottom: "24px" }}>
+              <div className="editorial-caption" style={{ color: "#777", marginBottom: "8px" }}>
+                Spoken Query • {currentPrompt.region}
+              </div>
+              <div className="editorial-heading" style={{ color: "var(--ed-obsidian)" }}>
+                &ldquo;{currentPrompt.text}&rdquo;
+              </div>
+            </div>
+
+            {/* Audio Synthesis Playback Box with Dancing EQ */}
+            <div className="editorial-audio-player-box">
+              <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                <button
+                  type="button"
+                  className="editorial-pill-btn-black"
+                  onClick={handleToggleAudio}
+                  style={{ width: "48px", height: "48px", padding: 0 }}
+                  title={isPlayingAudio ? "Pause speech" : "Play speech response"}
+                >
+                  {isPlayingAudio ? <Pause size={18} /> : <Play size={18} />}
+                </button>
+                <div>
+                  <div style={{ fontFamily: "var(--ed-sans)", fontSize: "14px", fontWeight: "600", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span>{isPlayingAudio ? "Streaming Spoken Audio..." : "Indica Neural Audio Response"}</span>
+                    {/* Dancing Equalizer Strip */}
+                    <div className="studio-audio-eq-strip">
+                      {[...Array(10)].map((_, i) => (
+                        <span
+                          key={i}
+                          className={`studio-eq-bar ${isPlayingAudio ? "active" : ""}`}
+                          style={{ animationDelay: `${(i * 0.08).toFixed(2)}s` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ fontFamily: "var(--ed-serif)", fontSize: "13.5px", color: "#666" }}>
+                    {currentPrompt.label} ({currentPrompt.region}) • Ultra-Low Latency
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="button"
-                className={`aesthetic-voice-play-trigger modern-play-trigger ${isPlayingAudio ? "is-playing" : ""}`}
-                onClick={handleToggleAudio}
-              >
-                {isPlayingAudio ? (
-                  <Pause size={17} />
-                ) : (
-                  <Play size={17} className="translate-x-[1px]" fill="currentColor" />
-                )}
-                <span>{isPlayingAudio ? "Pause Audio" : "Listen to Response"}</span>
-              </button>
-            </div>
-
-            <div className="aesthetic-voice-prompt-box">
-              <span className="prompt-label">Spoken Query:</span>
-              <p className="prompt-content">&ldquo;{currentPrompt.text}&rdquo;</p>
-            </div>
-
-            <div className="aesthetic-voice-response-box">
-              <div className="response-header">
-                <span className="response-badge">Indica Multilingual Synthesis</span>
-                {isPlayingAudio && (
-                  <span className="response-live-indicator">
-                    <span className="live-dot" /> Streaming Live Neural Audio
-                  </span>
-                )}
-              </div>
-              <p className="response-text">{currentPrompt.audioResponse}</p>
-
-              {/* Live Audio Equalizer Waveform */}
-              <div className="aesthetic-waveform-visualizer">
-                {Array.from({ length: 22 }).map((_, idx) => (
-                  <span
-                    key={idx}
-                    className={`waveform-bar ${isPlayingAudio ? "is-active" : "is-idle"}`}
-                    style={{
-                      animationDelay: `${idx * 0.04}s`,
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Launch In Workspace CTA */}
-            <div className="aesthetic-voice-card-footer">
-              <span className="voice-tip">✨ Try this exact question in the live assistant:</span>
-              <button
-                type="button"
-                className="aesthetic-try-query-btn modern-try-btn"
+                className="editorial-pill-btn-outline-black"
                 onClick={() => handleLaunchWithAuth(currentPrompt.text, currentPrompt.lang)}
               >
-                <span>Ask Indica in {currentPrompt.label}</span>
+                <span>Ask this in Workspace</span>
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -882,376 +755,78 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       </section>
 
       {/* =========================================================================
-          SECTION: INTERACTIVE WORKFLOW SHOWCASE ("DAY IN THE LIFE")
+          8. DEVELOPER API & SDK SECTION
           ========================================================================= */}
-      <section id="routine" className="aesthetic-routine-section modern-routine">
-        <div className="aesthetic-routine-container">
-          <div className="aesthetic-section-header light-text text-center reveal-on-scroll">
-            <span className="aesthetic-pill-tag tag-dark">
-              <Workflow size={13} />
-              <span>SEAMLESS DAILY FLOW</span>
-            </span>
-            <h2 className="aesthetic-section-title">
-              From morning tea
-              <span className="aesthetic-serif-italic dark-serif"> to evening unwinding.</span>
+      <section id="developers" className="editorial-developer-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Developer Platform</span>
+            <h2 className="editorial-heading-lg">
+              Embed Indic voice intelligence in two lines of code.
             </h2>
-            <p className="aesthetic-section-subtitle dark-sub">
-              Tap through each part of your day to see how natural voice assistance changes your routine.
-            </p>
           </div>
 
-          {/* Routine Switcher Tabs */}
-          <div className="aesthetic-routine-tabs modern-routine-tabs">
-            {[
-              { id: "morning", label: "01 / Morning Awakening", time: "07:00 – 09:30 AM" },
-              { id: "work", label: "02 / Focused Workday", time: "10:00 – 05:30 PM" },
-              { id: "evening", label: "03 / Evening Recharge", time: "06:00 – 10:30 PM" },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`routine-tab-btn modern-r-btn ${activeDayRoutine === tab.id ? "is-active" : ""}`}
-                onClick={() => setActiveDayRoutine(tab.id)}
-              >
-                <span className="routine-tab-name">{tab.label}</span>
-                <span className="routine-tab-time">{tab.time}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Routine Showcase Panel */}
-          <div className="aesthetic-routine-panel modern-r-panel reveal-on-scroll">
-            {activeDayRoutine === "morning" && (
-              <div className="routine-content-grid">
-                <div className="routine-text-col">
-                  <span className="routine-step-num">01 / MORNING</span>
-                  <h3 className="routine-panel-title">
-                    Start your day without
-                    <span className="aesthetic-serif-italic dark-serif"> staring at blue light.</span>
-                  </h3>
-                  <p className="routine-panel-desc">
-                    Wake up, ask for the morning briefing while making tea, and hear your commute traffic, regional headlines, and calendar agenda read aloud.
-                  </p>
-                  <div className="routine-quote-bubble">
-                    &ldquo;Indica, aaj subah ka weather aur 10 baje ki meeting ka status batao.&rdquo;
-                  </div>
+          <div className="editorial-code-block scroll-reveal">
+            <div className="editorial-code-header">
+              <div className="editorial-code-tabs">
+                {["python", "node", "curl"].map((tab) => (
                   <button
+                    key={tab}
                     type="button"
-                    className="routine-cta-btn modern-r-cta"
-                    onClick={() =>
-                      handleLaunchWithAuth(
-                        "Aaj subah ka weather aur meri 10 baje ki meeting ka status batao",
-                        "hi"
-                      )
-                    }
+                    className={`editorial-code-tab ${activeCodeTab === tab ? "active" : ""}`}
+                    onClick={() => setActiveCodeTab(tab)}
                   >
-                    <span>Try Morning Briefing</span>
-                    <ArrowRight size={14} />
+                    {tab.toUpperCase()}
                   </button>
-                </div>
-                <div className="routine-card-col">
-                  <div className="routine-widget-card modern-r-card">
-                    <div className="widget-row">
-                      <span className="widget-dot orange-dot" />
-                      <div>
-                        <strong>Weather & Air Quality</strong>
-                        <p>24°C • AQI 118 (Moderate) • Clear skies</p>
-                      </div>
-                    </div>
-                    <div className="widget-row">
-                      <span className="widget-dot purple-dot" />
-                      <div>
-                        <strong>Bilingual Commute Alert</strong>
-                        <p>Outer Ring Road traffic moving slowly (+12 mins)</p>
-                      </div>
-                    </div>
-                    <div className="widget-row">
-                      <span className="widget-dot teal-dot" />
-                      <div>
-                        <strong>Daily Agenda</strong>
-                        <p>3 meetings scheduled • First sync at 10:30 AM</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeDayRoutine === "work" && (
-              <div className="routine-content-grid">
-                <div className="routine-text-col">
-                  <span className="routine-step-num">02 / WORKDAY</span>
-                  <h3 className="routine-panel-title">
-                    Deep focus,
-                    <span className="aesthetic-serif-italic dark-serif"> zero context switching.</span>
-                  </h3>
-                  <p className="routine-panel-desc">
-                    Dictate complex emails, cross-translate client notes between English and regional languages, and summarize 20-page research documents instantly.
-                  </p>
-                  <div className="routine-quote-bubble">
-                    &ldquo;Indica, translate this client summary to formal Tamil and draft a follow-up email.&rdquo;
-                  </div>
-                  <button
-                    type="button"
-                    className="routine-cta-btn modern-r-cta"
-                    onClick={() =>
-                      handleLaunchWithAuth("Summarize this document and draft a quick response", "en")
-                    }
-                  >
-                    <span>Try Work Assistant</span>
-                    <ArrowRight size={14} />
-                  </button>
-                </div>
-                <div className="routine-card-col">
-                  <div className="routine-widget-card modern-r-card">
-                    <div className="widget-row">
-                      <span className="widget-dot purple-dot" />
-                      <div>
-                        <strong>Hands-Free Dictation</strong>
-                        <p>Transcribed 420 words in Hinglish with perfect punctuation</p>
-                      </div>
-                    </div>
-                    <div className="widget-row">
-                      <span className="widget-dot orange-dot" />
-                      <div>
-                        <strong>Instant Indic Translation</strong>
-                        <p>English product spec translated to Bengali & Telugu</p>
-                      </div>
-                    </div>
-                    <div className="widget-row">
-                      <span className="widget-dot teal-dot" />
-                      <div>
-                        <strong>Document OCR & Resume Review</strong>
-                        <p>Instant breakdown of parameters & strengths</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeDayRoutine === "evening" && (
-              <div className="routine-content-grid">
-                <div className="routine-text-col">
-                  <span className="routine-step-num">03 / EVENING</span>
-                  <h3 className="routine-panel-title">
-                    Wind down with
-                    <span className="aesthetic-serif-italic dark-serif"> gentle care.</span>
-                  </h3>
-                  <p className="routine-panel-desc">
-                    Gentle reminders to call family, regional cricket scores, or a bedtime story in your native language so you can put your phone away.
-                  </p>
-                  <div className="routine-quote-bubble">
-                    &ldquo;Indica, call Mum reminder and tell me today&apos;s cricket match summary.&rdquo;
-                  </div>
-                  <button
-                    type="button"
-                    className="routine-cta-btn modern-r-cta"
-                    onClick={() =>
-                      handleLaunchWithAuth("Cricket match summary aur kal subah ka reminder", "hi")
-                    }
-                  >
-                    <span>Try Evening Unwind</span>
-                    <ArrowRight size={14} />
-                  </button>
-                </div>
-                <div className="routine-card-col">
-                  <div className="routine-widget-card modern-r-card">
-                    <div className="widget-row">
-                      <span className="widget-dot teal-dot" />
-                      <div>
-                        <strong>Family Call Reminder</strong>
-                        <p>Gentle notification triggered at 6:15 PM</p>
-                      </div>
-                    </div>
-                    <div className="widget-row">
-                      <span className="widget-dot orange-dot" />
-                      <div>
-                        <strong>Sports & Local Digest</strong>
-                        <p>Scores summarized in 45 seconds</p>
-                      </div>
-                    </div>
-                    <div className="widget-row">
-                      <span className="widget-dot purple-dot" />
-                      <div>
-                        <strong>Screen-Free Relaxation</strong>
-                        <p>Soothing bedtime audio in Marathi or Hindi</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          DEVELOPER API & SDK TERMINAL PLAYGROUND
-          ========================================================================= */}
-      <section id="developer" className="aesthetic-developer-section modern-dev">
-        <div className="aesthetic-developer-container">
-          <div className="aesthetic-section-header reveal-on-scroll">
-            <span className="aesthetic-pill-tag modern-section-tag">
-              <Code2 size={13} />
-              <span>DEVELOPER API</span>
-            </span>
-            <h2 className="aesthetic-section-title">
-              Power your applications with
-              <span className="aesthetic-serif-italic"> Indic voice intelligence.</span>
-            </h2>
-            <p className="aesthetic-section-subtitle">
-              Add sub-180ms voice recognition and natural speech synthesis in 13+ languages using simple SDKs.
-            </p>
-          </div>
-
-          <div className="aesthetic-terminal-card modern-terminal reveal-on-scroll">
-            {/* Terminal Header */}
-            <div className="terminal-header">
-              <div className="terminal-dots">
-                <span className="dot dot-red" />
-                <span className="dot dot-yellow" />
-                <span className="dot dot-green" />
+                ))}
               </div>
 
-              {/* Language Tabs */}
-              <div className="terminal-tabs">
-                <button
-                  type="button"
-                  className={`terminal-tab ${activeCodeTab === "python" ? "is-active" : ""}`}
-                  onClick={() => setActiveCodeTab("python")}
-                >
-                  python (indica-py)
-                </button>
-                <button
-                  type="button"
-                  className={`terminal-tab ${activeCodeTab === "node" ? "is-active" : ""}`}
-                  onClick={() => setActiveCodeTab("node")}
-                >
-                  node.js (@indica/ai)
-                </button>
-                <button
-                  type="button"
-                  className={`terminal-tab ${activeCodeTab === "curl" ? "is-active" : ""}`}
-                  onClick={() => setActiveCodeTab("curl")}
-                >
-                  cURL / REST
-                </button>
-              </div>
-
-              {/* Copy Code */}
               <button
                 type="button"
-                className="terminal-copy-btn"
+                className="editorial-pill-btn-outline-white"
                 onClick={handleCopyCode}
-                title="Copy code snippet"
+                style={{ padding: "6px 14px", fontSize: "12px" }}
               >
-                {copiedCode ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                {copiedCode ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copiedCode ? "Copied" : "Copy"}</span>
               </button>
             </div>
 
-            {/* Terminal Code Body */}
-            <div className="terminal-body">
-              <pre>
-                <code>{CODE_EXAMPLES[activeCodeTab]}</code>
-              </pre>
-            </div>
-
-            {/* Terminal Footer Bar */}
-            <div className="terminal-footer">
-              <div className="terminal-badge">
-                <Radio size={14} className="text-emerald-400 animate-pulse" />
-                <span>REST API v1.4 & WebSocket Live Streaming Ready</span>
-              </div>
-              <button
-                type="button"
-                className="terminal-docs-btn"
-                onClick={() => handleLaunchWithAuth()}
-              >
-                <span>Explore Developer Sandbox</span>
-                <ArrowUpRight size={14} />
-              </button>
-            </div>
+            <pre className="editorial-code-pre">
+              <code>{CODE_EXAMPLES[activeCodeTab]}</code>
+            </pre>
           </div>
         </div>
       </section>
 
       {/* =========================================================================
-          TESTIMONIALS (REGIONAL EXPERIENCES & VOICES)
+          9. FAQ ACCORDION SECTION (BONE #f6f5f5)
           ========================================================================= */}
-      <section className="aesthetic-testimonials-section modern-testimonials">
-        <div className="aesthetic-testimonials-container">
-          <div className="aesthetic-section-header text-center reveal-on-scroll">
-            <span className="aesthetic-pill-tag modern-section-tag">
-              <MessageSquareQuote size={13} />
-              <span>USER EXPERIENCES</span>
-            </span>
-            <h2 className="aesthetic-section-title">
-              Trusted by creators & families
-              <br />
-              <span className="aesthetic-serif-italic">from Bangalore to Banaras.</span>
+      <section id="faq" className="editorial-faq-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal" style={{ textAlign: "center" }}>
+            <span className="editorial-eyebrow">Answers</span>
+            <h2 className="editorial-heading-lg">
+              Frequently Asked Questions.
             </h2>
           </div>
 
-          <div className="aesthetic-testimonials-grid">
-            {TESTIMONIALS.map((t, idx) => (
-              <div
-                key={idx}
-                className={`aesthetic-testimonial-card modern-testimonial-card reveal-on-scroll reveal-delay-${(idx % 3) + 1}`}
-              >
-                <div className="testimonial-tag">{t.tag}</div>
-                <p className="testimonial-quote">&ldquo;{t.quote}&rdquo;</p>
-                <div className="testimonial-author-row">
-                  <div className="testimonial-avatar" style={{ backgroundColor: "#1e1d1a", color: "#ffffff" }}>
-                    <span>{t.initials}</span>
-                  </div>
-                  <div>
-                    <h4 className="testimonial-author-name">{t.author}</h4>
-                    <span className="testimonial-author-role">
-                      {t.role} • <em>{t.location}</em>
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          INTERACTIVE FAQ ACCORDION
-          ========================================================================= */}
-      <section id="faq" className="aesthetic-faq-section modern-faq">
-        <div className="aesthetic-faq-container">
-          <div className="aesthetic-section-header text-center reveal-on-scroll">
-            <span className="aesthetic-pill-tag modern-section-tag">
-              <FileText size={13} />
-              <span>FREQUENTLY ASKED</span>
-            </span>
-            <h2 className="aesthetic-section-title">
-              Everything you wanted to know
-              <span className="aesthetic-serif-italic"> about Indica.</span>
-            </h2>
-          </div>
-
-          <div className="aesthetic-faq-accordion modern-faq-accordion">
+          <div className="editorial-faq-list">
             {FAQS.map((faq, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
-                <div key={idx} className={`aesthetic-faq-item modern-faq-item ${isOpen ? "is-open" : ""}`}>
+                <div key={idx} className="editorial-faq-item scroll-reveal">
                   <button
                     type="button"
-                    className="faq-question-btn"
-                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                    aria-expanded={isOpen}
+                    className="editorial-faq-trigger"
+                    onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
                   >
-                    <span>{faq.question}</span>
-                    <ChevronDown size={18} className={`faq-icon ${isOpen ? "rotate-180" : ""}`} />
+                    <span className="editorial-faq-q">{faq.question}</span>
+                    {isOpen ? <Minus size={20} /> : <Plus size={20} />}
                   </button>
                   {isOpen && (
-                    <div className="faq-answer-pane">
-                      <p>{faq.answer}</p>
+                    <div className="editorial-faq-answer">
+                      {faq.answer}
                     </div>
                   )}
                 </div>
@@ -1262,139 +837,71 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       </section>
 
       {/* =========================================================================
-          HIGH-CONVERSION CALL TO ACTION BANNER
+          10. EDITORIAL MAGAZINE FOOTER
           ========================================================================= */}
-      <section id="privacy" className="aesthetic-bottom-section modern-bottom-cta">
-        <div className="aesthetic-bottom-container reveal-on-scroll">
-          <span className="aesthetic-bottom-eyebrow">
-            <ShieldCheck size={14} className="inline mr-1" />
-            PRIVATE BY DESIGN
-          </span>
-
-          <h2 className="aesthetic-bottom-title modern-cta-title">
-            Your voice belongs to you.
-            <br />
-            <span className="aesthetic-serif-italic hero-gradient-serif">Experience it today.</span>
-          </h2>
-
-          <p className="aesthetic-bottom-desc modern-cta-desc">
-            Clear controls, transparent ephemeral memory, and zero tracking. Speak naturally with the assistant designed for Bharat.
-          </p>
-
-          <button
-            type="button"
-            className="aesthetic-bottom-cta-btn modern-launch-btn"
-            onClick={() => {
-              stopAudio();
-              if (onLaunchLiveAssistant) {
-                onLaunchLiveAssistant();
-              } else {
-                handleLaunchWithAuth();
-              }
-            }}
-          >
-            <Mic size={16} />
-            <span>Launch Indica Voice Assistant</span>
-            <ArrowRight size={15} />
-          </button>
-
-          <div className="modern-supported-chips">
-            <span>हिन्दी</span>
-            <span>বাংলা</span>
-            <span>English</span>
-            <span>தமிழ்</span>
-            <span>తెలుగు</span>
-            <span>मराठी</span>
-            <span>ગુજરાતી</span>
-            <span>ಕನ್ನಡ</span>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          RICH MODERN FOOTER
-          ========================================================================= */}
-      <footer id="about" className="aesthetic-footer modern-footer">
-        <div className="aesthetic-footer-content">
-          <div className="footer-top-grid">
-            <div className="footer-col-brand">
+      <footer className="editorial-footer">
+        <div className="editorial-container">
+          <div className="editorial-footer-grid">
+            <div>
               <div
-                className="aesthetic-brand-corner footer-brand"
+                className="designer-brand-wordmark footer-brand-wordmark"
+                style={{ marginBottom: "16px" }}
                 onClick={handleScrollToTop}
                 role="button"
                 tabIndex={0}
-                title="Scroll to top"
               >
-                <div className="aesthetic-brand-emblem-wrap">
-                  <Image
-                    src="/indica-symbol.png"
-                    alt="Indica Emblem"
-                    width={38}
-                    height={38}
-                    className="aesthetic-brand-logo-img"
-                  />
-                  <span className="aesthetic-brand-glow-ring" />
-                </div>
-                <div className="aesthetic-brand-text-lockup">
-                  <span className="aesthetic-brand-title light">
-                    <span className="brand-navy-light">Indic</span>
-                    <span className="brand-terracotta">a</span>
-                  </span>
-                  <span className="aesthetic-brand-badge light">AI VOICE ASSISTANT</span>
-                </div>
+                <span className="wordmark-main">
+                  Indic<span className="wordmark-highlight">a</span>
+                </span>
+                <span className="wordmark-badge">AI</span>
               </div>
-              <p className="footer-brand-bio">
-                Thoughtful AI companion built for India’s rich linguistic heritage.
-                Natural conversational intelligence across 13+ native languages.
+              <p style={{ fontFamily: "var(--ed-serif)", fontSize: "14.5px", color: "#666", maxWidth: "320px", lineHeight: 1.5 }}>
+                Autonomous Indic Voice Intelligence. Built ground-up for 1.4 billion people with native acoustics, multimodal reasoning, and zero latency.
               </p>
-              <div className="footer-status-pill">
-                <span className="status-dot-pulse" />
-                <span>All 13 Indic Voice Nodes Operational (99.98% Uptime)</span>
-              </div>
             </div>
 
-            <div className="footer-col-links">
-              <h4>Product</h4>
-              <button type="button" onClick={() => handleLaunchWithAuth()}>
-                Launch Voice Studio
-              </button>
-              <a href="#capabilities">Capabilities</a>
-              <a href="#playground">Voice Studio</a>
-              <a href="#routine">Daily Workflow</a>
-              <a href="#developer">Developer API</a>
+            <div className="editorial-footer-links-col">
+              <span className="editorial-caption">Platform</span>
+              <a href="#workers" onClick={(e) => handleNavClick(e, "workers")} className="editorial-footer-link">
+                Digital Workers
+              </a>
+              <a href="#capabilities" onClick={(e) => handleNavClick(e, "capabilities")} className="editorial-footer-link">
+                Capabilities
+              </a>
+              <a href="#playground" onClick={(e) => handleNavClick(e, "playground")} className="editorial-footer-link">
+                Voice Studio
+              </a>
             </div>
 
-            <div className="footer-col-links">
-              <h4>Languages</h4>
-              <span>Hindi (हिन्दी)</span>
-              <span>Bengali (বাংলা)</span>
-              <span>Tamil (தமிழ்)</span>
-              <span>Telugu (తెలుగు)</span>
-              <span>Marathi (मराठी)</span>
-              <span>Gujarati (ગુજરાતી)</span>
+            <div className="editorial-footer-links-col">
+              <span className="editorial-caption">Developers</span>
+              <a href="#developers" onClick={(e) => handleNavClick(e, "developers")} className="editorial-footer-link">
+                Python SDK
+              </a>
+              <a href="#developers" onClick={(e) => handleNavClick(e, "developers")} className="editorial-footer-link">
+                Node.js Client
+              </a>
+              <a href="#developers" onClick={(e) => handleNavClick(e, "developers")} className="editorial-footer-link">
+                REST &amp; Streaming
+              </a>
             </div>
 
-            <div className="footer-col-links">
-              <h4>Account & Access</h4>
-              <button type="button" onClick={openAuthModal}>
-                Sign in with Google
-              </button>
-              <a href="#privacy">Enterprise Privacy</a>
-              <a href="#privacy">Terms of Service</a>
+            <div className="editorial-footer-links-col">
+              <span className="editorial-caption">Security &amp; Legal</span>
+              <span className="editorial-footer-link">RAM-Only Buffers</span>
+              <span className="editorial-footer-link">Zero Data Retention</span>
+              <Link href="/terms" className="editorial-footer-link" style={{ textDecoration: "none" }}>
+                Terms of Service
+              </Link>
+              <Link href="/privacy" className="editorial-footer-link" style={{ textDecoration: "none" }}>
+                Privacy Policy
+              </Link>
             </div>
           </div>
 
-          <div className="footer-bottom-bar">
-            <p className="aesthetic-footer-tagline">
-              Thoughtful technology for everyday life. © {new Date().getFullYear()} Indica AI Inc.
-            </p>
-            <div className="aesthetic-footer-actions">
-              <button type="button" onClick={openAuthModal}>
-                Sign in with Google
-              </button>
-              <span>•</span>
-              <a href="#privacy">Privacy Policy</a>
-            </div>
+          <div className="editorial-footer-bottom">
+            <span>&copy; {new Date().getFullYear()} Indica AI Inc. All rights reserved.</span>
+            <span>Designed for Bharat • High-Precision Neural Acoustics</span>
           </div>
         </div>
       </footer>

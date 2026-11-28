@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Mic } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { SearchWorkspace } from "@/components/search-workspace";
@@ -14,8 +14,25 @@ export default function HomePage() {
     const [initialLaunchQuery, setInitialLaunchQuery] = useState(undefined);
     const [initialLaunchLang, setInitialLaunchLang] = useState(undefined);
     const [showSplash, setShowSplash] = useState(true);
+    const [splashKey, setSplashKey] = useState(0);
     const [currentView, setCurrentView] = useState("workspace");
     const [isLiveOpen, setIsLiveOpen] = useState(false);
+    const prevAuthRef = useRef(null);
+
+    // Trigger exact 4-second splash loading animation on Login and Logout
+    useEffect(() => {
+        if (!isInitialized) return;
+        if (prevAuthRef.current !== null && prevAuthRef.current !== isAuthenticated) {
+            setSplashKey((k) => k + 1);
+            setShowSplash(true);
+            if (!isAuthenticated) {
+                setCurrentView("landing");
+            } else {
+                setCurrentView("workspace");
+            }
+        }
+        prevAuthRef.current = isAuthenticated;
+    }, [isAuthenticated, isInitialized]);
 
     // Global "Hey Indica" / "Hay Indica" wake-word activation
     const handleWakeWordTrigger = useCallback((transcript) => {
@@ -70,6 +87,9 @@ export default function HomePage() {
 
     return (
         <>
+            {/* Global 4-second Splash Loader on page refresh, login, and logout */}
+            {showSplash && <IndicaSplashLoader key={splashKey} onComplete={handleSplashComplete} />}
+
             {/* Live Voice Assistant Fullscreen Overlay (Gemini Live & ChatGPT Voice duplex mode) */}
             {isLiveOpen && (
                 <IndicaLiveAssistant
@@ -90,13 +110,10 @@ export default function HomePage() {
                 />
             ) : (
                 /* 2. Unauthenticated landing page OR user clicked Home */
-                <>
-                    {showSplash && <IndicaSplashLoader onComplete={handleSplashComplete} />}
-                    <IndicaLandingPage
-                        onLaunchApp={handleLaunchApp}
-                        onLaunchLiveAssistant={handleLaunchLiveAssistant}
-                    />
-                </>
+                <IndicaLandingPage
+                    onLaunchApp={handleLaunchApp}
+                    onLaunchLiveAssistant={handleLaunchLiveAssistant}
+                />
             )}
 
             {/* Single Unified Floating Voice Assistant Launcher */}

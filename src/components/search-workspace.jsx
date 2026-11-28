@@ -340,13 +340,14 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                 <div className="pro-workspace-hero">
                   <div className="pro-greeting-pill">
                     <span className="pro-greeting-dot" />
-                    <span>{firstName ? `${timeGreeting}, ${firstName}` : "Welcome to Indica"}</span>
+                    <span>{firstName ? `${timeGreeting}, ${firstName}` : "Neural Indic Intelligence"}</span>
                   </div>
                   <h1 className="pro-workspace-title">
-                    Where knowledge begins, <span className="pro-italic-serif">in your voice.</span>
+                    Every Voice Has a Question. <br />
+                    <span className="pro-italic-serif">INDICA Has the Answer.</span>
                   </h1>
                   <p className="pro-workspace-subtitle">
-                    Ask naturally in any Indian language, attach medical reports or resumes, and converse hands-free.
+                    Ask naturally in any Indian language. Indica retrieves live multi-engine evidence, analyzes documents, and converses with authentic human warmth.
                   </p>
                 </div>
               ) : (<div className="result-header-block">
@@ -457,10 +458,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
               <div className="pro-suggestions-grid">
                 <button
                   type="button"
-                  className="pro-suggestion-card"
+                  className="pro-suggestion-card pastel-dusty-sky"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <div className="suggestion-icon-wrap icon-coral">
+                  <div className="suggestion-icon-wrap icon-dusty-sky">
                     <ScanLine size={16} strokeWidth={2} />
                   </div>
                   <div className="suggestion-text">
@@ -471,7 +472,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
                 <button
                   type="button"
-                  className="pro-suggestion-card"
+                  className="pro-suggestion-card pastel-mist-mint"
                   onClick={() => {
                     const q = "आज 24 कैरेट सोने का भाव और बाजार की स्थिति क्या है?";
                     setLanguage("hi");
@@ -479,7 +480,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     void submitSearch(q, mode, false, "hi");
                   }}
                 >
-                  <div className="suggestion-icon-wrap icon-emerald">
+                  <div className="suggestion-icon-wrap icon-mist-mint">
                     <TrendingUp size={16} strokeWidth={2} />
                   </div>
                   <div className="suggestion-text">
@@ -490,7 +491,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
                 <button
                   type="button"
-                  className="pro-suggestion-card"
+                  className="pro-suggestion-card pastel-wisteria"
                   onClick={() => {
                     const q = "কলকাতার বর্তমান প্রধান খবর এবং আবহাওয়া বলো";
                     setLanguage("bn");
@@ -498,7 +499,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     void submitSearch(q, mode, false, "bn");
                   }}
                 >
-                  <div className="suggestion-icon-wrap icon-amber">
+                  <div className="suggestion-icon-wrap icon-wisteria">
                     <Languages size={16} strokeWidth={2} />
                   </div>
                   <div className="suggestion-text">
@@ -509,7 +510,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
                 <button
                   type="button"
-                  className="pro-suggestion-card"
+                  className="pro-suggestion-card pastel-desert-clay"
                   onClick={() => {
                     const q = "Plan a productive workday around today's commute and meetings";
                     setLanguage("auto");
@@ -517,7 +518,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     void submitSearch(q, mode, false, "auto");
                   }}
                 >
-                  <div className="suggestion-icon-wrap icon-purple">
+                  <div className="suggestion-icon-wrap icon-desert-clay">
                     <Compass size={16} strokeWidth={2} />
                   </div>
                   <div className="suggestion-text">
@@ -635,25 +636,30 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 });
 function BrandMark({ onReturnHome }) {
     if (onReturnHome) {
-        return (<div className="brand" onClick={onReturnHome} style={{ cursor: "pointer" }} role="button" tabIndex={0} aria-label="Return to Indica home">
-        <Image src="/indica-symbol.png" alt="Indica Emblem" width={42} height={32} className="brand-logo-img" priority/>
-        <div className="brand-text-col">
-          <span className="indica-logo-title">
-            <span className="logo-color-navy">Indic</span><span className="logo-color-gold">a</span>
-          </span>
-          <span className="indica-logo-subtitle">AI VOICE ASSISTANT</span>
-        </div>
-      </div>);
+        return (
+          <div
+            className="designer-brand-wordmark"
+            onClick={onReturnHome}
+            style={{ cursor: "pointer" }}
+            role="button"
+            tabIndex={0}
+            aria-label="Return to Indica home"
+          >
+            <span className="wordmark-main">
+              Indic<span className="wordmark-highlight">a</span>
+            </span>
+            <span className="wordmark-badge">AI</span>
+          </div>
+        );
     }
-    return (<Link href="/" className="brand" aria-label="Indica AI home">
-      <Image src="/indica-symbol.png" alt="Indica Emblem" width={42} height={32} className="brand-logo-img" priority/>
-      <div className="brand-text-col">
-        <span className="indica-logo-title">
-          <span className="logo-color-navy">Indic</span><span className="logo-color-gold">a</span>
+    return (
+      <Link href="/" className="designer-brand-wordmark" aria-label="Indica AI home">
+        <span className="wordmark-main">
+          Indic<span className="wordmark-highlight">a</span>
         </span>
-        <span className="indica-logo-subtitle">AI VOICE ASSISTANT</span>
-      </div>
-    </Link>);
+        <span className="wordmark-badge">AI</span>
+      </Link>
+    );
 }
 function LoadingAnswer() {
     return (<section className="answer-layout loading-layout" aria-live="polite">
