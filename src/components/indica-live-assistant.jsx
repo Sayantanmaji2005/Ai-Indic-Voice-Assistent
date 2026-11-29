@@ -12,8 +12,7 @@ const BASE_WAVE_ENVELOPE = [6, 8, 12, 18, 28, 42, 54, 46, 32, 22, 32, 44, 30, 18
 // Isolated Living Acoustic Stage to eliminate parent component re-renders
 function IndicaAcousticVisualizer({
     state,
-    analyserRef,
-    userSpokeRef,
+    isUserSpeaking = false,
     onOrbClick,
 }) {
     const [audioVolume, setAudioVolume] = useState(0);
@@ -25,7 +24,6 @@ function IndicaAcousticVisualizer({
         let isRunning = true;
         let lastTimestamp = 0;
         let smoothLevel = 0.08;
-        const dataArray = new Uint8Array(32);
 
         const animateWaveform = (timestamp) => {
             if (!isRunning) return;
@@ -38,25 +36,17 @@ function IndicaAcousticVisualizer({
             lastTimestamp = timestamp;
 
             let targetLevel = 0.08;
-            if (state === "listening" && analyserRef?.current) {
-                try {
-                    analyserRef.current.getByteFrequencyData(dataArray);
-                    let sum = 0;
-                    for (let i = 2; i < 20; i++) {
-                        sum += dataArray[i];
-                    }
-                    const avg = sum / 18;
-                    targetLevel = Math.min(1, Math.max(0, avg / 120));
-
-                    if (targetLevel > 0.08 && userSpokeRef?.current !== undefined) {
-                        userSpokeRef.current = true;
-                    }
-                } catch {
-                    // ignore
+            if (state === "listening") {
+                if (isUserSpeaking) {
+                    const time = Date.now() / 240;
+                    targetLevel = 0.55 + 0.3 * Math.sin(time);
+                } else {
+                    const time = Date.now() / 750;
+                    targetLevel = 0.09 + 0.04 * Math.sin(time);
                 }
             } else if (state === "speaking") {
                 const time = Date.now() / 420;
-                targetLevel = 0.4 + 0.25 * Math.sin(time);
+                targetLevel = 0.44 + 0.25 * Math.sin(time);
             } else if (state === "thinking") {
                 const time = Date.now() / 550;
                 targetLevel = 0.28 + 0.12 * Math.sin(time);
@@ -96,7 +86,7 @@ function IndicaAcousticVisualizer({
             isRunning = false;
             if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
         };
-    }, [state, analyserRef, userSpokeRef]);
+    }, [state, isUserSpeaking]);
 
     return (
         <div className="indica-live-soundstage-row">
@@ -579,37 +569,31 @@ export function IndicaLiveAssistant({
         liveTextRef.current = "";
         userSpokeRef.current = false;
 
-        // 1. Microphone Audio Stream for Analyser
-        try {
-            if (!micStreamRef.current && navigator.mediaDevices?.getUserMedia) {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-                });
-                micStreamRef.current = stream;
-                connectMicToAnalyser(stream);
-            }
-        } catch (err) {
-            console.warn("Mic getUserMedia notice:", err);
-        }
-
-        // 2. SpeechRecognition Engine
+        // 1. Web Speech API Engine (Exclusive mic capture — zero getUserMedia conflict on mobile!)
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!Recognition) {
             // Web Speech not supported: start MediaRecorder for Whisper fallback
-            if (micStreamRef.current && typeof MediaRecorder !== "undefined" && !mediaRecorderRef.current) {
+            if (!micStreamRef.current && navigator.mediaDevices?.getUserMedia) {
                 try {
-                    audioChunksRef.current = [];
-                    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-                        ? "audio/webm;codecs=opus"
-                        : "audio/webm";
-                    const recorder = new MediaRecorder(micStreamRef.current, { mimeType });
-                    recorder.ondataavailable = (e) => {
-                        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-                    };
-                    recorder.start(250);
-                    mediaRecorderRef.current = recorder;
-                } catch (e) {
-                    console.warn("MediaRecorder fallback notice:", e);
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                    });
+                    micStreamRef.current = stream;
+
+                    if (typeof MediaRecorder !== "undefined" && !mediaRecorderRef.current) {
+                        audioChunksRef.current = [];
+                        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+                            ? "audio/webm;codecs=opus"
+                            : "audio/webm";
+                        const recorder = new MediaRecorder(stream, { mimeType });
+                        recorder.ondataavailable = (e) => {
+                            if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+                        };
+                        recorder.start(250);
+                        mediaRecorderRef.current = recorder;
+                    }
+                } catch (err) {
+                    console.warn("Fallback mic getUserMedia notice:", err);
                 }
             }
             isStartingRef.current = false;
@@ -976,8 +960,7 @@ export function IndicaLiveAssistant({
             <main className="indica-live-aesthetic-center">
                 <IndicaAcousticVisualizer
                     state={state}
-                    analyserRef={analyserRef}
-                    userSpokeRef={userSpokeRef}
+                    isUserSpeaking={state === "listening" && Boolean(currentUserText && currentUserText.trim())}
                     onOrbClick={handleOrbClick}
                 />
 

@@ -61,6 +61,11 @@ function playWakeChime() {
     }
 }
 
+function isMobileDevice() {
+    if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+    return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || "");
+}
+
 export function useWakeWord({
     enabled = true,
     onWakeWord,
@@ -205,7 +210,13 @@ export function useWakeWord({
                 isStartingRef.current = false;
                 recognitionRef.current = null;
 
-                // Seamlessly restart continuous wake-word listening without state thrashing
+                // On mobile devices, do NOT loop-restart after silence timeout (prevents continuous mic blinking)
+                if (isMobileDevice()) {
+                    setIsListeningForWakeWord(false);
+                    return;
+                }
+
+                // Seamlessly restart continuous wake-word listening on desktop without state thrashing
                 if (enabledRef.current && !isExplicitlyStoppedRef.current && !needsUserGestureRef.current) {
                     if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
                     const delay = consecutiveErrorsRef.current > 2 ? 2000 : 600;
@@ -241,6 +252,13 @@ export function useWakeWord({
         } else {
             isExplicitlyStoppedRef.current = false;
             needsUserGestureRef.current = false;
+
+            // On mobile devices, avoid unprompted background mic polling that causes OS mic cycling
+            if (isMobileDevice()) {
+                setIsListeningForWakeWord(false);
+                return;
+            }
+
             const t = setTimeout(() => {
                 if (enabledRef.current) {
                     initSpeechRecognition();

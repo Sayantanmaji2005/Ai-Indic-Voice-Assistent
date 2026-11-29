@@ -29,69 +29,77 @@ export function useSpeechRecognition({ language, onSpeechResult, onSpeechEnd, on
         transcriptRef.current = "";
         audioChunksRef.current = [];
         isStoppingRef.current = false;
-        // 1. Start Studio-Grade Noise-Cancelled Audio Stream Recording
-        let stream = null;
-        try {
-            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-                stream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true,
-                        autoGainControl: true,
-                        channelCount: 1,
-                        sampleRate: 48000,
-                    },
-                });
-                mediaStreamRef.current = stream;
-                // Choose optimal supported mimeType
-                let mimeType = "audio/webm";
-                if (typeof MediaRecorder !== "undefined") {
-                    if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
-                        mimeType = "audio/webm;codecs=opus";
-                    }
-                    else if (MediaRecorder.isTypeSupported("audio/mp4")) {
-                        mimeType = "audio/mp4";
-                    }
-                    const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 128000 });
-                    recorder.ondataavailable = (e) => {
-                        if (e.data && e.data.size > 0) {
-                            audioChunksRef.current.push(e.data);
+
+        const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+
+        // If Web Speech API is NOT supported (e.g. Firefox), use MediaRecorder with server Whisper fallback
+        if (!Recognition) {
+            let stream = null;
+            try {
+                if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        audio: {
+                            echoCancellation: true,
+                            noiseSuppression: true,
+                            autoGainControl: true,
+                            channelCount: 1,
+                            sampleRate: 48000,
+                        },
+                    });
+                    mediaStreamRef.current = stream;
+                    let mimeType = "audio/webm";
+                    if (typeof MediaRecorder !== "undefined") {
+                        if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+                            mimeType = "audio/webm;codecs=opus";
                         }
-                    };
-                    recorder.start(100); // 100ms high-density slices
-                    mediaRecorderRef.current = recorder;
+                        else if (MediaRecorder.isTypeSupported("audio/mp4")) {
+                            mimeType = "audio/mp4";
+                        }
+                        const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 128000 });
+                        recorder.ondataavailable = (e) => {
+                            if (e.data && e.data.size > 0) {
+                                audioChunksRef.current.push(e.data);
+                            }
+                        };
+                        recorder.start(100);
+                        mediaRecorderRef.current = recorder;
+                    }
                 }
             }
+            catch (mediaErr) {
+                console.warn("MediaRecorder mic access error:", mediaErr);
+                onError?.("Microphone is not supported in this browser. Please use Chrome, Edge, or a modern browser.");
+                return;
+            }
+            setIsListening(true);
+            resetSilenceTimer(12000);
+            return;
         }
-        catch (mediaErr) {
-            console.warn("MediaRecorder mic access error:", mediaErr);
-        }
-        // 2. Start browser Web Speech API with CONTINUOUS mode to avoid abrupt cutoff
-        const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-        if (Recognition) {
-            try {
-                const recognition = new Recognition();
-                let speechLang = selectedLanguage.speechCode;
-                if (language === "auto" || speechLang === "auto") {
-                    let detectedLocale = "en-IN";
-                    if (typeof navigator !== "undefined") {
-                        const userLangs = navigator.languages?.length ? navigator.languages : [navigator.language];
-                        for (const uLang of userLangs) {
-                            if (!uLang)
-                                continue;
-                            const prefix = uLang.toLowerCase().split("-")[0];
-                            const match = languages.find((l) => l.code === prefix && l.code !== "auto");
-                            if (match) {
-                                detectedLocale = match.speechCode;
-                                break;
-                            }
+
+        // 2. Start browser Web Speech API exclusively (Zero hardware mic contention on mobile!)
+        try {
+            const recognition = new Recognition();
+            let speechLang = selectedLanguage.speechCode;
+            if (language === "auto" || speechLang === "auto") {
+                let detectedLocale = "en-IN";
+                if (typeof navigator !== "undefined") {
+                    const userLangs = navigator.languages?.length ? navigator.languages : [navigator.language];
+                    for (const uLang of userLangs) {
+                        if (!uLang)
+                            continue;
+                        const prefix = uLang.toLowerCase().split("-")[0];
+                        const match = languages.find((l) => l.code === prefix && l.code !== "auto");
+                        if (match) {
+                            detectedLocale = match.speechCode;
+                            break;
                         }
                     }
-                    speechLang = detectedLocale;
                 }
-                recognition.lang = speechLang;
-                recognition.continuous = true; // Continuous listening so the user is never cut off mid-thought
-                recognition.interimResults = true;
+                speechLang = detectedLocale;
+            }
+            recognition.lang = speechLang;
+            recognition.continuous = true;
+            recognition.interimResults = true;
                 recognition.onresult = (event) => {
                     let interim = "";
                     let final = "";
@@ -134,18 +142,14 @@ export function useSpeechRecognition({ language, onSpeechResult, onSpeechEnd, on
                 };
                 recognitionRef.current = recognition;
                 recognition.start();
+                setIsListening(true);
+                resetSilenceTimer(12000);
             }
-            catch {
-                console.warn("Browser speech recognition could not start, relying on MediaRecorder");
+            catch (err) {
+                console.warn("Browser speech recognition could not start:", err);
+                onError?.("Microphone is not accessible. Please check permissions and try again.");
             }
         }
-        if (!stream && !Recognition) {
-            onError?.("Microphone is not supported in this browser. Please use Chrome, Edge, or a modern browser.");
-            return;
-        }
-        setIsListening(true);
-        resetSilenceTimer(12000); // 12s generous initial window to start speaking without being rushed
-    }
     async function handleFinishListening() {
         if (isStoppingRef.current)
             return;
