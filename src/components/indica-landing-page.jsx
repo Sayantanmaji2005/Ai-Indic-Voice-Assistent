@@ -572,16 +572,32 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </span>
           </div>
 
-          {/* Links Center - All in ONE Strict Single Line */}
-          <nav className="capsule-nav-links">
+          {/* Links Center - Every section as a visible Liquid Glass Button, strictly 1 Line */}
+          <nav
+            className="capsule-nav-links"
+            style={{
+              display: "flex",
+              flexWrap: "nowrap",
+              whiteSpace: "nowrap",
+              gap: "8px",
+            }}
+          >
             {NAV_SECTIONS.map((sec) => (
               <a
                 key={sec.id}
                 href={`#${sec.id}`}
                 onClick={(e) => handleNavClick(e, sec.id)}
-                className="capsule-nav-link"
+                className="capsule-nav-link liquid-glass-btn"
+                style={{
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  wordBreak: "keep-all",
+                  lineHeight: 1,
+                }}
               >
-                {sec.label}
+                <span style={{ whiteSpace: "nowrap" }}>{sec.label}</span>
               </a>
             ))}
           </nav>
@@ -623,9 +639,10 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                   key={sec.id}
                   href={`#${sec.id}`}
                   onClick={(e) => handleNavClick(e, sec.id)}
-                  className="capsule-mobile-tray-link"
+                  className="capsule-mobile-tray-link liquid-glass-btn"
+                  style={{ whiteSpace: "nowrap", wordBreak: "keep-all" }}
                 >
-                  <span>{sec.label}</span>
+                  <span style={{ whiteSpace: "nowrap" }}>{sec.label}</span>
                   <ArrowRight size={13} />
                 </a>
               ))}
