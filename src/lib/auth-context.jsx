@@ -70,37 +70,74 @@ export function AuthProvider({ children }) {
             document.head.appendChild(script);
         }
     }, []);
-    // 2. Strict Account-Isolated History Loading: Triggered whenever user switches/logs in/logs out
+    // 2. Strict Account-Isolated & Cloud Synchronized History Loading
     useEffect(() => {
         if (typeof window === "undefined")
             return;
         const accountHistoryKey = getAccountHistoryKey(user);
+
+        let localItems = [];
         try {
             const savedHistory = localStorage.getItem(accountHistoryKey);
             if (savedHistory) {
                 const parsed = JSON.parse(savedHistory);
-                setHistory(Array.isArray(parsed) ? parsed : []);
-            }
-            else {
-                // If it's the default demo account for first-time onboarding
-                if (user?.email === DEFAULT_GOOGLE_USER.email) {
-                    const initialHistory = [
-                        { id: "h1", query: "Chandrayaan-3 Moon Mission", language: "hi", mode: "ai", timestamp: Date.now() - 1800000 },
-                        { id: "h2", query: "Digital Public Infrastructure UPI", language: "bn", mode: "ai", timestamp: Date.now() - 3600000 },
-                        { id: "h3", query: "India Semiconductor Mission", language: "en", mode: "web", timestamp: Date.now() - 7200000 },
-                        { id: "h4", query: "Ayushman Bharat Scheme Details", language: "hi", mode: "ai", timestamp: Date.now() - 14400000 },
-                    ];
-                    setHistory(initialHistory);
-                    localStorage.setItem(accountHistoryKey, JSON.stringify(initialHistory));
+                if (Array.isArray(parsed)) {
+                    localItems = parsed;
+                    setHistory(localItems);
                 }
-                else {
-                    // Brand new Google account starts with clean isolated empty history
-                    setHistory([]);
-                }
+            } else if (user?.email === DEFAULT_GOOGLE_USER.email) {
+                const initialHistory = [
+                    { id: "h1", query: "Chandrayaan-3 Moon Mission", language: "hi", mode: "ai", timestamp: Date.now() - 1800000 },
+                    { id: "h2", query: "Digital Public Infrastructure UPI", language: "bn", mode: "ai", timestamp: Date.now() - 3600000 },
+                    { id: "h3", query: "India Semiconductor Mission", language: "en", mode: "web", timestamp: Date.now() - 7200000 },
+                    { id: "h4", query: "Ayushman Bharat Scheme Details", language: "hi", mode: "ai", timestamp: Date.now() - 14400000 },
+                ];
+                localItems = initialHistory;
+                setHistory(initialHistory);
+                localStorage.setItem(accountHistoryKey, JSON.stringify(initialHistory));
+            } else {
+                setHistory([]);
             }
-        }
-        catch {
+        } catch {
             setHistory([]);
+        }
+
+        // If user has a valid email, sync with Server Storage for multi-device synchronization
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail) {
+            fetch(`/api/history?email=${encodeURIComponent(userEmail)}`)
+                .then((res) => res.json())
+                .then((data) => {
+                    if (data.success && Array.isArray(data.history)) {
+                        // If server already has history, load it and update local cache
+                        if (data.history.length > 0) {
+                            setHistory(data.history);
+                            try {
+                                localStorage.setItem(accountHistoryKey, JSON.stringify(data.history));
+                            } catch {}
+                        } else if (localItems.length > 0) {
+                            // First time on this account on server: push local items to server so other devices get it!
+                            fetch("/api/history", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ email: userEmail, items: localItems }),
+                            })
+                                .then((r) => r.json())
+                                .then((postData) => {
+                                    if (postData.success && Array.isArray(postData.history)) {
+                                        setHistory(postData.history);
+                                        try {
+                                            localStorage.setItem(accountHistoryKey, JSON.stringify(postData.history));
+                                        } catch {}
+                                    }
+                                })
+                                .catch(() => {});
+                        }
+                    }
+                })
+                .catch((err) => {
+                    console.warn("[AuthContext] Cloud history sync notice:", err);
+                });
         }
     }, [user?.email, user?.id]);
     const loginWithGoogle = async (googleClientIdOverride) => {
@@ -218,6 +255,26 @@ export function AuthProvider({ children }) {
             }
             return updated;
         });
+
+        // Sync to server cloud store for cross-device visibility
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail) {
+            fetch("/api/history", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: userEmail, item: newItem }),
+            })
+                .then((r) => r.json())
+                .then((data) => {
+                    if (data.success && Array.isArray(data.history)) {
+                        setHistory(data.history);
+                        try {
+                            localStorage.setItem(accountKey, JSON.stringify(data.history));
+                        } catch {}
+                    }
+                })
+                .catch(() => {});
+        }
     };
     const clearHistory = () => {
         const accountKey = getAccountHistoryKey(user);
@@ -227,6 +284,15 @@ export function AuthProvider({ children }) {
         }
         catch {
             // ignore
+        }
+
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail) {
+            fetch("/api/history", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: userEmail, clearAll: true }),
+            }).catch(() => {});
         }
     };
     const deleteHistoryItem = (id) => {
@@ -241,6 +307,15 @@ export function AuthProvider({ children }) {
             }
             return updated;
         });
+
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail) {
+            fetch("/api/history", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: userEmail, id }),
+            }).catch(() => {});
+        }
     };
     return (<AuthContext.Provider value={{
             user,
