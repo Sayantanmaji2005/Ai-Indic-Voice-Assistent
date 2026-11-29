@@ -6,8 +6,8 @@ import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRig
 import { languages, languageByCode } from "@/lib/languages";
 import { getVoiceAgentForLanguage, INDIC_VOICE_AGENTS } from "@/lib/agents/indic-voice-agents";
 
-// 16-bar natural acoustic wave normalized envelope weights (0.10 to 1.0)
-const BASE_WAVE_WEIGHTS = [0.12, 0.16, 0.24, 0.36, 0.55, 0.8, 1.0, 0.86, 0.6, 0.42, 0.6, 0.82, 0.58, 0.35, 0.2, 0.12];
+// 12-bar natural acoustic wave graduated envelope (mirrored left & right for perfect mobile & desktop balance)
+const ACOUSTIC_WAVE_WEIGHTS = [0.15, 0.22, 0.38, 0.58, 0.82, 1.0, 0.88, 0.65, 0.48, 0.72, 0.52, 0.28];
 
 // 120 FPS High-Precision Living Acoustic Stage - Zero-React-Re-renders GPU Composited
 function IndicaAcousticVisualizer({
@@ -42,50 +42,49 @@ function IndicaAcousticVisualizer({
                     try {
                         analyserRef.current.getByteFrequencyData(freqData);
                         let sum = 0;
-                        const count = Math.min(16, freqData.length);
+                        const count = Math.min(12, freqData.length);
                         for (let i = 0; i < count; i++) {
                             sum += freqData[i * 2] || 0;
                         }
                         const avg = sum / (count * 255);
-                        targetLevel = Math.max(0.12, Math.min(1.0, avg * 2.4));
+                        targetLevel = Math.max(0.14, Math.min(1.0, avg * 2.5));
                     } catch {
                         const t = now * 0.004;
-                        targetLevel = 0.55 + 0.3 * Math.sin(t);
+                        targetLevel = 0.58 + 0.32 * Math.sin(t);
                     }
                 } else if (isUserSpeaking) {
                     const t = now * 0.004;
-                    targetLevel = 0.55 + 0.3 * Math.sin(t);
+                    targetLevel = 0.58 + 0.32 * Math.sin(t);
                 } else {
-                    const t = now * 0.0013;
-                    targetLevel = 0.09 + 0.04 * Math.sin(t);
+                    const t = now * 0.0016;
+                    targetLevel = 0.12 + 0.06 * Math.sin(t);
                 }
             } else if (state === "speaking") {
-                const t = now * 0.0024;
-                targetLevel = 0.44 + 0.25 * Math.sin(t);
+                const t = now * 0.0028;
+                targetLevel = 0.52 + 0.3 * Math.sin(t);
             } else if (state === "thinking") {
-                const t = now * 0.0018;
-                targetLevel = 0.28 + 0.12 * Math.sin(t);
+                const t = now * 0.002;
+                targetLevel = 0.32 + 0.16 * Math.sin(t);
             }
 
             // Exponential smoothing for continuous 120 FPS fluid motion
             const lerpFactor = 1 - Math.exp(-dt * 14);
             smoothLevel += (targetLevel - smoothLevel) * lerpFactor;
 
-            const time = now * 0.0022;
+            const time = now * 0.0024;
 
             // Direct GPU transform update for left and right bars (Zero Layout Thrashing, Zero React Re-renders!)
             const leftBars = leftBarsRef.current;
             const rightBars = rightBarsRef.current;
 
-            for (let i = 0; i < 16; i++) {
-                const weight = BASE_WAVE_WEIGHTS[i];
+            for (let i = 0; i < 12; i++) {
+                const weight = ACOUSTIC_WAVE_WEIGHTS[i];
 
-                // Left Wave
-                const wavePhaseLeft = time + i * 0.38;
-                const undulationLeft = Math.sin(wavePhaseLeft) * (0.07 + smoothLevel * 0.2);
-                const voiceSurgeLeft = smoothLevel * 0.65 * Math.sin((i / 15) * Math.PI);
-                const scaleLeft = Math.max(0.08, Math.min(1.0, weight * (0.28 + smoothLevel * 0.72) + undulationLeft + voiceSurgeLeft));
-                const opacityLeft = Math.max(0.35, 0.3 + scaleLeft * 0.7);
+                // Dynamic multi-frequency acoustic sound rhythm
+                const rhythmWaveLeft = Math.sin(time * 3.2 + i * 0.42) * 0.14 + Math.cos(time * 1.8 - i * 0.3) * 0.08;
+                const voiceSurgeLeft = smoothLevel * 0.72 * Math.sin((i / 11) * Math.PI);
+                const scaleLeft = Math.max(0.1, Math.min(1.0, weight * (0.32 + smoothLevel * 0.68) + rhythmWaveLeft * (0.2 + smoothLevel * 0.8) + voiceSurgeLeft));
+                const opacityLeft = Math.max(0.4, 0.35 + scaleLeft * 0.65);
 
                 const elL = leftBars[i];
                 if (elL) {
@@ -93,12 +92,11 @@ function IndicaAcousticVisualizer({
                     elL.style.opacity = opacityLeft.toFixed(2);
                 }
 
-                // Right Wave
-                const wavePhaseRight = time - i * 0.38;
-                const undulationRight = Math.sin(wavePhaseRight) * (0.07 + smoothLevel * 0.2);
-                const voiceSurgeRight = smoothLevel * 0.65 * Math.sin((i / 15) * Math.PI);
-                const scaleRight = Math.max(0.08, Math.min(1.0, weight * (0.28 + smoothLevel * 0.72) + undulationRight + voiceSurgeRight));
-                const opacityRight = Math.max(0.35, 0.3 + scaleRight * 0.7);
+                // Symmetrical acoustic wave rhythm for right cluster
+                const rhythmWaveRight = Math.sin(time * 3.2 - i * 0.42) * 0.14 + Math.cos(time * 1.8 + i * 0.3) * 0.08;
+                const voiceSurgeRight = smoothLevel * 0.72 * Math.sin((i / 11) * Math.PI);
+                const scaleRight = Math.max(0.1, Math.min(1.0, weight * (0.32 + smoothLevel * 0.68) + rhythmWaveRight * (0.2 + smoothLevel * 0.8) + voiceSurgeRight));
+                const opacityRight = Math.max(0.4, 0.35 + scaleRight * 0.65);
 
                 const elR = rightBars[i];
                 if (elR) {
@@ -109,14 +107,14 @@ function IndicaAcousticVisualizer({
 
             // Center Ambient Glow Halo & Core
             if (haloRef.current) {
-                const haloScale = (1 + smoothLevel * 0.2).toFixed(3);
-                const haloOpacity = (0.7 + smoothLevel * 0.3).toFixed(2);
+                const haloScale = (1 + smoothLevel * 0.28 + Math.sin(time * 2.2) * 0.03).toFixed(3);
+                const haloOpacity = (0.75 + smoothLevel * 0.25).toFixed(2);
                 haloRef.current.style.transform = `scale(${haloScale}) translateZ(0)`;
                 haloRef.current.style.opacity = haloOpacity;
             }
 
             if (coreRef.current) {
-                const coreScale = (1 + smoothLevel * 0.1).toFixed(3);
+                const coreScale = (1 + smoothLevel * 0.12 + Math.sin(time * 2.2) * 0.015).toFixed(3);
                 coreRef.current.style.transform = `scale(${coreScale}) translateZ(0)`;
             }
 
@@ -133,9 +131,9 @@ function IndicaAcousticVisualizer({
 
     return (
         <div className="indica-live-soundstage-row">
-            {/* LEFT FLOWING AUDIO WAVE */}
+            {/* LEFT FLOWING AUDIO WAVE RHYTHM */}
             <div className="indica-equalizer-cluster left">
-                {BASE_WAVE_WEIGHTS.map((_, idx) => (
+                {ACOUSTIC_WAVE_WEIGHTS.map((_, idx) => (
                     <span
                         key={`left-${idx}`}
                         ref={(el) => { leftBarsRef.current[idx] = el; }}
@@ -165,15 +163,15 @@ function IndicaAcousticVisualizer({
                             ref={coreRef}
                             className="indica-orb-navy-core"
                         >
-                            <Mic size={36} strokeWidth={2.2} className="indica-core-mic-icon" />
+                            <Mic size={40} strokeWidth={2.2} className="indica-core-mic-icon" />
                         </div>
                     </div>
                 </div>
             </div>
 
-            {/* RIGHT FLOWING AUDIO WAVE */}
+            {/* RIGHT FLOWING AUDIO WAVE RHYTHM */}
             <div className="indica-equalizer-cluster right">
-                {BASE_WAVE_WEIGHTS.map((_, idx) => (
+                {ACOUSTIC_WAVE_WEIGHTS.map((_, idx) => (
                     <span
                         key={`right-${idx}`}
                         ref={(el) => { rightBarsRef.current[idx] = el; }}
@@ -910,8 +908,8 @@ export function IndicaLiveAssistant({
                     <span className="wordmark-badge">LIVE AI</span>
                 </div>
 
-                {/* Central Status Pill */}
-                <div className="indica-live-agent-pill" title={`Indica - ${activeAgent.language} Voice Companion`}>
+                {/* Central Status Pill (Desktop only to prevent mobile overflow) */}
+                <div className="indica-live-agent-pill desktop-only-pill" title={`Indica - ${activeAgent.language} Voice Companion`}>
                     <span className="indica-agent-dot" />
                     <span className="indica-agent-name">
                         {state === "speaking" ? "Indica Speaking" : state === "thinking" ? "Indica Reasoning" : "Listening..."}
@@ -990,6 +988,20 @@ export function IndicaLiveAssistant({
                     onOrbClick={handleOrbClick}
                     analyserRef={analyserRef}
                 />
+
+                {/* CENTER STATUS BADGE (Balanced on all screen sizes) */}
+                <div className="indica-live-center-status-badge">
+                    <span className="indica-agent-dot" />
+                    <span className="status-badge-lang">
+                        {selectedLanguage === "auto" && detectedLangCode
+                            ? `${languageByCode(detectedLangCode).nativeLabel} Voice`
+                            : `${activeAgent.nativeLanguage} Voice`}
+                    </span>
+                    <span className="status-badge-sep">•</span>
+                    <span className="status-badge-state">
+                        {state === "speaking" ? "Speaking" : state === "thinking" ? "Reasoning" : isMuted ? "Muted" : "Listening"}
+                    </span>
+                </div>
 
                 {/* TYPOGRAPHY HEADINGS (Didone Editorial Luxury) */}
                 <div className="indica-live-text-stack">

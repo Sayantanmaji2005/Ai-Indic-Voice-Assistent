@@ -9430,30 +9430,31 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 28px;
+  gap: 22px;
   width: 100%;
-  max-width: 900px;
-  margin-bottom: 24px;
+  max-width: 680px;
+  margin: 0 auto 26px;
   contain: layout paint;
 }
 
-/* Equalizer Bars Cluster */
+/* Equalizer Bars Cluster - 12 Symmetrical Harmonic Sound Waves */
 .indica-equalizer-cluster {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 80px;
-  flex-shrink: 1;
+  gap: 5px;
+  height: 84px;
+  flex-shrink: 0;
 }
 
 .indica-sound-bar {
-  width: 4.5px;
-  height: 68px;
+  width: 4px;
+  height: 74px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, #0b252a 0%, #d35b37 100%);
-  box-shadow: 0 0 6px rgba(211, 91, 55, 0.2);
+  /* Luminous Multi-Spectrum Sound Rhythm Gradient */
+  background: linear-gradient(180deg, #0b252a 0%, #0e454e 30%, #d35b37 70%, #f59e0b 100%);
+  box-shadow: 0 0 10px rgba(211, 91, 55, 0.45), 0 0 3px rgba(245, 158, 11, 0.5);
   transform-origin: center;
-  transform: scaleY(0.1) translateZ(0);
+  transform: scaleY(0.12) translateZ(0);
   will-change: transform, opacity;
   backface-visibility: hidden;
   flex-shrink: 0;
@@ -9462,22 +9463,24 @@ a {
 /* Center Living Acoustic Orb Wrap */
 .indica-live-orb-button-wrap {
   position: relative;
-  width: 146px;
-  height: 146px;
+  width: 154px;
+  height: 154px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 /* Ambient Soft Golden Glow Halo */
 .indica-orb-ambient-halo {
   position: absolute;
-  inset: -14px;
+  inset: -18px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(211, 91, 55, 0.32) 0%, rgba(245, 158, 11, 0.16) 45%, transparent 70%);
-  box-shadow: 0 0 42px 10px rgba(211, 91, 55, 0.26);
+  background: radial-gradient(circle, rgba(211, 91, 55, 0.36) 0%, rgba(245, 158, 11, 0.2) 45%, transparent 72%);
+  box-shadow: 0 0 54px 16px rgba(211, 91, 55, 0.32), 0 0 90px 28px rgba(245, 158, 11, 0.18);
   pointer-events: none;
   transform: translateZ(0);
   will-change: transform, opacity;
@@ -9486,17 +9489,28 @@ a {
 /* Beveled Outer Ring */
 .indica-orb-bevel-ring {
   position: relative;
-  width: 134px;
-  height: 134px;
+  width: 142px;
+  height: 142px;
   border-radius: 50%;
-  padding: 6px;
-  background: linear-gradient(135deg, #ffffff 0%, #f5ece5 50%, #e1dad9 100%);
+  padding: 7px;
+  background: linear-gradient(135deg, #ffffff 0%, #faf3ee 45%, #e8ded7 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow: 
-    0 14px 36px rgba(11, 37, 42, 0.12),
-    inset 0 2px 4px rgba(255, 255, 255, 0.95);
+    0 18px 46px rgba(11, 37, 42, 0.16),
+    0 4px 14px rgba(211, 91, 55, 0.12),
+    inset 0 2.5px 5px rgba(255, 255, 255, 1);
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+}
+
+.indica-orb-bevel-ring:hover {
+  transform: scale(1.03);
+  box-shadow: 
+    0 22px 54px rgba(11, 37, 42, 0.2),
+    0 6px 18px rgba(211, 91, 55, 0.2),
+    inset 0 2.5px 5px rgba(255, 255, 255, 1);
 }
 
 /* Inner Rim */
@@ -9504,8 +9518,9 @@ a {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  padding: 3px;
-  background: linear-gradient(135deg, #0b252a 0%, #174a52 50%, #0b252a 100%);
+  padding: 3.5px;
+  background: linear-gradient(135deg, #0b252a 0%, #174a52 45%, #0b252a 100%);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9516,10 +9531,11 @@ a {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #174a52 0%, #0b252a 70%, #000000 100%);
+  background: radial-gradient(circle at 35% 28%, #1f5660 0%, #0b252a 55%, #051417 100%);
   box-shadow: 
-    inset 0 3px 8px rgba(255, 255, 255, 0.25),
-    0 8px 20px rgba(11, 37, 42, 0.4);
+    inset 0 3px 10px rgba(255, 255, 255, 0.3),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.6),
+    0 10px 24px rgba(11, 37, 42, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9529,7 +9545,45 @@ a {
 
 .indica-core-mic-icon {
   color: #ffffff;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+/* Center Status Badge Pill */
+.indica-live-center-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 16px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 2px 10px rgba(11, 37, 42, 0.05);
+  margin-bottom: 12px;
+  user-select: none;
+}
+
+.status-badge-lang {
+  font-family: var(--ed-sans);
+  font-size: 12px;
+  font-weight: 700;
+  color: #0b252a;
+  letter-spacing: 0.02em;
+}
+
+.status-badge-sep {
+  color: #c4b5a5;
+  font-size: 12px;
+}
+
+.status-badge-state {
+  font-family: var(--ed-sans);
+  font-size: 11px;
+  font-weight: 700;
+  color: #d35b37;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 /* Typography Headings (Didone Editorial Luxury) */
@@ -9805,88 +9859,142 @@ a {
   box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
 }
 
-/* Mobile Responsiveness */
+/* Mobile Responsiveness for Indica Live Voice Interface */
 @media (max-width: 768px) {
   .indica-live-aesthetic-header {
-    padding: 16px 20px;
+    padding: 12px 16px;
+    gap: 10px;
   }
-  .indica-live-ref-card {
-    padding: 6px 16px 6px 10px;
+  
+  /* Hide the central status pill on mobile so left and right header items have full breathing space */
+  .desktop-only-pill {
+    display: none !important;
+  }
+  
+  .indica-live-top-actions {
     gap: 8px;
   }
-  .indica-live-ref-logo-wrap {
-    width: 32px;
-    height: 32px;
+
+  .indica-live-aesthetic-lang-btn {
+    padding: 6px 12px;
+    font-size: 12px;
   }
-  .indica-live-ref-brand-name {
-    font-size: 18px;
+
+  .indica-live-aesthetic-close-btn {
+    width: 36px;
+    height: 36px;
   }
+
+  .indica-live-aesthetic-center {
+    padding: 10px 16px 20px;
+    justify-content: center;
+  }
+
+  /* Soundstage: Balanced 12-bar symmetrical rhythm around glowing microphone orb */
   .indica-live-soundstage-row {
-    gap: 12px;
-    margin-bottom: 24px;
-    padding: 0 8px;
+    gap: 14px;
+    margin-bottom: 20px;
+    padding: 0 4px;
     box-sizing: border-box;
-    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
   }
+
   .indica-equalizer-cluster {
-    gap: 4px;
-    height: 70px;
+    gap: 3.5px;
+    height: 72px;
   }
+
   .indica-sound-bar {
-    width: 3.5px;
-    height: 56px;
+    width: 3.2px;
+    height: 62px;
   }
-  /* Outer bar reduction on mobile to prevent overflow & flickering */
-  .indica-equalizer-cluster.left .indica-sound-bar:nth-child(-n+4) {
-    display: none;
-  }
-  .indica-equalizer-cluster.right .indica-sound-bar:nth-child(n+13) {
-    display: none;
-  }
+
+  /* Prominent, Majestic Microphone Living Orb */
   .indica-live-orb-button-wrap {
-    width: 120px;
-    height: 120px;
+    width: 136px;
+    height: 136px;
   }
+
   .indica-orb-bevel-ring {
-    width: 110px;
-    height: 110px;
-    padding: 5px;
+    width: 124px;
+    height: 124px;
+    padding: 6px;
   }
+
   .indica-live-hero-title {
-    font-size: 26px;
+    font-size: 28px;
+    line-height: 1.15;
+    margin-bottom: 4px;
   }
+
   .indica-live-hero-subtitle {
-    font-size: 15px;
+    font-size: 14px;
+    line-height: 1.45;
+    max-width: 330px;
+    margin: 0 auto;
+  }
+
+  .indica-dialogue-empty-hint {
+    padding: 12px 16px;
+    border-radius: 18px;
+    font-size: 13px;
+    line-height: 1.45;
+    max-width: 340px;
+    margin: 0 auto;
+  }
+
+  .indica-live-aesthetic-footer {
+    padding: 10px 16px 18px;
+  }
+
+  .indica-live-floating-dock {
+    padding: 6px 16px;
+    gap: 16px;
   }
 }
 
 @media (max-width: 480px) {
   .indica-live-soundstage-row {
-    gap: 8px;
-    padding: 0 4px;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 0 2px;
   }
+
   .indica-equalizer-cluster {
-    gap: 3px;
+    gap: 2.8px;
     height: 64px;
   }
+
   .indica-sound-bar {
-    width: 3px;
-    height: 50px;
+    width: 2.8px;
+    height: 54px;
   }
-  .indica-equalizer-cluster.left .indica-sound-bar:nth-child(-n+6) {
-    display: none;
-  }
-  .indica-equalizer-cluster.right .indica-sound-bar:nth-child(n+11) {
-    display: none;
-  }
+
   .indica-live-orb-button-wrap {
-    width: 104px;
-    height: 104px;
+    width: 122px;
+    height: 122px;
   }
+
   .indica-orb-bevel-ring {
-    width: 96px;
-    height: 96px;
-    padding: 4px;
+    width: 112px;
+    height: 112px;
+    padding: 5px;
+  }
+
+  .indica-live-hero-title {
+    font-size: 25px;
+  }
+
+  .indica-live-hero-subtitle {
+    font-size: 13.5px;
+    max-width: 300px;
+  }
+
+  .indica-live-center-status-badge {
+    padding: 4px 12px;
+    font-size: 11px;
+    margin-bottom: 10px;
   }
 }
 
