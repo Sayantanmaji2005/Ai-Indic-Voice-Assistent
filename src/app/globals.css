@@ -9445,7 +9445,6 @@ a {
   border-radius: 9999px;
   background: linear-gradient(180deg, #0b252a 0%, #d35b37 100%);
   box-shadow: 0 0 6px rgba(211, 91, 55, 0.2);
-  transition: height 0.1s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.12s ease;
   transform: translateZ(0);
   will-change: height, opacity;
   backface-visibility: hidden;
@@ -9480,7 +9479,6 @@ a {
   pointer-events: none;
   transform: translateZ(0);
   will-change: transform, opacity;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
 }
 
 /* Beveled Outer Ring */
@@ -9525,7 +9523,6 @@ a {
   justify-content: center;
   transform: translateZ(0);
   will-change: transform;
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .indica-core-mic-icon {

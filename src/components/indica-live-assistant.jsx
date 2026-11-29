@@ -9,6 +9,166 @@ import { getVoiceAgentForLanguage, INDIC_VOICE_AGENTS } from "@/lib/agents/indic
 // 16-bar natural acoustic wave envelope with peaks and valleys (px)
 const BASE_WAVE_ENVELOPE = [6, 8, 12, 18, 28, 42, 54, 46, 32, 22, 32, 44, 30, 18, 10, 6];
 
+// Isolated Living Acoustic Stage to eliminate parent component re-renders
+function IndicaAcousticVisualizer({
+    state,
+    analyserRef,
+    userSpokeRef,
+    onOrbClick,
+}) {
+    const [audioVolume, setAudioVolume] = useState(0);
+    const [leftBarHeights, setLeftBarHeights] = useState(() => [...BASE_WAVE_ENVELOPE]);
+    const [rightBarHeights, setRightBarHeights] = useState(() => [...BASE_WAVE_ENVELOPE]);
+    const animationFrameRef = useRef(null);
+
+    useEffect(() => {
+        let isRunning = true;
+        let lastTimestamp = 0;
+        let smoothLevel = 0.08;
+        const dataArray = new Uint8Array(32);
+
+        const animateWaveform = (timestamp) => {
+            if (!isRunning) return;
+
+            // Stable 30FPS frame pacing to eliminate micro-jitter
+            if (timestamp - lastTimestamp < 32) {
+                animationFrameRef.current = requestAnimationFrame(animateWaveform);
+                return;
+            }
+            lastTimestamp = timestamp;
+
+            let targetLevel = 0.08;
+            if (state === "listening" && analyserRef?.current) {
+                try {
+                    analyserRef.current.getByteFrequencyData(dataArray);
+                    let sum = 0;
+                    for (let i = 2; i < 20; i++) {
+                        sum += dataArray[i];
+                    }
+                    const avg = sum / 18;
+                    targetLevel = Math.min(1, Math.max(0, avg / 120));
+
+                    if (targetLevel > 0.08 && userSpokeRef?.current !== undefined) {
+                        userSpokeRef.current = true;
+                    }
+                } catch {
+                    // ignore
+                }
+            } else if (state === "speaking") {
+                const time = Date.now() / 420;
+                targetLevel = 0.4 + 0.25 * Math.sin(time);
+            } else if (state === "thinking") {
+                const time = Date.now() / 550;
+                targetLevel = 0.28 + 0.12 * Math.sin(time);
+            }
+
+            // Exponential smoothing to eliminate rapid spikes
+            smoothLevel = smoothLevel * 0.72 + targetLevel * 0.28;
+            setAudioVolume(smoothLevel);
+
+            const time = Date.now() / 500;
+
+            const newLeft = BASE_WAVE_ENVELOPE.map((baseH, i) => {
+                const wavePhase = time + i * 0.38;
+                const waveUndulation = Math.sin(wavePhase) * (4 + smoothLevel * 14);
+                const voiceSurge = smoothLevel * 24 * Math.sin((i / 16) * Math.PI);
+                const computed = baseH * (0.75 + smoothLevel * 1.1) + waveUndulation + voiceSurge;
+                return Math.max(4, Math.min(74, Math.round(computed)));
+            });
+
+            const newRight = BASE_WAVE_ENVELOPE.map((baseH, i) => {
+                const wavePhase = time - i * 0.38;
+                const waveUndulation = Math.sin(wavePhase) * (4 + smoothLevel * 14);
+                const voiceSurge = smoothLevel * 24 * Math.sin((i / 16) * Math.PI);
+                const computed = baseH * (0.75 + smoothLevel * 1.1) + waveUndulation + voiceSurge;
+                return Math.max(4, Math.min(74, Math.round(computed)));
+            });
+
+            setLeftBarHeights(newLeft);
+            setRightBarHeights(newRight);
+
+            animationFrameRef.current = requestAnimationFrame(animateWaveform);
+        };
+
+        animationFrameRef.current = requestAnimationFrame(animateWaveform);
+
+        return () => {
+            isRunning = false;
+            if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+        };
+    }, [state, analyserRef, userSpokeRef]);
+
+    return (
+        <div className="indica-live-soundstage-row">
+            {/* LEFT FLOWING AUDIO WAVE */}
+            <div className="indica-equalizer-cluster left">
+                {leftBarHeights.map((h, idx) => {
+                    const isDot = h <= 6;
+                    return (
+                        <span
+                            key={`left-${idx}`}
+                            className={`indica-sound-bar ${isDot ? "bar-dot" : ""}`}
+                            style={{
+                                height: `${h}px`,
+                                opacity: Math.max(0.4, 0.35 + (h / 76) * 0.65),
+                            }}
+                        />
+                    );
+                })}
+            </div>
+
+            {/* CENTRAL LIVING ACOUSTIC ORB */}
+            <div
+                className="indica-live-orb-button-wrap"
+                onClick={onOrbClick}
+                role="button"
+                tabIndex={0}
+                title={state === "speaking" ? "Tap to interrupt" : "Tap to speak / send"}
+            >
+                {/* Outer Soft Golden Ambient Glow Halo */}
+                <div
+                    className="indica-orb-ambient-halo"
+                    style={{
+                        transform: `scale(${1 + audioVolume * 0.18}) translateZ(0)`,
+                        opacity: 0.7 + audioVolume * 0.3,
+                    }}
+                />
+
+                {/* Beveled Outer Ring */}
+                <div className="indica-orb-bevel-ring">
+                    <div className="indica-orb-neon-ring">
+                        <div
+                            className="indica-orb-navy-core"
+                            style={{
+                                transform: `scale(${1 + audioVolume * 0.1}) translateZ(0)`,
+                            }}
+                        >
+                            <Mic size={36} strokeWidth={2.2} className="indica-core-mic-icon" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* RIGHT FLOWING AUDIO WAVE */}
+            <div className="indica-equalizer-cluster right">
+                {rightBarHeights.map((h, idx) => {
+                    const isDot = h <= 6;
+                    return (
+                        <span
+                            key={`right-${idx}`}
+                            className={`indica-sound-bar ${isDot ? "bar-dot" : ""}`}
+                            style={{
+                                height: `${h}px`,
+                                opacity: Math.max(0.4, 0.35 + (h / 76) * 0.65),
+                            }}
+                        />
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
 export function IndicaLiveAssistant({
     isOpen = true,
     onClose,
@@ -21,11 +181,6 @@ export function IndicaLiveAssistant({
     const [detectedLangCode, setDetectedLangCode] = useState(null);
     const [langDropdownOpen, setLangDropdownOpen] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
-    const [audioVolume, setAudioVolume] = useState(0); // 0.0 to 1.0
-
-    // Dynamic wave heights for 16 bars on each side
-    const [leftBarHeights, setLeftBarHeights] = useState(() => [...BASE_WAVE_ENVELOPE]);
-    const [rightBarHeights, setRightBarHeights] = useState(() => [...BASE_WAVE_ENVELOPE]);
 
     const [showTranscript, setShowTranscript] = useState(true);
     const [currentUserText, setCurrentUserText] = useState("");
@@ -55,7 +210,6 @@ export function IndicaLiveAssistant({
     const micSourceNodeRef = useRef(null);
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
-    const animationFrameRef = useRef(null);
     const currentAudioRef = useRef(null);
     const isMutedRef = useRef(false);
     const silenceTimerRef = useRef(null);
@@ -69,6 +223,7 @@ export function IndicaLiveAssistant({
     const startListeningRef = useRef(null);
     const idleFollowupTimerRef = useRef(null);
     const idlePromptCountRef = useRef(0);
+    const consecutiveErrorsRef = useRef(0);
 
     useEffect(() => {
         stateRef.current = state;
@@ -149,86 +304,6 @@ export function IndicaLiveAssistant({
             console.warn("Mic analyser notice:", err);
         }
     }, [initAudioContext]);
-
-    // =========================================================================
-    // Stable, Silky-Smooth Audio Wave & Core Glow Animation (Zero Flicker)
-    // =========================================================================
-    useEffect(() => {
-        let isRunning = true;
-        let lastTimestamp = 0;
-        let smoothLevel = 0.08;
-        const dataArray = new Uint8Array(32);
-
-        const animateWaveform = (timestamp) => {
-            if (!isRunning) return;
-
-            // Stable 30FPS frame pacing to eliminate micro-jitter and React state thrashing
-            if (timestamp - lastTimestamp < 32) {
-                animationFrameRef.current = requestAnimationFrame(animateWaveform);
-                return;
-            }
-            lastTimestamp = timestamp;
-
-            let targetLevel = 0.08;
-            if (stateRef.current === "listening" && analyserRef.current) {
-                analyserRef.current.getByteFrequencyData(dataArray);
-                let sum = 0;
-                for (let i = 2; i < 20; i++) {
-                    sum += dataArray[i];
-                }
-                const avg = sum / 18;
-                targetLevel = Math.min(1, Math.max(0, avg / 120));
-
-                if (targetLevel > 0.08) {
-                    userSpokeRef.current = true;
-                }
-            } else if (stateRef.current === "speaking") {
-                // Calming, gentle breathing oscillation (Zero vibrating flicker)
-                const time = Date.now() / 420;
-                targetLevel = 0.4 + 0.25 * Math.sin(time);
-            } else if (stateRef.current === "thinking") {
-                const time = Date.now() / 550;
-                targetLevel = 0.28 + 0.12 * Math.sin(time);
-            }
-
-            // Exponential smoothing (low-pass filter) to eliminate rapid flickering spikes
-            smoothLevel = smoothLevel * 0.72 + targetLevel * 0.28;
-            setAudioVolume(smoothLevel);
-
-            // Flowing, calm wave time variable
-            const time = Date.now() / 500;
-
-            // Generate flowing wave heights for Left Bars
-            const newLeft = BASE_WAVE_ENVELOPE.map((baseH, i) => {
-                const wavePhase = time + i * 0.38;
-                const waveUndulation = Math.sin(wavePhase) * (4 + smoothLevel * 14);
-                const voiceSurge = smoothLevel * 24 * Math.sin((i / 16) * Math.PI);
-                const computed = baseH * (0.75 + smoothLevel * 1.1) + waveUndulation + voiceSurge;
-                return Math.max(4, Math.min(74, Math.round(computed)));
-            });
-
-            // Generate flowing wave heights for Right Bars
-            const newRight = BASE_WAVE_ENVELOPE.map((baseH, i) => {
-                const wavePhase = time - i * 0.38;
-                const waveUndulation = Math.sin(wavePhase) * (4 + smoothLevel * 14);
-                const voiceSurge = smoothLevel * 24 * Math.sin((i / 16) * Math.PI);
-                const computed = baseH * (0.75 + smoothLevel * 1.1) + waveUndulation + voiceSurge;
-                return Math.max(4, Math.min(74, Math.round(computed)));
-            });
-
-            setLeftBarHeights(newLeft);
-            setRightBarHeights(newRight);
-
-            animationFrameRef.current = requestAnimationFrame(animateWaveform);
-        };
-
-        animationFrameRef.current = requestAnimationFrame(animateWaveform);
-
-        return () => {
-            isRunning = false;
-            if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-        };
-    }, []);
 
     // Stop currently playing AI audio
     const stopAiSpeech = useCallback(() => {
@@ -504,7 +579,7 @@ export function IndicaLiveAssistant({
         liveTextRef.current = "";
         userSpokeRef.current = false;
 
-        // 1. Microphone Audio Stream
+        // 1. Microphone Audio Stream for Analyser
         try {
             if (!micStreamRef.current && navigator.mediaDevices?.getUserMedia) {
                 const stream = await navigator.mediaDevices.getUserMedia({
@@ -512,19 +587,6 @@ export function IndicaLiveAssistant({
                 });
                 micStreamRef.current = stream;
                 connectMicToAnalyser(stream);
-
-                if (typeof MediaRecorder !== "undefined") {
-                    audioChunksRef.current = [];
-                    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-                        ? "audio/webm;codecs=opus"
-                        : "audio/webm";
-                    const recorder = new MediaRecorder(stream, { mimeType });
-                    recorder.ondataavailable = (e) => {
-                        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-                    };
-                    recorder.start(250);
-                    mediaRecorderRef.current = recorder;
-                }
             }
         } catch (err) {
             console.warn("Mic getUserMedia notice:", err);
@@ -533,6 +595,23 @@ export function IndicaLiveAssistant({
         // 2. SpeechRecognition Engine
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!Recognition) {
+            // Web Speech not supported: start MediaRecorder for Whisper fallback
+            if (micStreamRef.current && typeof MediaRecorder !== "undefined" && !mediaRecorderRef.current) {
+                try {
+                    audioChunksRef.current = [];
+                    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+                        ? "audio/webm;codecs=opus"
+                        : "audio/webm";
+                    const recorder = new MediaRecorder(micStreamRef.current, { mimeType });
+                    recorder.ondataavailable = (e) => {
+                        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+                    };
+                    recorder.start(250);
+                    mediaRecorderRef.current = recorder;
+                } catch (e) {
+                    console.warn("MediaRecorder fallback notice:", e);
+                }
+            }
             isStartingRef.current = false;
             return;
         }
@@ -546,9 +625,11 @@ export function IndicaLiveAssistant({
             recognition.onstart = () => {
                 setState("listening");
                 isStartingRef.current = false;
+                consecutiveErrorsRef.current = 0;
             };
 
             recognition.onresult = (event) => {
+                consecutiveErrorsRef.current = 0;
                 let finalTranscript = "";
                 let interimTranscript = "";
                 let hasFinal = false;
@@ -590,8 +671,14 @@ export function IndicaLiveAssistant({
             };
 
             recognition.onerror = (event) => {
+                isStartingRef.current = false;
                 if (event.error === "aborted" || event.error === "no-speech") return;
                 console.warn("Speech recognition notice:", event.error);
+                consecutiveErrorsRef.current += 1;
+
+                if (event.error === "not-allowed" || event.error === "service-not-allowed" || consecutiveErrorsRef.current > 2) {
+                    setState("idle");
+                }
             };
 
             recognition.onend = () => {
@@ -604,11 +691,15 @@ export function IndicaLiveAssistant({
                 }
 
                 if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
+                    if (consecutiveErrorsRef.current > 2) {
+                        setState("idle");
+                        return;
+                    }
                     setTimeout(() => {
                         if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
                             startListeningRef.current?.();
                         }
-                    }, 300);
+                    }, 400);
                 }
             };
 
@@ -690,6 +781,7 @@ export function IndicaLiveAssistant({
 
     // Handle Orb Click: Interrupt or Manual Send Turn
     const handleOrbClick = () => {
+        consecutiveErrorsRef.current = 0;
         if (state === "speaking") {
             stopAiSpeech();
             setState("listening");
@@ -738,9 +830,6 @@ export function IndicaLiveAssistant({
     };
 
     if (!isOpen) return null;
-
-    const coreScale = 1 + audioVolume * 0.22;
-    const haloSpread = 25 + audioVolume * 45;
 
     const activeLangCode = detectedLangCode || (selectedLanguage === "auto" ? "hi" : selectedLanguage);
 
@@ -885,73 +974,12 @@ export function IndicaLiveAssistant({
 
             {/* CENTER STAGE */}
             <main className="indica-live-aesthetic-center">
-                <div className="indica-live-soundstage-row">
-                    {/* LEFT FLOWING AUDIO WAVE */}
-                    <div className="indica-equalizer-cluster left">
-                        {leftBarHeights.map((h, idx) => {
-                            const isDot = h <= 6;
-                            return (
-                                <span
-                                    key={`left-${idx}`}
-                                    className={`indica-sound-bar ${isDot ? "bar-dot" : ""}`}
-                                    style={{
-                                        height: `${h}px`,
-                                        opacity: Math.max(0.4, 0.35 + (h / 76) * 0.65),
-                                    }}
-                                />
-                            );
-                        })}
-                    </div>
-
-                    {/* CENTRAL LIVING ACOUSTIC ORB */}
-                    <div
-                        className="indica-live-orb-button-wrap"
-                        onClick={handleOrbClick}
-                        role="button"
-                        tabIndex={0}
-                        title={state === "speaking" ? "Tap to interrupt" : "Tap to speak / send"}
-                    >
-                        {/* Outer Soft Golden Ambient Glow Halo */}
-                        <div
-                            className="indica-orb-ambient-halo"
-                            style={{
-                                transform: `scale(${1 + audioVolume * 0.18}) translateZ(0)`,
-                                opacity: 0.7 + audioVolume * 0.3,
-                            }}
-                        />
-
-                        {/* Beveled Outer Ring */}
-                        <div className="indica-orb-bevel-ring">
-                            <div className="indica-orb-neon-ring">
-                                <div
-                                    className="indica-orb-navy-core"
-                                    style={{
-                                        transform: `scale(${1 + audioVolume * 0.1}) translateZ(0)`,
-                                    }}
-                                >
-                                    <Mic size={36} strokeWidth={2.2} className="indica-core-mic-icon" />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* RIGHT FLOWING AUDIO WAVE */}
-                    <div className="indica-equalizer-cluster right">
-                        {rightBarHeights.map((h, idx) => {
-                            const isDot = h <= 6;
-                            return (
-                                <span
-                                    key={`right-${idx}`}
-                                    className={`indica-sound-bar ${isDot ? "bar-dot" : ""}`}
-                                    style={{
-                                        height: `${h}px`,
-                                        opacity: Math.max(0.4, 0.35 + (h / 76) * 0.65),
-                                    }}
-                                />
-                            );
-                        })}
-                    </div>
-                </div>
+                <IndicaAcousticVisualizer
+                    state={state}
+                    analyserRef={analyserRef}
+                    userSpokeRef={userSpokeRef}
+                    onOrbClick={handleOrbClick}
+                />
 
                 {/* TYPOGRAPHY HEADINGS (Didone Editorial Luxury) */}
                 <div className="indica-live-text-stack">

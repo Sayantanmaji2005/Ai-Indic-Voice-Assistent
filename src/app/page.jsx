@@ -118,42 +118,58 @@ export default function HomePage() {
 
             {/* Single Unified Floating Voice Assistant Launcher */}
             {!isLiveOpen && (
-                <div className="aesthetic-floating-corner-launcher">
-                    <button
-                        type="button"
-                        className={`floating-launcher-btn ${wakeWordDetected ? "is-triggered" : ""}`}
-                        onClick={() => {
-                            if (!isListeningForWakeWord) {
-                                startWakeWordListener();
-                            }
-                            handleLaunchLiveAssistant();
-                        }}
-                        title={
-                            isListeningForWakeWord
-                                ? "Say 'Hay Indica' or click to talk"
-                                : "Click to talk to Indica Voice Assistant"
-                        }
-                    >
-                        <div className="floating-mic-circle">
-                            <Mic size={15} />
-                            <span className={`mic-pulse-ring ${isListeningForWakeWord ? "active" : ""}`} />
-                        </div>
-                        <div className="floating-launcher-content">
-                            <span className="launcher-text">
-                                {wakeWordDetected ? "Launching Indica..." : "Talk to Indica"}
-                            </span>
-                            <span className="launcher-wake-hint">
-                                <span className={`wake-hint-dot ${isListeningForWakeWord ? "online" : "ready"}`} />
-                                {wakeWordDetected
-                                    ? "Wake word detected"
-                                    : isListeningForWakeWord
-                                    ? "Say 'Hay Indica'"
-                                    : "Tap to speak"}
-                            </span>
-                        </div>
-                    </button>
-                </div>
+                <FloatingVoiceLauncher
+                    isListening={isListeningForWakeWord}
+                    isTriggered={wakeWordDetected}
+                    onLaunch={handleLaunchLiveAssistant}
+                    onStartListening={startWakeWordListener}
+                />
             )}
         </>
+    );
+}
+
+function FloatingVoiceLauncher({
+    isListening,
+    isTriggered,
+    onLaunch,
+    onStartListening,
+}) {
+    return (
+        <div className="aesthetic-floating-corner-launcher">
+            <button
+                type="button"
+                className={`floating-launcher-btn ${isTriggered ? "is-triggered" : ""}`}
+                onClick={() => {
+                    if (!isListening) {
+                        onStartListening();
+                    }
+                    onLaunch();
+                }}
+                title={
+                    isListening
+                        ? "Say 'Hay Indica' or click to talk"
+                        : "Click to talk to Indica Voice Assistant"
+                }
+            >
+                <div className="floating-mic-circle">
+                    <Mic size={15} />
+                    <span className={`mic-pulse-ring ${isListening ? "active" : ""}`} />
+                </div>
+                <div className="floating-launcher-content">
+                    <span className="launcher-text">
+                        {isTriggered ? "Launching Indica..." : "Talk to Indica"}
+                    </span>
+                    <span className="launcher-wake-hint">
+                        <span className={`wake-hint-dot ${isListening ? "online" : "ready"}`} />
+                        {isTriggered
+                            ? "Wake word detected"
+                            : isListening
+                            ? "Say 'Hay Indica'"
+                            : "Tap to speak"}
+                    </span>
+                </div>
+            </button>
+        </div>
     );
 }
