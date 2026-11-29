@@ -145,6 +145,222 @@ const METRICS_LIST = [
   { value: "99.4%", label: "Hinglish & Dialect Accuracy", hint: "Trained on authentic colloquial speech" },
 ];
 
+const INDIC_ARCHITECTURE_STAGES = [
+  {
+    step: "Stage 01",
+    metric: "< 20ms VAD",
+    title: "Sub-20ms Noise Shield",
+    desc: "Trained on real Indian acoustic spaces. Neutralizes street traffic, ceiling fans, ambient family voices, and pressure cooker whistles before speech reaches LLMs.",
+    icon: Radio,
+  },
+  {
+    step: "Stage 02",
+    metric: "99.4% Accuracy",
+    title: "Dual-Token Phonetic ASR",
+    desc: "Seamless code-switching decoder. Understands Hinglish, Benglish, Tanglish and 100+ colloquial dialects without Latin transliteration penalties.",
+    icon: AudioWaveform,
+  },
+  {
+    step: "Stage 03",
+    metric: "Live Grounding",
+    title: "Multi-Engine Evidence & OCR",
+    desc: "Autonomous web crawlers retrieve live commodity prices, cricket scores, and news, combined with 100% offline vision for prescriptions and bills.",
+    icon: ScanLine,
+  },
+  {
+    step: "Stage 04",
+    metric: "< 180ms Audio",
+    title: "Neural Expressive Speech",
+    desc: "Ultra-low latency audio synthesis with authentic human breathing, natural pauses, and cultural cadence instead of flat robotic speech.",
+    icon: Sparkles,
+  },
+];
+
+const INDIC_LANGUAGES_MATRIX = [
+  {
+    code: "hi",
+    name: "Hindi",
+    native: "हिन्दी",
+    dialects: "Awadhi, Bhojpuri, Khari Boli, Delhi Hinglish",
+    speed: "165ms",
+    sampleQuery: "आज 24 कैरेट सोने का भाव और बाजार की स्थिति क्या है?",
+  },
+  {
+    code: "bn",
+    name: "Bengali",
+    native: "বাংলা",
+    dialects: "Kolkata, Rarh, Bangali, Varendra, Sylheti",
+    speed: "160ms",
+    sampleQuery: "কলকাতার বর্তমান প্রধান খবর এবং আবহাওয়া বলো।",
+  },
+  {
+    code: "ta",
+    name: "Tamil",
+    native: "தமிழ்",
+    dialects: "Chennai, Madurai, Kongu, Tirunelveli, Tanglish",
+    speed: "175ms",
+    sampleQuery: "இன்றைய வானிலை மற்றும் முக்கிய செய்திகள் என்ன?",
+  },
+  {
+    code: "te",
+    name: "Telugu",
+    native: "తెలుగు",
+    dialects: "Telangana, Coastal Andhra, Rayalaseema",
+    speed: "170ms",
+    sampleQuery: "హైదరాబాద్‌లో ఈరోజు తాజా వాతావరణం ఎలా ఉంది?",
+  },
+  {
+    code: "mr",
+    name: "Marathi",
+    native: "मराठी",
+    dialects: "Puneri, Varhadi, Malvani, Kolhapuri, Ahirani",
+    speed: "172ms",
+    sampleQuery: "मुंबईतील आजचे हवामान आणि लोकल ट्रेनचे अपडेट काय आहे?",
+  },
+  {
+    code: "gu",
+    name: "Gujarati",
+    native: "ગુજરાતી",
+    dialects: "Kathiyawadi, Surati, Charotari, Amdavad",
+    speed: "168ms",
+    sampleQuery: "અમદાવાદમાં આજના સોનાના ભાવ અને હવામાન જણાવો.",
+  },
+  {
+    code: "kn",
+    name: "Kannada",
+    native: "ಕನ್ನಡ",
+    dialects: "Old Mysuru, Karavali (Mangalore), North Karnataka",
+    speed: "178ms",
+    sampleQuery: "ಬೆಂಗಳೂರಿನಲ್ಲಿ ಇಂದಿನ ಹವಾಮಾನ ಮತ್ತು ಸಂಚಾರ ಮಾಹಿತಿ ನೀಡಿ.",
+  },
+  {
+    code: "ml",
+    name: "Malayalam",
+    native: "മലയാളം",
+    dialects: "Malabar, Travancore, Central Kochi",
+    speed: "180ms",
+    sampleQuery: "കൊച്ചിയിലെ ഇന്നത്തെ കാലാവസ്ഥയും പ്രധാന വാർത്തകളും പറയൂ.",
+  },
+  {
+    code: "pa",
+    name: "Punjabi",
+    native: "ਪੰਜਾਬੀ",
+    dialects: "Majhi, Doabi, Malwai, Powadhi",
+    speed: "165ms",
+    sampleQuery: "ਅੱਜ ਦੇ ਮੰਡੀ ਭਾਅ ਅਤੇ ਮੌਸਮ ਦੀ ਜਾਣਕਾਰੀ ਦਿਓ।",
+  },
+  {
+    code: "or",
+    name: "Odia",
+    native: "ଓଡ଼ିଆ",
+    dialects: "Mughalbandi (Coastal), Sambalpuri, Baleswari",
+    speed: "174ms",
+    sampleQuery: "ଭୁବନେଶ୍ୱରର ଆଜିର ପାଣିପାଗ ଏବଂ ଖବର କୁହନ୍ତୁ।",
+  },
+  {
+    code: "as",
+    name: "Assamese",
+    native: "অসমীয়া",
+    dialects: "Kamrupi, Goalpariya, Eastern Standard",
+    speed: "182ms",
+    sampleQuery: "গুৱাহাটীৰ আজিৰ বতৰ আৰু শেহতীয়া বাতৰি জনাওক।",
+  },
+  {
+    code: "ur",
+    name: "Urdu",
+    native: "اردو",
+    dialects: "Deccani, Lucknowi, Hyderabadi, Delhi",
+    speed: "170ms",
+    sampleQuery: "آج کے موسم اور تازہ ترین خبروں کی تفصیل بتائیں۔",
+  },
+  {
+    code: "en",
+    name: "Indian English",
+    native: "English (IN)",
+    dialects: "Pan-India Corporate, Tech, Colloquial Accent",
+    speed: "155ms",
+    sampleQuery: "Plan my day around the weather and meetings.",
+  },
+];
+
+const INDIC_SOLUTIONS = [
+  {
+    sector: "Healthcare & Telemedicine",
+    title: "Clinical Document Vision & Native Patient Explanations",
+    body: "Patients can photograph doctor prescriptions, ultrasound notes, and blood panels. Indica extracts medical tables with 99.8% precision and explains treatment schedules warmly in the patient's mother tongue.",
+    badge: "99.8% Clinical Term Accuracy",
+  },
+  {
+    sector: "Agritech & APMC Mandi Commerce",
+    title: "Live Commodity Prices, Weather & Crop Health Advisory",
+    body: "Farmers interact entirely hands-free to query live APMC market rates across 7,000+ mandis, localized monsoon radar predictions, and voice-guided crop pest identification.",
+    badge: "400+ Commodities Covered",
+  },
+  {
+    sector: "Fintech, Banking & Vernacular KYC",
+    title: "Conversational UPI Assistance & Guided Financial Walkthroughs",
+    body: "Replaces intimidating banking forms with spoken guidance. Guides rural citizens through loan applications, explains insurance terms clearly, and issues real-time fraud alerts.",
+    badge: "Sub-200ms Turnaround",
+  },
+  {
+    sector: "Public Governance & Citizen Schemes",
+    title: "Instant Clarity on Ayushman Bharat, PM-Kisan & Welfare",
+    body: "Transforms dense government gazettes and bureaucratic guidelines into crystal-clear conversational voice answers without legal jargon or confusing portal navigation.",
+    badge: "100% Vernacular Accessibility",
+  },
+];
+
+const COMPARISON_ROWS = [
+  {
+    feature: "Linguistic Depth & Dialects",
+    generic: "1-2 standard bookish accents, robotic cadence, fails on regional idioms.",
+    indica: "13+ native scheduled languages, 100+ regional dialects, authentic human warmth.",
+  },
+  {
+    feature: "Code-Switching (Hinglish/Tanglish)",
+    generic: "Frequent 'I didn't understand' dropouts when English and Indian grammar mix.",
+    indica: "Dual-Token Semantic Fusion with 99.4% intent comprehension on mixed phrases.",
+  },
+  {
+    feature: "Conversational Turnaround Latency",
+    generic: "1,200ms – 2,500ms noticeable pause before audio response starts.",
+    indica: "< 180ms streaming time-to-first-audio — faster than human conversational cadence.",
+  },
+  {
+    feature: "Multimodal Document & Medical OCR",
+    generic: "Text-only query processing; cannot read prescriptions or financial bills.",
+    indica: "100% offline vision scanner for handwritten prescriptions, invoices & reports.",
+  },
+  {
+    feature: "Live Multi-Engine Grounding",
+    generic: "Static training data cutoffs or sponsored search results.",
+    indica: "Real-time web evidence, cricket scores, and APMC mandi rates with citation trails.",
+  },
+  {
+    feature: "Data Privacy & Voice Sovereignty",
+    generic: "Audio stored on cloud servers for model training and human contractor review.",
+    indica: "100% Ephemeral RAM buffers — zero voice retention or public model training.",
+  },
+];
+
+const TRUST_PILLARS = [
+  {
+    icon: ShieldCheck,
+    title: "RAM-Only Ephemeral Processing",
+    desc: "Voice audio packets are processed in temporary encrypted RAM enclaves and purged immediately after synthesis. Raw audio is never written to disk.",
+  },
+  {
+    icon: Cpu,
+    title: "Zero Model Training on Voice",
+    desc: "Your conversations, uploaded medical reports, and private prompts belong to you. We strictly prohibit training public foundation models on user interactions.",
+  },
+  {
+    icon: Globe2,
+    title: "DPDP Act 2023 Aligned",
+    desc: "Built in strict alignment with India's Digital Personal Data Protection Act 2023, ISO-27001, and enterprise bank-grade encryption standards.",
+  },
+];
+
 const CODE_EXAMPLES = {
   python: `import indica
 
@@ -344,11 +560,25 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           {/* Links Center */}
           <nav className="capsule-nav-links">
             <a
+              href="#architecture"
+              onClick={(e) => handleNavClick(e, "architecture")}
+              className="capsule-nav-link"
+            >
+              Architecture
+            </a>
+            <a
               href="#workers"
               onClick={(e) => handleNavClick(e, "workers")}
               className="capsule-nav-link"
             >
               Digital Workers
+            </a>
+            <a
+              href="#languages"
+              onClick={(e) => handleNavClick(e, "languages")}
+              className="capsule-nav-link"
+            >
+              Languages
             </a>
             <a
               href="#capabilities"
@@ -358,18 +588,25 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               Capabilities
             </a>
             <a
+              href="#solutions"
+              onClick={(e) => handleNavClick(e, "solutions")}
+              className="capsule-nav-link"
+            >
+              Solutions
+            </a>
+            <a
+              href="#comparison"
+              onClick={(e) => handleNavClick(e, "comparison")}
+              className="capsule-nav-link"
+            >
+              Comparison
+            </a>
+            <a
               href="#playground"
               onClick={(e) => handleNavClick(e, "playground")}
               className="capsule-nav-link"
             >
               Voice Studio
-            </a>
-            <a
-              href="#developers"
-              onClick={(e) => handleNavClick(e, "developers")}
-              className="capsule-nav-link"
-            >
-              Developers
             </a>
             <a
               href="#faq"
@@ -480,6 +717,42 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       </section>
 
       {/* =========================================================================
+          ARCHITECTURE: 4-STAGE ACOUSTIC NEURAL STACK
+          ========================================================================= */}
+      <section id="architecture" className="editorial-architecture-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Acoustic Engineering</span>
+            <h2 className="editorial-heading-lg">
+              The 4-stage neural stack engineered for Bharat.
+            </h2>
+            <p className="editorial-body" style={{ maxWidth: "680px", color: "var(--ed-smoke)" }}>
+              From sub-20ms hardware noise filtering to authentic dialect synthesis, every stage is purpose-built to eliminate latency and accent penalties.
+            </p>
+          </div>
+
+          <div className="editorial-pipeline-grid">
+            {INDIC_ARCHITECTURE_STAGES.map((stage, idx) => {
+              const IconComponent = stage.icon;
+              return (
+                <div key={stage.step} className={`editorial-pipeline-card scroll-reveal scroll-delay-${idx + 1}`}>
+                  <div className="pipeline-card-top">
+                    <span className="pipeline-step-badge">{stage.step}</span>
+                    <span className="pipeline-metric-badge">{stage.metric}</span>
+                  </div>
+                  <div className="pipeline-icon-circle">
+                    <IconComponent size={22} />
+                  </div>
+                  <h3 className="pipeline-title">{stage.title}</h3>
+                  <p className="pipeline-desc">{stage.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
           4. FEATURED DIGITAL WORKERS (PORTRAIT CARDS, 32PX RADIUS, LIVE STATUS)
           ========================================================================= */}
       <section id="workers" className="editorial-workers-section">
@@ -521,6 +794,47 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                     <span>Converse with {worker.name}</span>
                     <ArrowRight size={14} />
                   </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          LANGUAGES & DIALECT MATRIX: 13+ SCHEDULED LANGUAGES
+          ========================================================================= */}
+      <section id="languages" className="editorial-languages-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Linguistic Sovereignty</span>
+            <h2 className="editorial-heading-lg">
+              13+ Scheduled languages. 100+ Regional dialects.
+            </h2>
+            <p className="editorial-body" style={{ maxWidth: "700px", color: "var(--ed-smoke)" }}>
+              No translations. No Latin transliteration crutches. Direct acoustic-to-semantic understanding across India&apos;s linguistic topography.
+            </p>
+          </div>
+
+          <div className="editorial-lang-grid">
+            {INDIC_LANGUAGES_MATRIX.map((lang, idx) => (
+              <div
+                key={lang.code}
+                className={`editorial-lang-card scroll-reveal scroll-delay-${(idx % 4) + 1}`}
+                onClick={() => handleLaunchWithAuth(lang.sampleQuery, lang.code)}
+                role="button"
+                tabIndex={0}
+                title={`Converse in ${lang.name}`}
+              >
+                <div className="lang-card-header">
+                  <div className="lang-native-script">{lang.native}</div>
+                  <span className="lang-speed-badge">{lang.speed}</span>
+                </div>
+                <div className="lang-english-name">{lang.name}</div>
+                <p className="lang-dialects-text">{lang.dialects}</p>
+                <div className="lang-card-action">
+                  <span>Converse in {lang.name}</span>
+                  <ArrowRight size={13} />
                 </div>
               </div>
             ))}
@@ -617,6 +931,45 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       </section>
 
       {/* =========================================================================
+          ENTERPRISE SOLUTIONS: CRITICAL SECTORS FOR BHARAT
+          ========================================================================= */}
+      <section id="solutions" className="editorial-solutions-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Enterprise Solutions</span>
+            <h2 className="editorial-heading-lg">
+              Empowering India&apos;s critical infrastructure.
+            </h2>
+            <p className="editorial-body" style={{ maxWidth: "680px", color: "var(--ed-smoke)" }}>
+              From rural mandi merchants to Tier-1 hospital emergency rooms, Indica delivers high-trust vernacular automation.
+            </p>
+          </div>
+
+          <div className="editorial-solutions-grid">
+            {INDIC_SOLUTIONS.map((sol, idx) => (
+              <div key={sol.sector} className={`editorial-solution-card scroll-reveal scroll-delay-${idx + 1}`}>
+                <div className="solution-sector-tag">{sol.sector}</div>
+                <h3 className="solution-title">{sol.title}</h3>
+                <p className="solution-body">{sol.body}</p>
+                <div className="solution-footer">
+                  <span className="solution-badge">{sol.badge}</span>
+                  <button
+                    type="button"
+                    className="editorial-pill-btn-outline-black"
+                    style={{ padding: "6px 14px", fontSize: "12px" }}
+                    onClick={() => handleLaunchWithAuth(`Tell me about Indica solutions for ${sol.sector}`, "en")}
+                  >
+                    <span>Explore Use Case</span>
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
           6. DARK NARRATIVE BAND (DEEP TEAL #0b252a, CONTINUOUS FLOWING MARQUEE)
           ========================================================================= */}
       <section className="editorial-narrative-section">
@@ -666,6 +1019,47 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             <Mic size={16} />
             <span>Experience Indica Live</span>
           </button>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          BENCHMARK COMPARISON MATRIX: INDICA VS GENERIC GLOBAL ASSISTANTS
+          ========================================================================= */}
+      <section id="comparison" className="editorial-comparison-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal" style={{ textAlign: "center" }}>
+            <span className="editorial-eyebrow">Benchmark Comparison</span>
+            <h2 className="editorial-heading-lg">
+              Indica AI vs. Generic Global Voice Assistants.
+            </h2>
+            <p className="editorial-body" style={{ maxWidth: "650px", margin: "0 auto", color: "var(--ed-smoke)" }}>
+              Why global English-first models fail in India, and how Indica&apos;s native neural architecture sets a new standard.
+            </p>
+          </div>
+
+          <div className="editorial-comparison-table-wrap scroll-reveal">
+            <table className="comparison-table">
+              <thead>
+                <tr>
+                  <th style={{ width: "26%" }}>Dimension</th>
+                  <th style={{ width: "37%" }}>Generic Global Assistants (Siri / Alexa / Google)</th>
+                  <th style={{ width: "37%" }} className="col-indica">Indica AI</th>
+                </tr>
+              </thead>
+              <tbody>
+                {COMPARISON_ROWS.map((row, idx) => (
+                  <tr key={idx}>
+                    <td className="comparison-dim">{row.feature}</td>
+                    <td className="comparison-generic">{row.generic}</td>
+                    <td className="comparison-indica">
+                      <span className="indica-check-icon">&#10003;</span>
+                      <span>{row.indica}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -750,6 +1144,38 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                 <ArrowRight size={14} />
               </button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          DATA SOVEREIGNTY & PRIVACY PILLARS
+          ========================================================================= */}
+      <section id="trust" className="editorial-trust-section">
+        <div className="editorial-container">
+          <div className="editorial-section-header scroll-reveal">
+            <span className="editorial-eyebrow">Trust &amp; Privacy</span>
+            <h2 className="editorial-heading-lg">
+              Your voice is yours alone. Zero retention.
+            </h2>
+            <p className="editorial-body" style={{ maxWidth: "660px", color: "var(--ed-smoke)" }}>
+              Built from day one with architectural privacy guarantees, adhering strictly to Indian data sovereignty guidelines.
+            </p>
+          </div>
+
+          <div className="editorial-trust-grid">
+            {TRUST_PILLARS.map((pillar, idx) => {
+              const IconComp = pillar.icon;
+              return (
+                <div key={pillar.title} className={`editorial-trust-card scroll-reveal scroll-delay-${idx + 1}`}>
+                  <div className="trust-icon-box">
+                    <IconComp size={22} />
+                  </div>
+                  <h3 className="trust-title">{pillar.title}</h3>
+                  <p className="trust-desc">{pillar.desc}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -862,14 +1288,29 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
             <div className="editorial-footer-links-col">
               <span className="editorial-caption">Platform</span>
+              <a href="#architecture" onClick={(e) => handleNavClick(e, "architecture")} className="editorial-footer-link">
+                Architecture
+              </a>
               <a href="#workers" onClick={(e) => handleNavClick(e, "workers")} className="editorial-footer-link">
                 Digital Workers
+              </a>
+              <a href="#languages" onClick={(e) => handleNavClick(e, "languages")} className="editorial-footer-link">
+                Languages &amp; Dialects
               </a>
               <a href="#capabilities" onClick={(e) => handleNavClick(e, "capabilities")} className="editorial-footer-link">
                 Capabilities
               </a>
+              <a href="#solutions" onClick={(e) => handleNavClick(e, "solutions")} className="editorial-footer-link">
+                Enterprise Solutions
+              </a>
+              <a href="#comparison" onClick={(e) => handleNavClick(e, "comparison")} className="editorial-footer-link">
+                Comparison Matrix
+              </a>
               <a href="#playground" onClick={(e) => handleNavClick(e, "playground")} className="editorial-footer-link">
                 Voice Studio
+              </a>
+              <a href="#trust" onClick={(e) => handleNavClick(e, "trust")} className="editorial-footer-link">
+                Data Sovereignty
               </a>
             </div>
 
