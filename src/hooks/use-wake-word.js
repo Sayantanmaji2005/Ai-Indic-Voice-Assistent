@@ -63,7 +63,10 @@ function playWakeChime() {
 
 function isMobileDevice() {
     if (typeof window === "undefined" || typeof navigator === "undefined") return false;
-    return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || "");
+    const ua = navigator.userAgent || "";
+    const isMobileUA = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    const isTouchScreen = (navigator.maxTouchPoints > 0 || "ontouchstart" in window) && window.innerWidth <= 820;
+    return Boolean(isMobileUA || isTouchScreen);
 }
 
 export function useWakeWord({
@@ -142,6 +145,11 @@ export function useWakeWord({
 
     const initSpeechRecognition = useCallback(() => {
         if (typeof window === "undefined" || !enabledRef.current || isExplicitlyStoppedRef.current) {
+            return;
+        }
+
+        // On mobile devices, disable background wake-word listening to prevent OS mic indicator blinking
+        if (isMobileDevice()) {
             return;
         }
 
@@ -273,6 +281,7 @@ export function useWakeWord({
         if (!enabled) return;
 
         const handleUserGesture = () => {
+            if (isMobileDevice()) return;
             if (enabledRef.current && needsUserGestureRef.current && !recognitionRef.current) {
                 needsUserGestureRef.current = false;
                 initSpeechRecognition();
