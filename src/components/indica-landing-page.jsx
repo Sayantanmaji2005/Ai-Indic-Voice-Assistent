@@ -26,6 +26,8 @@ import {
   ScanLine,
   Workflow,
   Code2,
+  Menu,
+  X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
@@ -445,6 +447,17 @@ const HERO_ACOUSTIC_PILLARS = Array.from({ length: 68 }, (_, i) => {
   };
 });
 
+const NAV_SECTIONS = [
+  { id: "architecture", label: "Architecture" },
+  { id: "workers", label: "Digital Workers" },
+  { id: "languages", label: "Languages" },
+  { id: "capabilities", label: "Capabilities" },
+  { id: "solutions", label: "Solutions" },
+  { id: "comparison", label: "Comparison" },
+  { id: "playground", label: "Voice Studio" },
+  { id: "faq", label: "FAQ" },
+];
+
 export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const { openAuthModal, isAuthenticated } = useAuth();
   const { isSpeaking: isPlayingAudio, speak, stopAudio } = useAudioPlayer();
@@ -453,6 +466,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const [activeCodeTab, setActiveCodeTab] = useState("python");
   const [copiedCode, setCopiedCode] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const containerRef = useRef(null);
   const currentPrompt = SAMPLE_PROMPTS[selectedPromptIdx];
@@ -517,6 +531,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
   const handleNavClick = (e, targetId) => {
     e.preventDefault();
+    setMobileMenuOpen(false);
     const targetEl = document.getElementById(targetId);
     if (targetEl) {
       targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -540,7 +555,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   return (
     <div className="editorial-page" ref={containerRef}>
       {/* =========================================================================
-          1. FLOATING ROUNDED CAPSULE NAVIGATION BAR (FIXED TOP, PILL SHAPE)
+          1. FLOATING ROUNDED CAPSULE NAVIGATION BAR (FIXED TOP, LIQUID GLASS)
           ========================================================================= */}
       <div className="floating-capsule-nav-wrapper">
         <header className="floating-capsule-nav">
@@ -557,67 +572,21 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </span>
           </div>
 
-          {/* Links Center */}
+          {/* Links Center - All in ONE Strict Single Line */}
           <nav className="capsule-nav-links">
-            <a
-              href="#architecture"
-              onClick={(e) => handleNavClick(e, "architecture")}
-              className="capsule-nav-link"
-            >
-              Architecture
-            </a>
-            <a
-              href="#workers"
-              onClick={(e) => handleNavClick(e, "workers")}
-              className="capsule-nav-link"
-            >
-              Digital Workers
-            </a>
-            <a
-              href="#languages"
-              onClick={(e) => handleNavClick(e, "languages")}
-              className="capsule-nav-link"
-            >
-              Languages
-            </a>
-            <a
-              href="#capabilities"
-              onClick={(e) => handleNavClick(e, "capabilities")}
-              className="capsule-nav-link"
-            >
-              Capabilities
-            </a>
-            <a
-              href="#solutions"
-              onClick={(e) => handleNavClick(e, "solutions")}
-              className="capsule-nav-link"
-            >
-              Solutions
-            </a>
-            <a
-              href="#comparison"
-              onClick={(e) => handleNavClick(e, "comparison")}
-              className="capsule-nav-link"
-            >
-              Comparison
-            </a>
-            <a
-              href="#playground"
-              onClick={(e) => handleNavClick(e, "playground")}
-              className="capsule-nav-link"
-            >
-              Voice Studio
-            </a>
-            <a
-              href="#faq"
-              onClick={(e) => handleNavClick(e, "faq")}
-              className="capsule-nav-link"
-            >
-              FAQ
-            </a>
+            {NAV_SECTIONS.map((sec) => (
+              <a
+                key={sec.id}
+                href={`#${sec.id}`}
+                onClick={(e) => handleNavClick(e, sec.id)}
+                className="capsule-nav-link"
+              >
+                {sec.label}
+              </a>
+            ))}
           </nav>
 
-          {/* Right Actions: Badge + Filled CTA */}
+          {/* Right Actions: Badge + Filled CTA + Mobile Menu Button */}
           <div className="capsule-nav-actions">
             <div className="capsule-badge-chip">
               <span>ENTERPRISE</span>
@@ -631,8 +600,38 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               <span className="capsule-cta-text">Talk to Indica</span>
               <span className="capsule-cta-text-mobile">Talk</span>
             </button>
+
+            {/* Mobile View Sections Menu Toggle */}
+            <button
+              type="button"
+              className="capsule-mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open sections menu"}
+              title="Toggle Sections"
+            >
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </header>
+
+        {/* Mobile View Dropdown Liquid Glass Sections Tray */}
+        {mobileMenuOpen && (
+          <div className="capsule-mobile-liquid-tray">
+            <div className="capsule-mobile-tray-grid">
+              {NAV_SECTIONS.map((sec) => (
+                <a
+                  key={sec.id}
+                  href={`#${sec.id}`}
+                  onClick={(e) => handleNavClick(e, sec.id)}
+                  className="capsule-mobile-tray-link"
+                >
+                  <span>{sec.label}</span>
+                  <ArrowRight size={13} />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* =========================================================================
