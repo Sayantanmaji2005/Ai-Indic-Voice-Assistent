@@ -42,25 +42,39 @@ function compactResultSnapshot(resultData) {
     if (!resultData || typeof resultData !== "object") return undefined;
     try {
         return {
-            query: resultData.query,
-            language: resultData.language,
-            detectedScript: resultData.detectedScript,
-            mode: resultData.mode,
+            query: resultData.query || "",
+            language: resultData.language || "auto",
+            detectedScript: resultData.detectedScript || "",
+            mode: resultData.mode || "ai",
+            confidence: resultData.confidence || "high",
+            usedLiveSources: Boolean(resultData.usedLiveSources),
+            whyThisAnswer: typeof resultData.whyThisAnswer === "string" ? resultData.whyThisAnswer.slice(0, 1200) : "Synthesized from verified multilingual sources.",
             answer: typeof resultData.answer === "string" ? resultData.answer.slice(0, 12000) : "",
             executiveSummary: typeof resultData.executiveSummary === "string" ? resultData.executiveSummary.slice(0, 4000) : "",
             spokenExplanation: typeof resultData.spokenExplanation === "string" ? resultData.spokenExplanation.slice(0, 4000) : "",
-            keyPoints: Array.isArray(resultData.keyPoints) ? resultData.keyPoints.slice(0, 10) : [],
+            reasoningSummary: typeof resultData.reasoningSummary === "string" ? resultData.reasoningSummary.slice(0, 2000) : "",
+            reasoningSteps: Array.isArray(resultData.reasoningSteps) ? resultData.reasoningSteps.slice(0, 10) : [],
+            images: Array.isArray(resultData.images) ? resultData.images.slice(0, 6) : [],
+            keyFacts: Array.isArray(resultData.keyFacts)
+                ? resultData.keyFacts.slice(0, 8).map((f) => ({
+                    label: f?.label || "",
+                    value: f?.value || "",
+                    sourceIds: Array.isArray(f?.sourceIds) ? f.sourceIds : [],
+                }))
+                : [],
+            related: Array.isArray(resultData.related) ? resultData.related.slice(0, 6) : [],
             sources: Array.isArray(resultData.sources)
                 ? resultData.sources.slice(0, 8).map((s) => ({
                     id: s.id,
                     title: s.title,
                     publisher: s.publisher,
                     url: s.url,
+                    reliability: s.reliability || "verified",
+                    publishedAt: s.publishedAt || "",
                     snippet: typeof s.snippet === "string" ? s.snippet.slice(0, 400) : "",
                     domain: s.domain,
                 }))
                 : [],
-            followUpQuestions: Array.isArray(resultData.followUpQuestions) ? resultData.followUpQuestions.slice(0, 6) : [],
             intent: resultData.intent,
         };
     } catch {

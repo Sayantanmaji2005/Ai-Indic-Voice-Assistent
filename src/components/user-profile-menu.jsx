@@ -8,6 +8,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
     const [isOpen, setIsOpen] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
+    const [pendingClearAll, setPendingClearAll] = useState(false);
     const [avatarError, setAvatarError] = useState(false);
     const menuRef = useRef(null);
 
@@ -129,6 +130,14 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
 
           <div className="dropdown-divider"/>
 
+          <button className="dropdown-item" onClick={() => {
+                setShowHistoryModal(true);
+                setIsOpen(false);
+            }}>
+            <History size={15}/>
+            <span>Manage Chat History</span>
+          </button>
+
           <button className="dropdown-item logout-item" onClick={() => {
                 logout();
                 setIsOpen(false);
@@ -151,7 +160,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                 </div>
               </div>
               <div className="history-header-actions">
-                {history.length > 0 && (<button className="clear-history-btn" onClick={clearHistory}>
+                {history.length > 0 && (<button className="clear-history-btn" onClick={() => setPendingClearAll(true)}>
                     <Trash2 size={13}/> Clear account history
                   </button>)}
                 <button className="auth-modal-close" onClick={() => setShowHistoryModal(false)}>
@@ -184,12 +193,21 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
         </div>)}
 
       <DeleteChatModal
-        isOpen={Boolean(pendingDeleteItem)}
-        title="Delete chat?"
+        isOpen={Boolean(pendingDeleteItem) || pendingClearAll}
+        title={pendingClearAll ? "Clear all chat history?" : "Delete chat?"}
         itemLabel={pendingDeleteItem?.query}
-        confirmLabel="Delete"
-        onCancel={() => setPendingDeleteItem(null)}
+        description={pendingClearAll ? "This will permanently delete all saved conversations from your chat history." : undefined}
+        confirmLabel={pendingClearAll ? "Delete all" : "Delete"}
+        onCancel={() => {
+            setPendingDeleteItem(null);
+            setPendingClearAll(false);
+        }}
         onConfirm={() => {
+            if (pendingClearAll) {
+                clearHistory();
+                setPendingClearAll(false);
+                return;
+            }
             if (pendingDeleteItem) {
                 deleteHistoryItem(pendingDeleteItem.id);
                 setPendingDeleteItem(null);

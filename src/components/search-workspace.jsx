@@ -1076,6 +1076,16 @@ const VisualGallery = React.memo(function VisualGallery({ images, query }) {
 const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSourceOpen, whyOpen, setWhyOpen, isSpeaking, speakAnswer, submitSearch, copied, onCopy, audioSpeed, setAudioSpeed, }) {
     const [reasoningOpen, setReasoningOpen] = useState(true);
     const [showOcrText, setShowOcrText] = useState(false);
+
+    // Defensive normalization so cached/partial snapshots never crash on .length
+    const safeImages = Array.isArray(result?.images) ? result.images : [];
+    const safeSources = Array.isArray(result?.sources) ? result.sources : [];
+    const safeKeyFacts = Array.isArray(result?.keyFacts) ? result.keyFacts : [];
+    const safeRelated = Array.isArray(result?.related) ? result.related : [];
+    const safeReasoningSteps = Array.isArray(result?.reasoningSteps) ? result.reasoningSteps : [];
+    const safeConfidence = result?.confidence || "high";
+    const safeWhy = result?.whyThisAnswer || "Synthesized using Indica multilingual intelligence and verified context.";
+
     return (<section className="answer-layout">
       <div className="results-main">
         {/* Audio Controller Banner */}
@@ -1086,7 +1096,7 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
             </button>
             <div className="audio-info">
               <strong>{isSpeaking ? "Speaking" : "Listen to Explanation"}</strong>
-              <small>Neural Audio • {languageByCode(result.language).nativeLabel} ({languageByCode(result.language).label})</small>
+              <small>Neural Audio • {languageByCode(result?.language || "auto").nativeLabel} ({languageByCode(result?.language || "auto").label})</small>
             </div>
           </div>
 
@@ -1107,7 +1117,7 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
         </div>
 
         {/* Supporting Visual Reference Gallery (Multi-image) */}
-        {result.images.length > 0 && <VisualGallery images={result.images} query={result.query}/>}
+        {safeImages.length > 0 && <VisualGallery images={safeImages} query={result?.query || ""}/>}
 
         {/* Uploaded File / Image Visual Card */}
         {result.attachedFile && (
@@ -1212,19 +1222,19 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
                 <Sparkles size={14}/> Indica Super-Intelligence
               </span>
               <span className="source-counter-pill" style={{ background: "rgba(16, 185, 129, 0.1)", color: "#047857", borderColor: "rgba(16, 185, 129, 0.25)" }}>
-                <Languages size={13}/> {languageByCode(result.language).nativeLabel} ({languageByCode(result.language).label})
+                <Languages size={13}/> {languageByCode(result?.language || "auto").nativeLabel} ({languageByCode(result?.language || "auto").label})
               </span>
               <span className="source-counter-pill">
-                <Layers size={13}/> {result.sources.length} Verified Sources
+                <Layers size={13}/> {safeSources.length} Verified Sources
               </span>
             </div>
-            <span className={`confidence ${result.confidence}`}>
-              <span className="confidence-dot"/> {result.confidence} confidence
+            <span className={`confidence ${safeConfidence}`}>
+              <span className="confidence-dot"/> {safeConfidence} confidence
             </span>
           </div>
 
           {/* Executive Core Solution Highlight */}
-          {result.executiveSummary && (<div className="executive-summary-banner">
+          {result?.executiveSummary && (<div className="executive-summary-banner">
               <div className="exec-badge">
                 <Zap size={14} className="exec-icon"/>
                 <span>Executive Solution</span>
@@ -1235,10 +1245,10 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
             </div>)}
 
           {/* AI Conversational Spoken Voice Explanation */}
-          {result.spokenExplanation && (<div className="voice-explanation-banner">
+          {result?.spokenExplanation && (<div className="voice-explanation-banner">
               <div className="voice-expl-badge">
                 <Volume2 size={14} strokeWidth={1.75} className="black-outline-icon"/>
-                <span>AI Spoken Explanation • {languageByCode(result.language).nativeLabel}</span>
+                <span>AI Spoken Explanation • {languageByCode(result?.language || "auto").nativeLabel}</span>
               </div>
               <p className="voice-expl-text">
                 <FormattedInline text={result.spokenExplanation}/>
@@ -1246,27 +1256,27 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
             </div>)}
 
           {/* Super-Intelligence Neural Reasoning Drawer */}
-          {(result.reasoningSteps && result.reasoningSteps.length > 0) || result.reasoningSummary ? (<div className="neural-reasoning-drawer">
+          {(safeReasoningSteps.length > 0 || result?.reasoningSummary) ? (<div className="neural-reasoning-drawer">
               <button type="button" className="neural-reasoning-toggle" onClick={() => setReasoningOpen(!reasoningOpen)}>
                 <div className="neural-toggle-left">
                   <div className="neural-icon-wrapper">
                     <Cpu size={15}/>
                   </div>
                   <span className="neural-title">Super-Intelligence Neural Reasoning</span>
-                  {result.reasoningSteps && result.reasoningSteps.length > 0 && (<span className="neural-steps-count">{result.reasoningSteps.length} Steps</span>)}
+                  {safeReasoningSteps.length > 0 && (<span className="neural-steps-count">{safeReasoningSteps.length} Steps</span>)}
                 </div>
                 <ChevronDown className={`neural-chevron ${reasoningOpen ? "open" : ""}`} size={16}/>
               </button>
 
               {reasoningOpen && (<div className="neural-reasoning-content">
-                  {result.reasoningSummary && (<div className="neural-summary-note">
+                  {result?.reasoningSummary && (<div className="neural-summary-note">
                       <strong>Core Deduction:</strong> {result.reasoningSummary}
                     </div>)}
-                  {result.reasoningSteps && result.reasoningSteps.length > 0 && (<div className="neural-steps-list">
-                      {result.reasoningSteps.map((step, sIdx) => (<div key={sIdx} className="neural-step-item">
+                  {safeReasoningSteps.length > 0 && (<div className="neural-steps-list">
+                      {safeReasoningSteps.map((step, sIdx) => (<div key={sIdx} className="neural-step-item">
                           <span className="neural-step-num">{sIdx + 1}</span>
                           <span className="neural-step-text">
-                            <FormattedInline text={step.replace(/^\d+[\.\)]\s*/, "")}/>
+                            <FormattedInline text={String(step).replace(/^\d+[\.\)]\s*/, "")}/>
                           </span>
                         </div>))}
                     </div>)}
@@ -1274,33 +1284,36 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
             </div>) : null}
 
           {/* Formatted Humanoid Answer Copy */}
-          <FormattedAnswer text={result.answer}/>
+          <FormattedAnswer text={result?.answer || ""}/>
 
           {/* Inline Citation Pills */}
-          {result.sources.length > 0 && (<div className="citation-row">
+          {safeSources.length > 0 && (<div className="citation-row">
               <span className="citation-label">Evidence:</span>
-              {result.sources.slice(0, 4).map((source, index) => (<a href={source.url} target="_blank" rel="noreferrer" key={source.id} className="citation" title={`${source.title} (${source.publisher})`}>
+              {safeSources.slice(0, 4).map((source, index) => (<a href={source.url} target="_blank" rel="noreferrer" key={source.id || index} className="citation" title={`${source.title} (${source.publisher})`}>
                   [{index + 1}] {source.publisher}
                 </a>))}
             </div>)}
 
           {/* Key Facts / Numerical Takeaways */}
-          {result.keyFacts.length > 0 && (<div className="facts-wrapper">
+          {safeKeyFacts.length > 0 && (<div className="facts-wrapper">
               <span className="facts-heading">Key Factual Takeaways</span>
               <div className="facts-grid">
-                {result.keyFacts.map((fact) => (<div key={fact.label} className="fact">
-                    <span className="fact-label">{fact.label}</span>
-                    <strong className="fact-value">{fact.value}</strong>
+                {safeKeyFacts.map((fact, fIdx) => {
+                  const factSourceIds = Array.isArray(fact?.sourceIds) ? fact.sourceIds : [];
+                  return (<div key={fact?.label || fIdx} className="fact">
+                    <span className="fact-label">{fact?.label}</span>
+                    <strong className="fact-value">{fact?.value}</strong>
                     <small className="fact-source">
-                      {fact.sourceIds.length
-                    ? `Cited from ${fact.sourceIds
-                        .map((id) => result.sources.findIndex((source) => source.id === id) + 1)
+                      {factSourceIds.length
+                    ? `Cited from ${factSourceIds
+                        .map((id) => safeSources.findIndex((source) => source.id === id) + 1)
                         .filter((index) => index > 0)
                         .map((n) => `[${n}]`)
                         .join(", ")}`
                     : "Verified factual analysis"}
                     </small>
-                  </div>))}
+                  </div>);
+                })}
               </div>
             </div>)}
 
@@ -1311,7 +1324,7 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
               <span>{isSpeaking ? "Pause Voice" : "Listen Explanation"}</span>
             </button>
 
-            <button onClick={() => onCopy(result.answer)} className="action-btn">
+            <button onClick={() => onCopy(result?.answer || "")} className="action-btn">
               {copied ? <Check size={15} strokeWidth={2} color="#167a53"/> : <Copy size={15} strokeWidth={1.8} />}
               <span>{copied ? "Copied!" : "Copy Answer"}</span>
             </button>
@@ -1326,7 +1339,7 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
               <ShieldCheck size={17}/>
               <div>
                 <strong>Evidence Synthesis Method</strong>
-                <p>{result.whyThisAnswer}</p>
+                <p>{safeWhy}</p>
               </div>
             </div>)}
         </article>
@@ -1336,7 +1349,7 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
           <div className="results-heading">
             <div>
               <span className="section-overline">Grounding Evidence</span>
-              <h2>Sources & References ({result.sources.length})</h2>
+              <h2>Sources & References ({safeSources.length})</h2>
             </div>
             <button onClick={() => setSourceOpen(!sourceOpen)}>
               {sourceOpen ? "Collapse sources" : "Expand sources"}{" "}
@@ -1345,12 +1358,12 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
           </div>
 
           {sourceOpen && (<div className="web-result-list">
-              {result.sources.map((source, index) => (<a href={source.url} target="_blank" rel="noreferrer" className="web-result" key={source.id}>
+              {safeSources.map((source, index) => (<a href={source.url} target="_blank" rel="noreferrer" className="web-result" key={source.id || index}>
                   <div className="source-index">{index + 1}</div>
                   <div className="source-content-block">
                     <div className="source-meta-row">
                       <span className="domain">{source.publisher}</span>
-                      <span className={`reliability ${source.reliability}`}>{source.reliability}</span>
+                      <span className={`reliability ${source.reliability || "verified"}`}>{source.reliability || "verified"}</span>
                       {source.publishedAt && <span className="source-date">{source.publishedAt}</span>}
                     </div>
                     <h3>
@@ -1370,28 +1383,28 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
             <ShieldCheck size={17}/>
             <span>Retrieval Diagnostics</span>
           </div>
-          <strong>{result.usedLiveSources ? "Multi-Engine Live Crawl" : "Indic Base Synthesis"}</strong>
+          <strong>{result?.usedLiveSources ? "Multi-Engine Live Crawl" : "Indic Base Synthesis"}</strong>
           <p>
-            {result.usedLiveSources
+            {result?.usedLiveSources
             ? "Live evidence gathered from real-time web crawlers (Tavily, Wikipedia, Regional directories) and grounded with Groq."
             : "Synthesized using verified multilingual Indian knowledge models."}
           </p>
           <div className="evidence-stat-row">
-            <span className="source-count">{result.sources.length} sources analyzed</span>
+            <span className="source-count">{safeSources.length} sources analyzed</span>
             <span className="latency-count">~1.2s synthesis</span>
           </div>
         </div>
 
-        <div className="related-card">
+        {safeRelated.length > 0 && (<div className="related-card">
           <span className="section-overline">Next Steps</span>
           <h2>Related Inquiries</h2>
           <div className="related-list">
-            {result.related.map((question) => (<button key={question} onClick={() => void submitSearch(question)} className="related-btn">
+            {safeRelated.map((question) => (<button key={question} onClick={() => void submitSearch(question)} className="related-btn">
                 <span>{question}</span>
                 <ChevronRight size={14} className="related-chevron"/>
               </button>))}
           </div>
-        </div>
+        </div>)}
       </aside>
     </section>);
 });

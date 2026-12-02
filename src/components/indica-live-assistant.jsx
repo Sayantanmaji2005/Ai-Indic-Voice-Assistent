@@ -569,16 +569,24 @@ export function IndicaLiveAssistant({
 
             // Persist substantive spoken turns into user's safe chat history
             if (text.length >= 4) {
+                const liveSources = Array.isArray(data.sources) ? data.sources : [];
                 addToHistory?.(text, replyLang, "ai", {
                     query: text,
                     language: replyLang,
                     mode: "ai",
+                    confidence: "high",
+                    usedLiveSources: liveSources.length > 0,
+                    whyThisAnswer: liveSources.length > 0
+                        ? "Generated from Indica Live conversational voice AI with real-time web grounding."
+                        : "Generated from Indica Live conversational voice AI.",
                     answer: reply,
                     executiveSummary: reply,
                     spokenExplanation: reply,
-                    sources: Array.isArray(data.sources) ? data.sources : [],
-                    keyPoints: [],
-                    followUpQuestions: [],
+                    sources: liveSources,
+                    images: [],
+                    keyFacts: [],
+                    related: [],
+                    reasoningSteps: [],
                 });
             }
 

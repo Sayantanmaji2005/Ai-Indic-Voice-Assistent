@@ -453,10 +453,10 @@ a {
 }
 
 .gpt-recent-delete {
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.52;
+  pointer-events: auto;
   color: #71717a;
-  padding: 4px;
+  padding: 5px;
   border-radius: 6px;
   display: grid;
   place-items: center;
@@ -468,18 +468,17 @@ a {
 .gpt-recent-item:focus-within .gpt-recent-delete,
 .gpt-recent-item.active .gpt-recent-delete {
   opacity: 1;
-  pointer-events: auto;
 }
 
 .gpt-recent-delete:hover {
   color: #dc2626;
   background: #fee2e2;
+  opacity: 1;
 }
 
 @media (hover: none), (max-width: 768px) {
   .gpt-recent-delete {
-    opacity: 0.82;
-    pointer-events: auto;
+    opacity: 0.9;
   }
 }
 
