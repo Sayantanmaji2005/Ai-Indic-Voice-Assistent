@@ -13,6 +13,7 @@ export default function HomePage() {
     const { isAuthenticated, isInitialized, openAuthModal } = useAuth();
     const [initialLaunchQuery, setInitialLaunchQuery] = useState(undefined);
     const [initialLaunchLang, setInitialLaunchLang] = useState(undefined);
+    const [initialLivePrompt, setInitialLivePrompt] = useState("");
     const [showSplash, setShowSplash] = useState(true);
     const [splashKey, setSplashKey] = useState(0);
     const [currentView, setCurrentView] = useState("workspace");
@@ -34,23 +35,29 @@ export default function HomePage() {
         prevAuthRef.current = isAuthenticated;
     }, [isAuthenticated, isInitialized]);
 
-    // Global "Hey Indica" / "Hay Indica" wake-word activation
-    const handleWakeWordTrigger = useCallback((transcript) => {
-        console.log("Wake word triggered:", transcript);
+    // Global "Hey Indica" / "Hay Indica" wake-word activation (with optional trailing command)
+    const handleWakeWordTrigger = useCallback((transcript, trailingCommand = "") => {
+        console.log("Wake word triggered:", transcript, "Trailing:", trailingCommand);
+        setInitialLivePrompt(trailingCommand || "");
         setIsLiveOpen(true);
     }, []);
 
     const {
         isListeningForWakeWord,
         wakeWordDetected,
-        startWakeWordListener,
     } = useWakeWord({
         enabled: !isLiveOpen, // Pause wake-word listening while live mode is active
         onWakeWord: handleWakeWordTrigger,
     });
 
     const handleLaunchLiveAssistant = useCallback(() => {
+        setInitialLivePrompt("");
         setIsLiveOpen(true);
+    }, []);
+
+    const handleCloseLiveAssistant = useCallback(() => {
+        setIsLiveOpen(false);
+        setInitialLivePrompt("");
     }, []);
 
     // If user is NOT authenticated with Google, clicking any app launch prompt opens Google Sign-In
@@ -66,6 +73,7 @@ export default function HomePage() {
 
     const handleOpenInWorkspace = useCallback((query, language) => {
         setIsLiveOpen(false);
+        setInitialLivePrompt("");
         if (!isAuthenticated) {
             openAuthModal();
             return;
@@ -90,12 +98,13 @@ export default function HomePage() {
             {/* Global 4-second Splash Loader on page refresh, login, and logout */}
             {showSplash && <IndicaSplashLoader key={splashKey} onComplete={handleSplashComplete} />}
 
-            {/* Live Voice Assistant Fullscreen Overlay (Gemini Live & ChatGPT Voice duplex mode) */}
+            {/* Live Voice Assistant Fullscreen Overlay */}
             {isLiveOpen && (
                 <IndicaLiveAssistant
                     isOpen={isLiveOpen}
-                    onClose={() => setIsLiveOpen(false)}
+                    onClose={handleCloseLiveAssistant}
                     initialLanguage={initialLaunchLang || "auto"}
+                    initialPrompt={initialLivePrompt}
                     onOpenInWorkspace={handleOpenInWorkspace}
                 />
             )}
@@ -122,7 +131,6 @@ export default function HomePage() {
                     isListening={isListeningForWakeWord}
                     isTriggered={wakeWordDetected}
                     onLaunch={handleLaunchLiveAssistant}
-                    onStartListening={startWakeWordListener}
                 />
             )}
         </>
@@ -133,19 +141,13 @@ function FloatingVoiceLauncher({
     isListening,
     isTriggered,
     onLaunch,
-    onStartListening,
 }) {
     return (
         <div className="aesthetic-floating-corner-launcher">
             <button
                 type="button"
                 className={`floating-launcher-btn ${isTriggered ? "is-triggered" : ""}`}
-                onClick={() => {
-                    if (!isListening) {
-                        onStartListening();
-                    }
-                    onLaunch();
-                }}
+                onClick={onLaunch}
                 title={
                     isListening
                         ? "Say 'Hay Indica' or click to talk"

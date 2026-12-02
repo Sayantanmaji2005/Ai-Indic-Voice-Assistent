@@ -192,9 +192,9 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             });
             setResult(data);
             setMobileNavOpen(false);
-            // Save to Google user's search history
+            // Save to Google user's search history (with compact snapshot so past answers stay safe)
             const historyTitle = trimmed || `[Attached] ${fileToAnalyze?.name || "Uploaded photo"}`;
-            addToHistory(historyTitle, data.language, nextMode);
+            addToHistory(historyTitle, data.language, nextMode, data);
             setSearchHistoryThreads((prev) => [{ query: historyTitle, answer: data }, ...prev.slice(0, 8)]);
             if (shouldAutoSpeak) {
                 const textToSpeak = data.spokenExplanation || data.executiveSummary || data.answer;
@@ -278,10 +278,19 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             onReturnHome();
         }
     }
-    const handleSelectHistory = (hQuery, hLang, hMode) => {
+    const handleSelectHistory = (hQuery, hLang, hMode, hItem) => {
+        stopAudio();
+        setError("");
         setQuery(hQuery);
-        setLanguage(hLang);
+        setLanguage(hLang || "auto");
         setMode(hMode || "ai");
+        if (hItem?.result && (hItem.result.answer || hItem.result.executiveSummary)) {
+            setIsLoading(false);
+            setResult(hItem.result);
+            setMobileNavOpen(false);
+            contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+        }
         void submitSearch(hQuery, hMode || "ai", false, hLang);
     };
     const [sidebarOpen, setSidebarOpen] = useState(true);

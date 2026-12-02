@@ -39,6 +39,16 @@ const DIRECT_WAKE_WORDS = [
     "இண்டிகா",
 ];
 
+const TRAILING_COMMAND_REGEX =
+    /^(?:.*?\b(?:(?:hey|hay|he|hi|hai|hello|hallo|ok|okay|listen|sun|suno|shun|shuno|bolo|bolun|namaste|nomoshkar|ei|oye|ay|ai|are)\s+)?(?:indica|indika|endica|endika|indico|indiga|india|indira|in\s*the\s*car|indicator|indeca|endeca|ইন্ডিকা|ইন্দিকা|ইনডিকা|इंडिका|इन्डिका|ఇండికా|இண்டிகா))\b[,.\s:;-]*(.*)$/i;
+
+function extractTrailingCommand(transcript) {
+    if (!transcript) return "";
+    const match = transcript.trim().match(TRAILING_COMMAND_REGEX);
+    if (!match || !match[1]) return "";
+    return match[1].replace(/^[,.\s:;-]+/, "").trim();
+}
+
 // Cheerful 2-tone chime sound when wake word is triggered
 function playWakeChime() {
     try {
@@ -52,10 +62,10 @@ function playWakeChime() {
         osc.type = "sine";
         osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
         osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08); // A5
-        gain.gain.setValueAtTime(0.2, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
         osc.start();
-        osc.stop(ctx.currentTime + 0.32);
+        osc.stop(ctx.currentTime + 0.3);
     } catch {
         // ignore
     }
@@ -86,6 +96,7 @@ export function useWakeWord({
     const onWakeWordRef = useRef(onWakeWord);
     const isStartingRef = useRef(false);
     const consecutiveErrorsRef = useRef(0);
+    const lastTriggeredAtRef = useRef(0);
 
     useEffect(() => {
         onWakeWordRef.current = onWakeWord;
@@ -100,21 +111,17 @@ export function useWakeWord({
             .trim();
 
         if (!normalized) return false;
-        console.log("[Indica WakeWord Heard]:", normalized);
 
-        // 1. Direct includes match (e.g. "hay indica", "hey indica", "indica", etc.)
         if (DIRECT_WAKE_WORDS.some((w) => normalized.includes(w))) {
             return true;
         }
 
-        // 2. Regex pattern matching
         for (const pattern of WAKE_PATTERNS) {
             if (pattern.test(normalized)) {
                 return true;
             }
         }
 
-        // 3. Indian accent acoustic phonetic variations (e.g. "hey india", "hay indira")
         if (/(?:hey|hay|hi|hai|hello|oye|ei|sun|suno)\s+(?:india|indira|in\s*the\s*car|integra|indicator)/i.test(normalized)) {
             return true;
         }
@@ -122,15 +129,14 @@ export function useWakeWord({
         return false;
     }, []);
 
-    const stopWakeWordListener = useCallback(() => {
-        isExplicitlyStoppedRef.current = true;
-        enabledRef.current = false;
+    const teardownRecognition = useCallback(() => {
         if (restartTimeoutRef.current) {
             clearTimeout(restartTimeoutRef.current);
             restartTimeoutRef.current = null;
         }
         if (recognitionRef.current) {
             try {
+                recognitionRef.current.onresult = null;
                 recognitionRef.current.onend = null;
                 recognitionRef.current.onerror = null;
                 recognitionRef.current.abort();
@@ -139,23 +145,28 @@ export function useWakeWord({
             }
             recognitionRef.current = null;
         }
-        setIsListeningForWakeWord(false);
         isStartingRef.current = false;
+        setIsListeningForWakeWord(false);
     }, []);
 
-    const initSpeechRecognition = useCallback(() => {
+    const stopWakeWordListener = useCallback(() => {
+        isExplicitlyStoppedRef.current = true;
+        enabledRef.current = false;
+        teardownRecognition();
+    }, [teardownRecognition]);
+
+    const initSpeechRecognition = useCallback((forceAllowOnMobile = false) => {
         if (typeof window === "undefined" || !enabledRef.current || isExplicitlyStoppedRef.current) {
             return;
         }
 
-        // On mobile devices, disable background wake-word listening to prevent OS mic indicator blinking
-        if (isMobileDevice()) {
+        // On mobile devices, avoid unprompted background mic polling unless explicitly requested by user action
+        if (isMobileDevice() && !forceAllowOnMobile) {
             return;
         }
 
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!Recognition) {
-            console.warn("SpeechRecognition not supported in this browser.");
             return;
         }
 
@@ -177,22 +188,29 @@ export function useWakeWord({
                 consecutiveErrorsRef.current = 0;
                 setIsListeningForWakeWord(true);
                 setHasMicPermission(true);
-                console.log("[Indica WakeWord Active]: Listening for 'Hay Indica' / 'Hey Indica'...");
             };
 
             recognition.onresult = (event) => {
+                const now = Date.now();
+                if (now - lastTriggeredAtRef.current < 2400) return;
+
                 for (let i = event.resultIndex; i < event.results.length; i++) {
                     const result = event.results[i];
                     for (let j = 0; j < result.length; j++) {
                         const transcript = result[j].transcript;
                         if (checkTranscriptForWakeWord(transcript)) {
-                            console.log("🎯 WAKE WORD TRIGGERED:", transcript);
+                            lastTriggeredAtRef.current = Date.now();
+                            const trailingCommand = extractTrailingCommand(transcript);
                             playWakeChime();
                             setWakeWordDetected(true);
+
+                            // Release browser SpeechRecognition cleanly before handing off to Live Assistant
+                            teardownRecognition();
+
                             if (onWakeWordRef.current) {
-                                onWakeWordRef.current(transcript);
+                                onWakeWordRef.current(transcript, trailingCommand);
                             }
-                            setTimeout(() => setWakeWordDetected(false), 2000);
+                            setTimeout(() => setWakeWordDetected(false), 1800);
                             return;
                         }
                     }
@@ -204,12 +222,11 @@ export function useWakeWord({
                 if (event.error === "aborted" || event.error === "no-speech") {
                     return;
                 }
-                console.warn("[Indica WakeWord Notice]:", event.error);
                 consecutiveErrorsRef.current += 1;
 
                 if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-                    // Mobile browsers require a user gesture before starting speech recognition
                     needsUserGestureRef.current = true;
+                    setIsListeningForWakeWord(false);
                     recognitionRef.current = null;
                 }
             };
@@ -218,82 +235,84 @@ export function useWakeWord({
                 isStartingRef.current = false;
                 recognitionRef.current = null;
 
-                // On mobile devices, do NOT loop-restart after silence timeout (prevents continuous mic blinking)
-                if (isMobileDevice()) {
+                if (isMobileDevice() && !forceAllowOnMobile) {
                     setIsListeningForWakeWord(false);
                     return;
                 }
 
-                // Seamlessly restart continuous wake-word listening on desktop without state thrashing
                 if (enabledRef.current && !isExplicitlyStoppedRef.current && !needsUserGestureRef.current) {
                     if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
-                    const delay = consecutiveErrorsRef.current > 2 ? 2000 : 600;
+                    const delay = consecutiveErrorsRef.current > 2 ? 2200 : 550;
                     restartTimeoutRef.current = setTimeout(() => {
                         if (enabledRef.current && !isExplicitlyStoppedRef.current && !needsUserGestureRef.current) {
-                            initSpeechRecognition();
+                            initSpeechRecognition(forceAllowOnMobile);
                         }
                     }, delay);
+                } else {
+                    setIsListeningForWakeWord(false);
                 }
             };
 
             recognitionRef.current = recognition;
             recognition.start();
-        } catch (err) {
+        } catch {
             isStartingRef.current = false;
             recognitionRef.current = null;
-            console.warn("SpeechRecognition start notice:", err);
+            needsUserGestureRef.current = true;
         }
-    }, [checkTranscriptForWakeWord, language]);
+    }, [checkTranscriptForWakeWord, language, teardownRecognition]);
 
     const startWakeWordListener = useCallback(() => {
-        if (typeof window === "undefined" || !enabledRef.current) return;
+        if (typeof window === "undefined") return;
+        enabledRef.current = true;
         isExplicitlyStoppedRef.current = false;
         needsUserGestureRef.current = false;
         consecutiveErrorsRef.current = 0;
-        initSpeechRecognition();
+        initSpeechRecognition(true);
     }, [initSpeechRecognition]);
 
     useEffect(() => {
         enabledRef.current = enabled;
         if (!enabled) {
             stopWakeWordListener();
-        } else {
-            isExplicitlyStoppedRef.current = false;
-            needsUserGestureRef.current = false;
-
-            // On mobile devices, avoid unprompted background mic polling that causes OS mic cycling
-            if (isMobileDevice()) {
-                setIsListeningForWakeWord(false);
-                return;
-            }
-
-            const t = setTimeout(() => {
-                if (enabledRef.current) {
-                    initSpeechRecognition();
-                }
-            }, 300);
-            return () => clearTimeout(t);
+            return;
         }
+
+        isExplicitlyStoppedRef.current = false;
+        needsUserGestureRef.current = false;
+
+        if (isMobileDevice()) {
+            setIsListeningForWakeWord(false);
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            if (enabledRef.current && !isExplicitlyStoppedRef.current) {
+                initSpeechRecognition(false);
+            }
+        }, 380);
+
+        return () => clearTimeout(timer);
     }, [enabled, initSpeechRecognition, stopWakeWordListener]);
 
-    // User gesture handler: Smoothly unlock SpeechRecognition on first interaction if blocked by autoplay
+    // Unlock wake-word listener gracefully after any user interaction if initial autoplay was blocked
     useEffect(() => {
         if (!enabled) return;
 
         const handleUserGesture = () => {
             if (isMobileDevice()) return;
-            if (enabledRef.current && needsUserGestureRef.current && !recognitionRef.current) {
+            if (enabledRef.current && !isExplicitlyStoppedRef.current && !recognitionRef.current && !isStartingRef.current) {
                 needsUserGestureRef.current = false;
-                initSpeechRecognition();
+                initSpeechRecognition(false);
             }
         };
 
-        window.addEventListener("pointerdown", handleUserGesture, { passive: true, once: true });
-        window.addEventListener("click", handleUserGesture, { passive: true, once: true });
+        window.addEventListener("pointerdown", handleUserGesture, { passive: true });
+        window.addEventListener("keydown", handleUserGesture, { passive: true });
 
         return () => {
             window.removeEventListener("pointerdown", handleUserGesture);
-            window.removeEventListener("click", handleUserGesture);
+            window.removeEventListener("keydown", handleUserGesture);
         };
     }, [enabled, initSpeechRecognition]);
 

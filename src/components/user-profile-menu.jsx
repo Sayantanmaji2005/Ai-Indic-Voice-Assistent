@@ -2,10 +2,12 @@
 import React, { useState, useRef, useEffect } from "react";
 import { History, LogOut, MoreHorizontal, Sparkles, Trash2, } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { DeleteChatModal } from "@/components/delete-chat-modal";
 export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
     const { user, isAuthenticated, openAuthModal, logout, history, clearHistory, deleteHistoryItem } = useAuth();
     const [isOpen, setIsOpen] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
     const [avatarError, setAvatarError] = useState(false);
     const menuRef = useRef(null);
 
@@ -164,7 +166,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                 </div>) : (history.map((item) => (<div key={item.id} className="history-row">
                     <div className="history-query-content" onClick={() => {
                     setShowHistoryModal(false);
-                    onSelectHistory?.(item.query, item.language, item.mode);
+                    onSelectHistory?.(item.query, item.language, item.mode, item);
                 }}>
                       <span className="history-lang-tag">{item.language.toUpperCase()}</span>
                       <strong className="history-text">{item.query}</strong>
@@ -172,7 +174,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                     </div>
                     <button className="history-delete-item" onClick={(e) => {
                     e.stopPropagation();
-                    deleteHistoryItem(item.id);
+                    setPendingDeleteItem(item);
                 }} title="Delete entry">
                       <Trash2 size={13}/>
                     </button>
@@ -180,5 +182,19 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
             </div>
           </div>
         </div>)}
+
+      <DeleteChatModal
+        isOpen={Boolean(pendingDeleteItem)}
+        title="Delete chat?"
+        itemLabel={pendingDeleteItem?.query}
+        confirmLabel="Delete"
+        onCancel={() => setPendingDeleteItem(null)}
+        onConfirm={() => {
+            if (pendingDeleteItem) {
+                deleteHistoryItem(pendingDeleteItem.id);
+                setPendingDeleteItem(null);
+            }
+        }}
+      />
     </div>);
 }

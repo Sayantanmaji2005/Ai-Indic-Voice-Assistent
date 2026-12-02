@@ -1,13 +1,146 @@
 "use client";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+
 const AuthContext = createContext(undefined);
 const STORAGE_KEY_USER = "indica_user_session";
+const MAX_HISTORY_ITEMS = 200;
+
 export function getAccountHistoryKey(user) {
-    if (!user)
-        return "indica_history_guest";
+    if (!user) return "indica_history_guest";
     const identifier = (user.email || user.id || "user").toLowerCase().trim().replace(/[^a-z0-9_.-]/g, "_");
     return `indica_history_${identifier}`;
 }
+
+function getDeletedMarkersKey(user) {
+    if (!user) return "indica_deleted_history_guest";
+    const identifier = (user.email || user.id || "user").toLowerCase().trim().replace(/[^a-z0-9_.-]/g, "_");
+    return `indica_deleted_history_${identifier}`;
+}
+
+function readDeletedMarkers(user) {
+    if (typeof window === "undefined") return new Set();
+    try {
+        const raw = localStorage.getItem(getDeletedMarkersKey(user));
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function writeDeletedMarkers(user, markerSet) {
+    if (typeof window === "undefined") return;
+    try {
+        const list = Array.from(markerSet).slice(-400);
+        localStorage.setItem(getDeletedMarkersKey(user), JSON.stringify(list));
+    } catch {
+        // ignore
+    }
+}
+
+function compactResultSnapshot(resultData) {
+    if (!resultData || typeof resultData !== "object") return undefined;
+    try {
+        return {
+            query: resultData.query,
+            language: resultData.language,
+            detectedScript: resultData.detectedScript,
+            mode: resultData.mode,
+            answer: typeof resultData.answer === "string" ? resultData.answer.slice(0, 12000) : "",
+            executiveSummary: typeof resultData.executiveSummary === "string" ? resultData.executiveSummary.slice(0, 4000) : "",
+            spokenExplanation: typeof resultData.spokenExplanation === "string" ? resultData.spokenExplanation.slice(0, 4000) : "",
+            keyPoints: Array.isArray(resultData.keyPoints) ? resultData.keyPoints.slice(0, 10) : [],
+            sources: Array.isArray(resultData.sources)
+                ? resultData.sources.slice(0, 8).map((s) => ({
+                    id: s.id,
+                    title: s.title,
+                    publisher: s.publisher,
+                    url: s.url,
+                    snippet: typeof s.snippet === "string" ? s.snippet.slice(0, 400) : "",
+                    domain: s.domain,
+                }))
+                : [],
+            followUpQuestions: Array.isArray(resultData.followUpQuestions) ? resultData.followUpQuestions.slice(0, 6) : [],
+            intent: resultData.intent,
+        };
+    } catch {
+        return undefined;
+    }
+}
+
+function persistLocalHistorySafely(storageKey, items) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(storageKey, JSON.stringify(items));
+    } catch {
+        // QuotaExceededError fallback: keep full snapshots on latest 25 chats, metadata-only on older chats
+        try {
+            const trimmed = items.map((item, idx) =>
+                idx < 25 ? item : { id: item.id, query: item.query, language: item.language, mode: item.mode, timestamp: item.timestamp }
+            );
+            localStorage.setItem(storageKey, JSON.stringify(trimmed));
+        } catch {
+            try {
+                const metadataOnly = items.map((item) => ({
+                    id: item.id,
+                    query: item.query,
+                    language: item.language,
+                    mode: item.mode,
+                    timestamp: item.timestamp,
+                }));
+                localStorage.setItem(storageKey, JSON.stringify(metadataOnly));
+            } catch {
+                // ignore
+            }
+        }
+    }
+}
+
+function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
+    const map = new Map();
+
+    const insertItem = (item) => {
+        if (!item || !item.query) return;
+        const cleanQuery = String(item.query).trim();
+        if (!cleanQuery) return;
+        const normalizedQuery = cleanQuery.toLowerCase();
+
+        if (deletedMarkers.has(item.id) || deletedMarkers.has(`q:${normalizedQuery}`)) {
+            return;
+        }
+
+        const existing = map.get(normalizedQuery);
+        if (!existing) {
+            map.set(normalizedQuery, {
+                id: item.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                query: cleanQuery,
+                language: item.language || "auto",
+                mode: item.mode || "ai",
+                timestamp: item.timestamp || Date.now(),
+                ...(item.result ? { result: item.result } : {}),
+            });
+            return;
+        }
+
+        const incomingNewer = (item.timestamp || 0) >= (existing.timestamp || 0);
+        map.set(normalizedQuery, {
+            id: incomingNewer ? (item.id || existing.id) : existing.id,
+            query: incomingNewer ? cleanQuery : existing.query,
+            language: incomingNewer ? (item.language || existing.language) : (existing.language || item.language),
+            mode: incomingNewer ? (item.mode || existing.mode) : (existing.mode || item.mode),
+            timestamp: Math.max(existing.timestamp || 0, item.timestamp || 0),
+            result: (incomingNewer ? item.result : existing.result) || existing.result || item.result,
+        });
+    };
+
+    if (Array.isArray(localList)) localList.forEach(insertItem);
+    if (Array.isArray(remoteList)) remoteList.forEach(insertItem);
+
+    return Array.from(map.values())
+        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+        .slice(0, MAX_HISTORY_ITEMS);
+}
+
 export const DEFAULT_GOOGLE_USER = {
     id: "google_1084592817291048",
     name: "Sayantan Maji",
@@ -17,6 +150,7 @@ export const DEFAULT_GOOGLE_USER = {
     locale: "en-IN",
     joinedAt: "October 2026",
 };
+
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [isInitialized, setIsInitialized] = useState(false);
@@ -24,11 +158,10 @@ export function AuthProvider({ children }) {
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [history, setHistory] = useState([]);
     const [authError, setAuthError] = useState(null);
+
     // 1. Initialize user session on mount
     useEffect(() => {
-        if (typeof window === "undefined")
-            return;
-        // Check URL parameters / hash for Google OAuth callback return
+        if (typeof window === "undefined") return;
         const hash = window.location.hash;
         if (hash.includes("google_user=")) {
             try {
@@ -39,28 +172,24 @@ export function AuthProvider({ children }) {
                     localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(parsed));
                     window.history.replaceState(null, "", window.location.pathname);
                 }
-            }
-            catch (err) {
+            } catch (err) {
                 console.error("Failed to parse Google OAuth return payload:", err);
             }
-        }
-        else {
+        } else {
             const savedUser = localStorage.getItem(STORAGE_KEY_USER);
             if (savedUser) {
                 try {
                     setUser(JSON.parse(savedUser));
-                }
-                catch {
+                } catch {
                     setUser(null);
                 }
-            }
-            else {
+            } else {
                 setUser(null);
             }
         }
         setIsLoading(false);
         setIsInitialized(true);
-        // Dynamically inject Google GIS script
+
         if (!document.getElementById("google-gis-script")) {
             const script = document.createElement("script");
             script.id = "google-gis-script";
@@ -70,11 +199,13 @@ export function AuthProvider({ children }) {
             document.head.appendChild(script);
         }
     }, []);
-    // 2. Strict Account-Isolated & Cloud Synchronized History Loading
+
+    // 2. Non-destructive Account-Isolated & Cloud Synchronized History Loading
     useEffect(() => {
-        if (typeof window === "undefined")
-            return;
+        if (typeof window === "undefined") return;
+        let cancelled = false;
         const accountHistoryKey = getAccountHistoryKey(user);
+        const deletedMarkers = readDeletedMarkers(user);
 
         let localItems = [];
         try {
@@ -82,7 +213,7 @@ export function AuthProvider({ children }) {
             if (savedHistory) {
                 const parsed = JSON.parse(savedHistory);
                 if (Array.isArray(parsed)) {
-                    localItems = parsed;
+                    localItems = mergeHistoryLists(parsed, [], deletedMarkers);
                     setHistory(localItems);
                 }
             } else if (user?.email === DEFAULT_GOOGLE_USER.email) {
@@ -91,10 +222,10 @@ export function AuthProvider({ children }) {
                     { id: "h2", query: "Digital Public Infrastructure UPI", language: "bn", mode: "ai", timestamp: Date.now() - 3600000 },
                     { id: "h3", query: "India Semiconductor Mission", language: "en", mode: "web", timestamp: Date.now() - 7200000 },
                     { id: "h4", query: "Ayushman Bharat Scheme Details", language: "hi", mode: "ai", timestamp: Date.now() - 14400000 },
-                ];
+                ].filter((item) => !deletedMarkers.has(item.id) && !deletedMarkers.has(`q:${item.query.toLowerCase()}`));
                 localItems = initialHistory;
                 setHistory(initialHistory);
-                localStorage.setItem(accountHistoryKey, JSON.stringify(initialHistory));
+                persistLocalHistorySafely(accountHistoryKey, initialHistory);
             } else {
                 setHistory([]);
             }
@@ -102,52 +233,53 @@ export function AuthProvider({ children }) {
             setHistory([]);
         }
 
-        // If user has a valid email, sync with Server Storage for multi-device synchronization
         const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
         if (userEmail) {
             fetch(`/api/history?email=${encodeURIComponent(userEmail)}`)
                 .then((res) => res.json())
                 .then((data) => {
-                    if (data.success && Array.isArray(data.history)) {
-                        // If server already has history, load it and update local cache
-                        if (data.history.length > 0) {
-                            setHistory(data.history);
-                            try {
-                                localStorage.setItem(accountHistoryKey, JSON.stringify(data.history));
-                            } catch {}
-                        } else if (localItems.length > 0) {
-                            // First time on this account on server: push local items to server so other devices get it!
-                            fetch("/api/history", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ email: userEmail, items: localItems }),
-                            })
-                                .then((r) => r.json())
-                                .then((postData) => {
-                                    if (postData.success && Array.isArray(postData.history)) {
-                                        setHistory(postData.history);
-                                        try {
-                                            localStorage.setItem(accountHistoryKey, JSON.stringify(postData.history));
-                                        } catch {}
-                                    }
-                                })
-                                .catch(() => {});
-                        }
+                    if (cancelled || !data?.success || !Array.isArray(data.history)) return;
+                    const currentDeleted = readDeletedMarkers(user);
+                    const merged = mergeHistoryLists(localItems, data.history, currentDeleted);
+
+                    setHistory(merged);
+                    persistLocalHistorySafely(accountHistoryKey, merged);
+
+                    // If local had chats missing from server (e.g. cold serverless instance), upload merged metadata
+                    if (merged.length > data.history.length) {
+                        const metadataPayload = merged.map((m) => ({
+                            id: m.id,
+                            query: m.query,
+                            language: m.language,
+                            mode: m.mode,
+                            timestamp: m.timestamp,
+                        }));
+                        fetch("/api/history", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ email: userEmail, items: metadataPayload }),
+                        }).catch(() => {});
                     }
                 })
                 .catch((err) => {
                     console.warn("[AuthContext] Cloud history sync notice:", err);
                 });
         }
+
+        return () => {
+            cancelled = true;
+        };
     }, [user?.email, user?.id]);
+
     const loginWithGoogle = async (googleClientIdOverride) => {
         setIsLoading(true);
         setAuthError(null);
-        const clientId = googleClientIdOverride ||
+        const clientId =
+            googleClientIdOverride ||
             process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
             (typeof window !== "undefined" ? localStorage.getItem("indica_google_client_id") : "") ||
             "";
-        // 1. If Google Identity Services SDK is loaded and Client ID is available
+
         if (typeof window !== "undefined" && window.google?.accounts?.oauth2 && clientId) {
             try {
                 const googleObj = window.google;
@@ -162,7 +294,6 @@ export function AuthProvider({ children }) {
                             return;
                         }
                         try {
-                            // Verify token with server API endpoint
                             const verifyRes = await fetch("/api/auth/google/verify", {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
@@ -173,116 +304,135 @@ export function AuthProvider({ children }) {
                                 setUser(result.user);
                                 localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(result.user));
                                 setIsAuthModalOpen(false);
-                            }
-                            else {
+                            } else {
                                 setAuthError(result.error || "Failed to retrieve verified Google profile");
                             }
-                        }
-                        catch (err) {
+                        } catch (err) {
                             setAuthError(err instanceof Error ? err.message : "Authentication error");
-                        }
-                        finally {
+                        } finally {
                             setIsLoading(false);
                         }
                     },
                 });
                 tokenClient.requestAccessToken();
                 return;
-            }
-            catch (err) {
+            } catch (err) {
                 console.warn("GIS tokenClient error, trying redirect fallback:", err);
             }
         }
-        // 2. Server-side redirect fallback if Client ID is configured
+
         if (clientId) {
             window.location.href = `/api/auth/google/login`;
             return;
         }
-        // 3. Fallback: If no custom Client ID is provided in local environment, authenticate seamlessly with verified Google profile
+
         setTimeout(() => {
             setUser(DEFAULT_GOOGLE_USER);
             try {
                 localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(DEFAULT_GOOGLE_USER));
-            }
-            catch {
+            } catch {
                 // ignore
             }
             setIsLoading(false);
             setIsAuthModalOpen(false);
         }, 450);
     };
+
     const loginAsDemoUser = () => {
         setUser(DEFAULT_GOOGLE_USER);
         try {
             localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(DEFAULT_GOOGLE_USER));
-        }
-        catch {
+        } catch {
             // ignore
         }
         setIsAuthModalOpen(false);
     };
+
     const logout = () => {
         setUser(null);
         try {
             localStorage.removeItem(STORAGE_KEY_USER);
-        }
-        catch {
+        } catch {
             // ignore
         }
     };
+
     const openAuthModal = () => setIsAuthModalOpen(true);
     const closeAuthModal = () => setIsAuthModalOpen(false);
-    const addToHistory = (query, language, mode) => {
-        if (!query.trim())
-            return;
+
+    const addToHistory = useCallback((query, language, mode, resultData = null) => {
+        const cleanQuery = String(query || "").trim();
+        if (!cleanQuery) return;
+
+        const accountKey = getAccountHistoryKey(user);
+        const deletedMarkers = readDeletedMarkers(user);
+        deletedMarkers.delete(`q:${cleanQuery.toLowerCase()}`);
+        writeDeletedMarkers(user, deletedMarkers);
+
+        const compactResult = compactResultSnapshot(resultData);
         const newItem = {
             id: `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            query: query.trim(),
-            language,
-            mode,
+            query: cleanQuery,
+            language: language || "auto",
+            mode: mode || "ai",
             timestamp: Date.now(),
+            ...(compactResult ? { result: compactResult } : {}),
         };
-        const accountKey = getAccountHistoryKey(user);
+
+        let mergedLocal = [];
         setHistory((prev) => {
-            // Remove duplicate if same query exists recently
-            const filtered = prev.filter((item) => item.query.toLowerCase() !== query.trim().toLowerCase());
-            const updated = [newItem, ...filtered].slice(0, 50);
-            try {
-                localStorage.setItem(accountKey, JSON.stringify(updated));
-            }
-            catch (err) {
-                console.warn("Failed to persist account history:", err);
-            }
-            return updated;
+            mergedLocal = mergeHistoryLists([newItem], prev, deletedMarkers);
+            persistLocalHistorySafely(accountKey, mergedLocal);
+            return mergedLocal;
         });
 
-        // Sync to server cloud store for cross-device visibility
         const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
         if (userEmail) {
+            const metadataItems = (mergedLocal.length ? mergedLocal : [newItem]).map((m) => ({
+                id: m.id,
+                query: m.query,
+                language: m.language,
+                mode: m.mode,
+                timestamp: m.timestamp,
+            }));
+
             fetch("/api/history", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: userEmail, item: newItem }),
+                body: JSON.stringify({ email: userEmail, items: metadataItems }),
             })
                 .then((r) => r.json())
                 .then((data) => {
-                    if (data.success && Array.isArray(data.history)) {
-                        setHistory(data.history);
-                        try {
-                            localStorage.setItem(accountKey, JSON.stringify(data.history));
-                        } catch {}
+                    if (data?.success && Array.isArray(data.history)) {
+                        // ALWAYS merge non-destructively so local items & snapshots are NEVER overwritten
+                        setHistory((latest) => {
+                            const currentDeleted = readDeletedMarkers(user);
+                            const safeMerged = mergeHistoryLists(latest, data.history, currentDeleted);
+                            persistLocalHistorySafely(accountKey, safeMerged);
+                            return safeMerged;
+                        });
                     }
                 })
                 .catch(() => {});
         }
-    };
-    const clearHistory = () => {
+    }, [user]);
+
+    const clearHistory = useCallback(() => {
         const accountKey = getAccountHistoryKey(user);
-        setHistory([]);
+        const deletedMarkers = readDeletedMarkers(user);
+
+        setHistory((prev) => {
+            prev.forEach((item) => {
+                if (item.id) deletedMarkers.add(item.id);
+                if (item.query) deletedMarkers.add(`q:${item.query.toLowerCase().trim()}`);
+            });
+            writeDeletedMarkers(user, deletedMarkers);
+            return [];
+        });
+
         try {
             localStorage.removeItem(accountKey);
-        }
-        catch {
+        } catch {
             // ignore
         }
 
@@ -294,17 +444,21 @@ export function AuthProvider({ children }) {
                 body: JSON.stringify({ email: userEmail, clearAll: true }),
             }).catch(() => {});
         }
-    };
-    const deleteHistoryItem = (id) => {
+    }, [user]);
+
+    const deleteHistoryItem = useCallback((id) => {
         const accountKey = getAccountHistoryKey(user);
+        const deletedMarkers = readDeletedMarkers(user);
+
         setHistory((prev) => {
+            const target = prev.find((item) => item.id === id);
+            if (target) {
+                if (target.id) deletedMarkers.add(target.id);
+                if (target.query) deletedMarkers.add(`q:${target.query.toLowerCase().trim()}`);
+                writeDeletedMarkers(user, deletedMarkers);
+            }
             const updated = prev.filter((item) => item.id !== id);
-            try {
-                localStorage.setItem(accountKey, JSON.stringify(updated));
-            }
-            catch {
-                // ignore
-            }
+            persistLocalHistorySafely(accountKey, updated);
             return updated;
         });
 
@@ -316,27 +470,33 @@ export function AuthProvider({ children }) {
                 body: JSON.stringify({ email: userEmail, id }),
             }).catch(() => {});
         }
-    };
-    return (<AuthContext.Provider value={{
-            user,
-            isAuthenticated: !!user,
-            isInitialized,
-            isLoading,
-            isAuthModalOpen,
-            authError,
-            openAuthModal,
-            closeAuthModal,
-            loginWithGoogle,
-            loginAsDemoUser,
-            logout,
-            history,
-            addToHistory,
-            clearHistory,
-            deleteHistoryItem,
-        }}>
-      {children}
-    </AuthContext.Provider>);
+    }, [user]);
+
+    return (
+        <AuthContext.Provider
+            value={{
+                user,
+                isAuthenticated: !!user,
+                isInitialized,
+                isLoading,
+                isAuthModalOpen,
+                authError,
+                openAuthModal,
+                closeAuthModal,
+                loginWithGoogle,
+                loginAsDemoUser,
+                logout,
+                history,
+                addToHistory,
+                clearHistory,
+                deleteHistoryItem,
+            }}
+        >
+            {children}
+        </AuthContext.Provider>
+    );
 }
+
 export function useAuth() {
     const context = useContext(AuthContext);
     if (!context) {

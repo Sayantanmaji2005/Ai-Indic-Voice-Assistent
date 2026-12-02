@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import Image from "next/image";
-import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send } from "lucide-react";
 import { languages, languageByCode } from "@/lib/languages";
-import { getVoiceAgentForLanguage, INDIC_VOICE_AGENTS } from "@/lib/agents/indic-voice-agents";
+import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
+import { useAuth } from "@/lib/auth-context";
 
-// 12-bar natural acoustic wave graduated envelope (mirrored left & right for perfect mobile & desktop balance)
-const ACOUSTIC_WAVE_WEIGHTS = [0.15, 0.22, 0.38, 0.58, 0.82, 1.0, 0.88, 0.65, 0.48, 0.72, 0.52, 0.28];
+// 12-bar natural acoustic wave graduated envelope (mirrored left & right for balanced mobile & desktop presentation)
+const ACOUSTIC_WAVE_WEIGHTS = [0.16, 0.24, 0.38, 0.56, 0.8, 1.0, 0.86, 0.64, 0.48, 0.7, 0.5, 0.28];
 
-// 120 FPS High-Precision Living Acoustic Stage - Zero-React-Re-renders GPU Composited
+// 120 FPS High-Precision Living Acoustic Stage - GPU Composited
 function IndicaAcousticVisualizer({
     state,
+    isMuted = false,
     isUserSpeaking = false,
     onOrbClick,
     analyserRef,
@@ -31,13 +32,13 @@ function IndicaAcousticVisualizer({
         const animateWaveform = (now) => {
             if (!isRunning) return;
 
-            // Frame-rate independent delta time (smooth on 60Hz, 90Hz, 120Hz, 144Hz)
             const dt = Math.min((now - prevTime) / 1000, 0.05);
             prevTime = now;
 
-            // Compute target acoustic energy level based on state and microphone
             let targetLevel = 0.08;
-            if (state === "listening") {
+            if (isMuted || state === "idle") {
+                targetLevel = 0.06;
+            } else if (state === "listening") {
                 if (analyserRef?.current && isUserSpeaking && freqData) {
                     try {
                         analyserRef.current.getByteFrequencyData(freqData);
@@ -47,44 +48,41 @@ function IndicaAcousticVisualizer({
                             sum += freqData[i * 2] || 0;
                         }
                         const avg = sum / (count * 255);
-                        targetLevel = Math.max(0.14, Math.min(1.0, avg * 2.5));
+                        targetLevel = Math.max(0.16, Math.min(1.0, avg * 2.5));
                     } catch {
                         const t = now * 0.004;
-                        targetLevel = 0.58 + 0.32 * Math.sin(t);
+                        targetLevel = 0.58 + 0.3 * Math.sin(t);
                     }
                 } else if (isUserSpeaking) {
-                    const t = now * 0.004;
-                    targetLevel = 0.58 + 0.32 * Math.sin(t);
+                    const t = now * 0.0042;
+                    targetLevel = 0.62 + 0.28 * Math.sin(t);
                 } else {
-                    const t = now * 0.0016;
-                    targetLevel = 0.12 + 0.06 * Math.sin(t);
+                    const t = now * 0.0017;
+                    targetLevel = 0.14 + 0.07 * Math.sin(t);
                 }
             } else if (state === "speaking") {
-                const t = now * 0.0028;
-                targetLevel = 0.52 + 0.3 * Math.sin(t);
+                const t = now * 0.0032;
+                targetLevel = 0.56 + 0.3 * Math.sin(t);
             } else if (state === "thinking") {
-                const t = now * 0.002;
-                targetLevel = 0.32 + 0.16 * Math.sin(t);
+                const t = now * 0.0022;
+                targetLevel = 0.34 + 0.16 * Math.sin(t);
             }
 
-            // Exponential smoothing for continuous 120 FPS fluid motion
             const lerpFactor = 1 - Math.exp(-dt * 14);
             smoothLevel += (targetLevel - smoothLevel) * lerpFactor;
 
             const time = now * 0.0024;
-
-            // Direct GPU transform update for left and right bars (Zero Layout Thrashing, Zero React Re-renders!)
             const leftBars = leftBarsRef.current;
             const rightBars = rightBarsRef.current;
 
             for (let i = 0; i < 12; i++) {
                 const weight = ACOUSTIC_WAVE_WEIGHTS[i];
+                const waveAmp = isMuted ? 0.04 : 0.14;
 
-                // Dynamic multi-frequency acoustic sound rhythm
-                const rhythmWaveLeft = Math.sin(time * 3.2 + i * 0.42) * 0.14 + Math.cos(time * 1.8 - i * 0.3) * 0.08;
-                const voiceSurgeLeft = smoothLevel * 0.72 * Math.sin((i / 11) * Math.PI);
-                const scaleLeft = Math.max(0.1, Math.min(1.0, weight * (0.32 + smoothLevel * 0.68) + rhythmWaveLeft * (0.2 + smoothLevel * 0.8) + voiceSurgeLeft));
-                const opacityLeft = Math.max(0.4, 0.35 + scaleLeft * 0.65);
+                const rhythmWaveLeft = Math.sin(time * 3.1 + i * 0.42) * waveAmp + Math.cos(time * 1.8 - i * 0.3) * (waveAmp * 0.55);
+                const voiceSurgeLeft = smoothLevel * 0.68 * Math.sin((i / 11) * Math.PI);
+                const scaleLeft = Math.max(0.1, Math.min(1.0, weight * (0.3 + smoothLevel * 0.7) + rhythmWaveLeft * (0.2 + smoothLevel * 0.8) + voiceSurgeLeft));
+                const opacityLeft = isMuted ? 0.32 : Math.max(0.42, 0.36 + scaleLeft * 0.64);
 
                 const elL = leftBars[i];
                 if (elL) {
@@ -92,11 +90,10 @@ function IndicaAcousticVisualizer({
                     elL.style.opacity = opacityLeft.toFixed(2);
                 }
 
-                // Symmetrical acoustic wave rhythm for right cluster
-                const rhythmWaveRight = Math.sin(time * 3.2 - i * 0.42) * 0.14 + Math.cos(time * 1.8 + i * 0.3) * 0.08;
-                const voiceSurgeRight = smoothLevel * 0.72 * Math.sin((i / 11) * Math.PI);
-                const scaleRight = Math.max(0.1, Math.min(1.0, weight * (0.32 + smoothLevel * 0.68) + rhythmWaveRight * (0.2 + smoothLevel * 0.8) + voiceSurgeRight));
-                const opacityRight = Math.max(0.4, 0.35 + scaleRight * 0.65);
+                const rhythmWaveRight = Math.sin(time * 3.1 - i * 0.42) * waveAmp + Math.cos(time * 1.8 + i * 0.3) * (waveAmp * 0.55);
+                const voiceSurgeRight = smoothLevel * 0.68 * Math.sin((i / 11) * Math.PI);
+                const scaleRight = Math.max(0.1, Math.min(1.0, weight * (0.3 + smoothLevel * 0.7) + rhythmWaveRight * (0.2 + smoothLevel * 0.8) + voiceSurgeRight));
+                const opacityRight = isMuted ? 0.32 : Math.max(0.42, 0.36 + scaleRight * 0.64);
 
                 const elR = rightBars[i];
                 if (elR) {
@@ -105,16 +102,15 @@ function IndicaAcousticVisualizer({
                 }
             }
 
-            // Center Ambient Glow Halo & Core
             if (haloRef.current) {
-                const haloScale = (1 + smoothLevel * 0.28 + Math.sin(time * 2.2) * 0.03).toFixed(3);
-                const haloOpacity = (0.75 + smoothLevel * 0.25).toFixed(2);
+                const haloScale = (1 + smoothLevel * 0.24 + Math.sin(time * 2.1) * 0.025).toFixed(3);
+                const haloOpacity = isMuted ? "0.25" : (0.72 + smoothLevel * 0.28).toFixed(2);
                 haloRef.current.style.transform = `scale(${haloScale}) translateZ(0)`;
                 haloRef.current.style.opacity = haloOpacity;
             }
 
             if (coreRef.current) {
-                const coreScale = (1 + smoothLevel * 0.12 + Math.sin(time * 2.2) * 0.015).toFixed(3);
+                const coreScale = (1 + smoothLevel * 0.08 + Math.sin(time * 2.1) * 0.012).toFixed(3);
                 coreRef.current.style.transform = `scale(${coreScale}) translateZ(0)`;
             }
 
@@ -127,7 +123,7 @@ function IndicaAcousticVisualizer({
             isRunning = false;
             if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
         };
-    }, [state, isUserSpeaking, analyserRef]);
+    }, [state, isMuted, isUserSpeaking, analyserRef]);
 
     return (
         <div className="indica-live-soundstage-row">
@@ -144,26 +140,35 @@ function IndicaAcousticVisualizer({
 
             {/* CENTRAL LIVING ACOUSTIC ORB */}
             <div
-                className="indica-live-orb-button-wrap"
+                className={`indica-live-orb-button-wrap state-${isMuted ? "muted" : state}`}
                 onClick={onOrbClick}
                 role="button"
                 tabIndex={0}
-                title={state === "speaking" ? "Tap to interrupt" : "Tap to speak / send"}
+                title={state === "speaking" ? "Tap to interrupt" : "Tap to speak or send"}
             >
-                {/* Outer Soft Golden Ambient Glow Halo */}
+                {/* Soft Feathered Circular Glow Halo (No rectangular paint boundary clipping) */}
                 <div
                     ref={haloRef}
                     className="indica-orb-ambient-halo"
                 />
 
-                {/* Beveled Outer Ring */}
+                {/* Animated Listening Pulse Halo */}
+                {!isMuted && state === "listening" && (
+                    <div className="indica-orb-pulse-ring" />
+                )}
+
+                {/* Beveled Liquid-Glass Outer Ring */}
                 <div className="indica-orb-bevel-ring">
                     <div className="indica-orb-neon-ring">
                         <div
                             ref={coreRef}
                             className="indica-orb-navy-core"
                         >
-                            <Mic size={40} strokeWidth={2.2} className="indica-core-mic-icon" />
+                            {isMuted ? (
+                                <MicOff size={34} strokeWidth={2.1} className="indica-core-mic-icon muted-icon" />
+                            ) : (
+                                <Mic size={36} strokeWidth={2.1} className="indica-core-mic-icon" />
+                            )}
                         </div>
                     </div>
                 </div>
@@ -187,8 +192,10 @@ export function IndicaLiveAssistant({
     isOpen = true,
     onClose,
     initialLanguage = "auto",
+    initialPrompt = "",
     onOpenInWorkspace,
 }) {
+    const { addToHistory } = useAuth();
     const [state, setState] = useState("listening"); // 'listening' | 'thinking' | 'speaking' | 'idle'
     const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage);
     const [activeAgent, setActiveAgent] = useState(() => getVoiceAgentForLanguage(initialLanguage === "auto" ? "hi" : initialLanguage));
@@ -202,7 +209,6 @@ export function IndicaLiveAssistant({
     const [conversationHistory, setConversationHistory] = useState([]);
     const chatScrollRef = useRef(null);
 
-    // Auto-scroll conversation stream to latest turn smoothly
     useEffect(() => {
         if (chatScrollRef.current) {
             chatScrollRef.current.scrollTo({
@@ -210,9 +216,8 @@ export function IndicaLiveAssistant({
                 behavior: "smooth",
             });
         }
-    }, [conversationHistory, currentUserText, currentAiText]);
+    }, [conversationHistory, currentUserText, currentAiText, state]);
 
-    // Live search grounding states
     const [liveSearchSources, setLiveSearchSources] = useState([]);
     const [lastSearchQuery, setLastSearchQuery] = useState("");
 
@@ -227,8 +232,10 @@ export function IndicaLiveAssistant({
     const currentAudioRef = useRef(null);
     const isMutedRef = useRef(false);
     const silenceTimerRef = useRef(null);
+    const speechSafetyTimerRef = useRef(null);
     const stateRef = useRef(state);
     const selectedLanguageRef = useRef(selectedLanguage);
+    const conversationHistoryRef = useRef(conversationHistory);
     const isProcessingTurnRef = useRef(false);
     const isStartingRef = useRef(false);
     const userSpokeRef = useRef(false);
@@ -238,6 +245,8 @@ export function IndicaLiveAssistant({
     const idleFollowupTimerRef = useRef(null);
     const idlePromptCountRef = useRef(0);
     const consecutiveErrorsRef = useRef(0);
+    const sessionTokenRef = useRef(0);
+    const initialPromptHandledRef = useRef(false);
 
     useEffect(() => {
         stateRef.current = state;
@@ -251,10 +260,13 @@ export function IndicaLiveAssistant({
         selectedLanguageRef.current = selectedLanguage;
     }, [selectedLanguage]);
 
-    // Resolve valid BCP-47 speech recognition locale (Never pass "auto" to Web Speech API!)
+    useEffect(() => {
+        conversationHistoryRef.current = conversationHistory;
+    }, [conversationHistory]);
+
+    // Resolve valid BCP-47 speech recognition locale
     const getResolvedSpeechLocale = useCallback((langCode) => {
         if (!langCode || langCode === "auto") {
-            // If user has already spoken and we auto-detected their active language, use that locale:
             if (detectedLanguageRef.current && detectedLanguageRef.current !== "auto") {
                 const info = languageByCode(detectedLanguageRef.current);
                 return info.speechCode || "en-IN";
@@ -278,7 +290,6 @@ export function IndicaLiveAssistant({
         return langInfo.speechCode || "hi-IN";
     }, []);
 
-    // Initialize Web Audio Context for visualizer
     const initAudioContext = useCallback(() => {
         if (typeof window === "undefined") return;
         if (!audioContextRef.current) {
@@ -294,7 +305,6 @@ export function IndicaLiveAssistant({
         }
     }, []);
 
-    // Connect user mic stream to frequency analyser (NEVER CONNECT TO DESTINATION!)
     const connectMicToAnalyser = useCallback(async (stream) => {
         try {
             initAudioContext();
@@ -312,17 +322,24 @@ export function IndicaLiveAssistant({
             const source = audioContextRef.current.createMediaStreamSource(stream);
             micSourceNodeRef.current = source;
             source.connect(analyserRef.current);
-            // CRITICAL: We NEVER connect source or analyser to audioContext.destination!
-            // This 100% guarantees the user will NEVER hear their own voice echoing back!
         } catch (err) {
             console.warn("Mic analyser notice:", err);
         }
     }, [initAudioContext]);
 
-    // Stop currently playing AI audio
+    const clearSpeechSafetyTimer = useCallback(() => {
+        if (speechSafetyTimerRef.current) {
+            clearTimeout(speechSafetyTimerRef.current);
+            speechSafetyTimerRef.current = null;
+        }
+    }, []);
+
     const stopAiSpeech = useCallback(() => {
+        clearSpeechSafetyTimer();
         if (currentAudioRef.current) {
             try {
+                currentAudioRef.current.onended = null;
+                currentAudioRef.current.onerror = null;
                 currentAudioRef.current.pause();
                 currentAudioRef.current.currentTime = 0;
             } catch {
@@ -333,55 +350,83 @@ export function IndicaLiveAssistant({
         if (typeof window !== "undefined" && window.speechSynthesis) {
             window.speechSynthesis.cancel();
         }
+    }, [clearSpeechSafetyTimer]);
+
+    const resetIdleTimer = useCallback(() => {
+        if (idleFollowupTimerRef.current) {
+            clearTimeout(idleFollowupTimerRef.current);
+            idleFollowupTimerRef.current = null;
+        }
     }, []);
+
+    const finishSpeakingAndListen = useCallback(() => {
+        clearSpeechSafetyTimer();
+        isProcessingTurnRef.current = false;
+        if (!isMutedRef.current) {
+            setState("listening");
+            setTimeout(() => {
+                if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
+                    startListeningRef.current?.();
+                }
+            }, 140);
+        } else {
+            setState("idle");
+        }
+    }, [clearSpeechSafetyTimer]);
 
     // Fallback SpeechSynthesis
     const fallbackBrowserSpeech = useCallback((text, lang) => {
         if (typeof window === "undefined" || !window.speechSynthesis) {
-            isProcessingTurnRef.current = false;
-            setState("listening");
-            startListeningRef.current?.();
+            finishSpeakingAndListen();
             return;
         }
 
-        const utterance = new SpeechSynthesisUtterance(text);
-        const langInfo = languageByCode(lang || "en");
-        utterance.lang = langInfo.speechCode || "en-IN";
-        utterance.rate = 1.0;
-        utterance.pitch = 1.0;
+        try {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            const langInfo = languageByCode(lang || "en");
+            utterance.lang = langInfo.speechCode || "en-IN";
+            utterance.rate = 1.0;
+            utterance.pitch = 1.0;
 
-        const voices = window.speechSynthesis.getVoices();
-        const matchingVoice = voices.find((v) =>
-            v.lang.toLowerCase().startsWith(langInfo.code.toLowerCase())
-        );
-        if (matchingVoice) utterance.voice = matchingVoice;
+            const voices = window.speechSynthesis.getVoices();
+            const matchingVoice = voices.find((v) =>
+                v.lang.toLowerCase().startsWith(langInfo.code.toLowerCase())
+            );
+            if (matchingVoice) utterance.voice = matchingVoice;
 
-        utterance.onend = () => {
-            isProcessingTurnRef.current = false;
-            if (!isMutedRef.current) {
-                setState("listening");
-                startListeningRef.current?.();
-            } else {
-                setState("idle");
-            }
-        };
+            utterance.onend = () => finishSpeakingAndListen();
+            utterance.onerror = () => finishSpeakingAndListen();
 
-        utterance.onerror = () => {
-            isProcessingTurnRef.current = false;
-            setState("listening");
-            startListeningRef.current?.();
-        };
+            // Safety timeout in case Chromium speechSynthesis fails to fire onend
+            clearSpeechSafetyTimer();
+            const safetyDurationMs = Math.min(24000, Math.max(4500, text.length * 85));
+            speechSafetyTimerRef.current = setTimeout(() => {
+                if (isProcessingTurnRef.current) {
+                    try {
+                        window.speechSynthesis.cancel();
+                    } catch {
+                        // ignore
+                    }
+                    finishSpeakingAndListen();
+                }
+            }, safetyDurationMs);
 
-        window.speechSynthesis.speak(utterance);
-    }, []);
+            window.speechSynthesis.speak(utterance);
+        } catch {
+            finishSpeakingAndListen();
+        }
+    }, [finishSpeakingAndListen, clearSpeechSafetyTimer]);
 
-    // Synthesize voice and play
+    // Synthesize high-fidelity voice and play cleanly
     const playAiSpokenResponse = useCallback(async (text, lang) => {
         stopAiSpeech();
 
-        // Halt mic recognition while Indica is speaking to eliminate voice feedback loop & stutter
+        // Pause recognition while AI speaks to prevent echo loop
         if (recognitionRef.current) {
+            sessionTokenRef.current += 1;
             try {
+                recognitionRef.current.onresult = null;
                 recognitionRef.current.onend = null;
                 recognitionRef.current.onerror = null;
                 recognitionRef.current.abort();
@@ -399,6 +444,7 @@ export function IndicaLiveAssistant({
                     text,
                     language: lang,
                 }),
+                signal: AbortSignal.timeout(10000),
             });
 
             if (ttsRes.ok) {
@@ -411,25 +457,23 @@ export function IndicaLiveAssistant({
                     audio.onended = () => {
                         URL.revokeObjectURL(audioUrl);
                         currentAudioRef.current = null;
-                        isProcessingTurnRef.current = false;
-                        if (!isMutedRef.current) {
-                            setState("listening");
-                            // 100ms swift clearance buffer before reactivating microphone
-                            setTimeout(() => {
-                                if (stateRef.current === "listening" && !isMutedRef.current) {
-                                    startListeningRef.current?.();
-                                    scheduleIdleCheck();
-                                }
-                            }, 100);
-                        } else {
-                            setState("idle");
-                        }
+                        finishSpeakingAndListen();
                     };
 
                     audio.onerror = () => {
                         URL.revokeObjectURL(audioUrl);
+                        currentAudioRef.current = null;
                         fallbackBrowserSpeech(text, lang);
                     };
+
+                    clearSpeechSafetyTimer();
+                    speechSafetyTimerRef.current = setTimeout(() => {
+                        if (isProcessingTurnRef.current && currentAudioRef.current === audio) {
+                            URL.revokeObjectURL(audioUrl);
+                            currentAudioRef.current = null;
+                            finishSpeakingAndListen();
+                        }
+                    }, 30000);
 
                     await audio.play();
                     return;
@@ -440,43 +484,7 @@ export function IndicaLiveAssistant({
         }
 
         fallbackBrowserSpeech(text, lang);
-    }, [stopAiSpeech, fallbackBrowserSpeech]);
-
-    // Idle Thoughtful Follow-up: Asks if user has any other query like a real caring human friend
-    const resetIdleTimer = useCallback(() => {
-        if (idleFollowupTimerRef.current) {
-            clearTimeout(idleFollowupTimerRef.current);
-            idleFollowupTimerRef.current = null;
-        }
-    }, []);
-
-    const triggerIdleNudge = useCallback(() => {
-        if (stateRef.current !== "listening" || isMutedRef.current || isProcessingTurnRef.current) return;
-        if (idlePromptCountRef.current >= 2) return;
-        idlePromptCountRef.current += 1;
-
-        const lang = detectedLanguageRef.current || selectedLanguageRef.current || "hi";
-        let idleNudge = "क्या कोई और सवाल है आपका? मैं सुन रही हूँ।";
-        if (lang === "bn") idleNudge = "আর কিছু জানতে চান? আমি শুনছি কিন্তু।";
-        else if (lang === "mr") idleNudge = "अजून काही विचारायचं आहे का? मी ऐकतेय.";
-        else if (lang === "ta") idleNudge = "வேறு ஏதேனும் கேள்வி உள்ளதா? நான் கேட்கிறேன்.";
-        else if (lang === "te") idleNudge = "ఇంకేమైనా తెలుసుకోవాలనుకుంటున్నారా? నేను వింటున్నాను.";
-        else if (lang === "gu") idleNudge = "બીજું કંઈ પૂછવું છે? હું સાંભળી રહી છું.";
-        else if (lang === "en") idleNudge = "Do you have any other questions on your mind? I'm listening.";
-
-        setCurrentAiText(idleNudge);
-        setState("speaking");
-        playAiSpokenResponse(idleNudge, lang);
-    }, [playAiSpokenResponse]);
-
-    const scheduleIdleCheck = useCallback(() => {
-        resetIdleTimer();
-        if (idlePromptCountRef.current < 2) {
-            idleFollowupTimerRef.current = setTimeout(() => {
-                triggerIdleNudge();
-            }, 14000);
-        }
-    }, [resetIdleTimer, triggerIdleNudge]);
+    }, [stopAiSpeech, fallbackBrowserSpeech, finishSpeakingAndListen, clearSpeechSafetyTimer]);
 
     // Process user spoken query -> Live AI chat -> Voice playback
     const processUserSpokenTurn = useCallback(async (spokenText) => {
@@ -484,13 +492,37 @@ export function IndicaLiveAssistant({
         if (!text || isProcessingTurnRef.current) return;
 
         resetIdleTimer();
+        if (silenceTimerRef.current) {
+            clearTimeout(silenceTimerRef.current);
+            silenceTimerRef.current = null;
+        }
+
+        // Invalidate current recognition session immediately
+        sessionTokenRef.current += 1;
+        if (recognitionRef.current) {
+            try {
+                recognitionRef.current.onresult = null;
+                recognitionRef.current.onend = null;
+                recognitionRef.current.onerror = null;
+                recognitionRef.current.abort();
+            } catch {
+                // ignore
+            }
+            recognitionRef.current = null;
+        }
+
         idlePromptCountRef.current = 0;
         isProcessingTurnRef.current = true;
+        liveTextRef.current = "";
+        userSpokeRef.current = false;
         setState("thinking");
-        setCurrentUserText(text);
+        setCurrentUserText("");
+        setCurrentAiText("");
         setLastSearchQuery(text);
 
-        const newHistory = [...conversationHistory, { role: "user", content: text }];
+        const prevHistory = conversationHistoryRef.current || [];
+        const newHistory = [...prevHistory, { role: "user", content: text }];
+        conversationHistoryRef.current = newHistory;
         setConversationHistory(newHistory);
 
         try {
@@ -499,10 +531,15 @@ export function IndicaLiveAssistant({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     message: text,
-                    history: newHistory,
+                    history: prevHistory,
                     language: selectedLanguageRef.current,
                 }),
+                signal: AbortSignal.timeout(15000),
             });
+
+            if (!res.ok) {
+                throw new Error(`Live chat HTTP ${res.status}`);
+            }
 
             const data = await res.json();
             const reply = data.reply || (selectedLanguageRef.current === "bn" ? "আমি আপনার কথা শুনেছি।" : "I hear you clearly.");
@@ -520,25 +557,49 @@ export function IndicaLiveAssistant({
             }
 
             setCurrentAiText(reply);
-            setConversationHistory((prev) => [...prev, { role: "assistant", content: reply }]);
+            const withAssistant = [...newHistory, { role: "assistant", content: reply }];
+            conversationHistoryRef.current = withAssistant;
+            setConversationHistory(withAssistant);
 
-            // Store search sources if live search was used
             if (data.sources && Array.isArray(data.sources) && data.sources.length > 0) {
                 setLiveSearchSources(data.sources);
             } else {
                 setLiveSearchSources([]);
             }
 
-            // Synthesize voice and speak
+            // Persist substantive spoken turns into user's safe chat history
+            if (text.length >= 4) {
+                addToHistory?.(text, replyLang, "ai", {
+                    query: text,
+                    language: replyLang,
+                    mode: "ai",
+                    answer: reply,
+                    executiveSummary: reply,
+                    spokenExplanation: reply,
+                    sources: Array.isArray(data.sources) ? data.sources : [],
+                    keyPoints: [],
+                    followUpQuestions: [],
+                });
+            }
+
             setState("speaking");
             await playAiSpokenResponse(reply, replyLang);
         } catch (err) {
             console.error("Live turn processing error:", err);
-            isProcessingTurnRef.current = false;
-            setState("listening");
-            startListeningRef.current?.();
+            const fallbackReply = selectedLanguageRef.current === "bn"
+                ? "দুঃখিত, একটু সমস্যা হয়েছে। অনুগ্রহ করে আবার বলুন।"
+                : selectedLanguageRef.current === "hi"
+                ? "माफ़ कीजिए, नेटवर्क में थोड़ी दिक्कत आई। कृपया फिर से बोलिए।"
+                : "I missed that for a moment due to a network hiccup. Please go ahead and say it again.";
+
+            setCurrentAiText(fallbackReply);
+            const withFallback = [...newHistory, { role: "assistant", content: fallbackReply }];
+            conversationHistoryRef.current = withFallback;
+            setConversationHistory(withFallback);
+            setState("speaking");
+            await playAiSpokenResponse(fallbackReply, selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current);
         }
-    }, [conversationHistory, playAiSpokenResponse]);
+    }, [addToHistory, playAiSpokenResponse, resetIdleTimer]);
 
     // Fallback: Transcribe audio using server Whisper if Web Speech API produced nothing
     const transcribeWithServerWhisper = useCallback(async () => {
@@ -557,12 +618,13 @@ export function IndicaLiveAssistant({
             const res = await fetch("/api/stt", {
                 method: "POST",
                 body: formData,
+                signal: AbortSignal.timeout(12000),
             });
 
             if (res.ok) {
                 const data = await res.json();
                 if (data.success && data.text?.trim()) {
-                    processUserSpokenTurn(data.text.trim());
+                    await processUserSpokenTurn(data.text.trim());
                     return;
                 }
             }
@@ -574,13 +636,20 @@ export function IndicaLiveAssistant({
         startListeningRef.current?.();
     }, [processUserSpokenTurn]);
 
-    // Start speech recognition listening with singleton safety
+    // Start speech recognition listening with strict session token isolation
     const startListening = useCallback(async () => {
-        if (typeof window === "undefined" || isMutedRef.current || isStartingRef.current) return;
+        if (typeof window === "undefined" || isMutedRef.current || isStartingRef.current || isProcessingTurnRef.current) return;
         isStartingRef.current = true;
+        const token = ++sessionTokenRef.current;
+
+        if (silenceTimerRef.current) {
+            clearTimeout(silenceTimerRef.current);
+            silenceTimerRef.current = null;
+        }
 
         if (recognitionRef.current) {
             try {
+                recognitionRef.current.onresult = null;
                 recognitionRef.current.onend = null;
                 recognitionRef.current.onerror = null;
                 recognitionRef.current.abort();
@@ -593,16 +662,15 @@ export function IndicaLiveAssistant({
         liveTextRef.current = "";
         userSpokeRef.current = false;
 
-        // 1. Web Speech API Engine (Exclusive mic capture — zero getUserMedia conflict on mobile!)
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!Recognition) {
-            // Web Speech not supported: start MediaRecorder for Whisper fallback
             if (!micStreamRef.current && navigator.mediaDevices?.getUserMedia) {
                 try {
                     const stream = await navigator.mediaDevices.getUserMedia({
                         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
                     });
                     micStreamRef.current = stream;
+                    await connectMicToAnalyser(stream);
 
                     if (typeof MediaRecorder !== "undefined" && !mediaRecorderRef.current) {
                         audioChunksRef.current = [];
@@ -631,16 +699,20 @@ export function IndicaLiveAssistant({
             recognition.lang = getResolvedSpeechLocale(selectedLanguageRef.current);
 
             recognition.onstart = () => {
+                if (token !== sessionTokenRef.current) return;
                 setState("listening");
                 isStartingRef.current = false;
                 consecutiveErrorsRef.current = 0;
             };
 
             recognition.onresult = (event) => {
+                if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;
                 consecutiveErrorsRef.current = 0;
+
                 let finalTranscript = "";
                 let interimTranscript = "";
                 let hasFinal = false;
+
                 for (let i = 0; i < event.results.length; i++) {
                     const textPiece = event.results[i][0].transcript;
                     if (event.results[i].isFinal) {
@@ -659,55 +731,65 @@ export function IndicaLiveAssistant({
                     userSpokeRef.current = true;
                     setCurrentUserText(liveText);
 
-                    // Natural human turn-taking:
-                    // Allow ample breathing room for user to pause, think, and complete their sentence.
                     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-                    const wordCount = liveText.trim().split(/\s+/).length;
-                    const pauseThreshold = wordCount <= 3 ? 2800 : (hasFinal ? 2000 : 3000);
+
+                    // Crisp natural turn-taking: 850ms after a final phrase, 1400ms during interim pause
+                    const pauseThreshold = hasFinal ? 850 : 1400;
 
                     silenceTimerRef.current = setTimeout(() => {
-                        if (stateRef.current === "listening" && liveText.length > 0) {
-                            try {
-                                recognition.stop();
-                            } catch {
-                                // ignore
-                            }
-                            processUserSpokenTurn(liveText);
+                        if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;
+                        const finalUtterance = liveTextRef.current.trim();
+                        if (stateRef.current === "listening" && finalUtterance.length > 0) {
+                            processUserSpokenTurn(finalUtterance);
                         }
                     }, pauseThreshold);
                 }
             };
 
             recognition.onerror = (event) => {
+                if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
                 if (event.error === "aborted" || event.error === "no-speech") return;
                 console.warn("Speech recognition notice:", event.error);
                 consecutiveErrorsRef.current += 1;
 
-                if (event.error === "not-allowed" || event.error === "service-not-allowed" || consecutiveErrorsRef.current > 2) {
+                if (event.error === "not-allowed" || event.error === "service-not-allowed" || consecutiveErrorsRef.current > 3) {
                     setState("idle");
                 }
             };
 
             recognition.onend = () => {
+                if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
+                recognitionRef.current = null;
 
-                // Fallback to Whisper if mic was active but Web Speech missed the transcript
-                if (userSpokeRef.current && !liveTextRef.current && audioChunksRef.current.length > 0) {
+                // CRITICAL: If browser ended utterance with pending speech text, flush it IMMEDIATELY!
+                const pendingText = liveTextRef.current.trim();
+                if (pendingText && stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
+                    if (silenceTimerRef.current) {
+                        clearTimeout(silenceTimerRef.current);
+                        silenceTimerRef.current = null;
+                    }
+                    processUserSpokenTurn(pendingText);
+                    return;
+                }
+
+                // Fallback to Whisper if mic captured audio chunks but Web Speech missed transcript
+                if (userSpokeRef.current && !pendingText && audioChunksRef.current.length > 0) {
                     transcribeWithServerWhisper();
                     return;
                 }
 
                 if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
-                    if (consecutiveErrorsRef.current > 2) {
+                    if (consecutiveErrorsRef.current > 3) {
                         setState("idle");
                         return;
                     }
                     setTimeout(() => {
-                        if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
+                        if (token === sessionTokenRef.current && stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
                             startListeningRef.current?.();
                         }
-                    }, 400);
+                    }, 320);
                 }
             };
 
@@ -715,32 +797,46 @@ export function IndicaLiveAssistant({
             recognition.start();
         } catch {
             isStartingRef.current = false;
+            recognitionRef.current = null;
         }
-    }, [connectMicToAnalyser, getResolvedSpeechLocale, processUserSpokenTurn, transcribeWithServerWhisper]);
+    }, [connectMicToAnalyser, getResolvedSpeechLocale, processUserSpokenTurn, resetIdleTimer, transcribeWithServerWhisper]);
 
-    // Keep startListeningRef updated immediately on render & in effect
     startListeningRef.current = startListening;
     useEffect(() => {
         startListeningRef.current = startListening;
     }, [startListening]);
 
-    // Mount Lifecycle with 300ms clean handover
+    // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
     useEffect(() => {
         let timer = null;
         if (isOpen) {
+            initialPromptHandledRef.current = false;
             initAudioContext();
-            timer = setTimeout(() => {
-                startListeningRef.current?.();
-            }, 300);
+
+            if (initialPrompt && initialPrompt.trim() && !initialPromptHandledRef.current) {
+                initialPromptHandledRef.current = true;
+                timer = setTimeout(() => {
+                    processUserSpokenTurn(initialPrompt.trim());
+                }, 220);
+            } else {
+                timer = setTimeout(() => {
+                    startListeningRef.current?.();
+                }, 380);
+            }
         }
 
         return () => {
             if (timer) clearTimeout(timer);
+            sessionTokenRef.current += 1;
             resetIdleTimer();
             stopAiSpeech();
-            if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+            if (silenceTimerRef.current) {
+                clearTimeout(silenceTimerRef.current);
+                silenceTimerRef.current = null;
+            }
             if (recognitionRef.current) {
                 try {
+                    recognitionRef.current.onresult = null;
                     recognitionRef.current.onend = null;
                     recognitionRef.current.onerror = null;
                     recognitionRef.current.abort();
@@ -761,18 +857,20 @@ export function IndicaLiveAssistant({
                 micStreamRef.current = null;
             }
         };
-    }, [isOpen, initAudioContext, stopAiSpeech]);
+    }, [isOpen, initialPrompt, initAudioContext, stopAiSpeech, resetIdleTimer, processUserSpokenTurn]);
 
-    // Handle Language Change from dropdown
     const handleSelectLanguage = (code) => {
         setSelectedLanguage(code);
         setLangDropdownOpen(false);
         const agent = getVoiceAgentForLanguage(code === "auto" ? "hi" : code);
         setActiveAgent(agent);
         stopAiSpeech();
+        isProcessingTurnRef.current = false;
+        sessionTokenRef.current += 1;
         if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
         if (recognitionRef.current) {
             try {
+                recognitionRef.current.onresult = null;
                 recognitionRef.current.onend = null;
                 recognitionRef.current.abort();
             } catch {
@@ -782,50 +880,59 @@ export function IndicaLiveAssistant({
         }
         setTimeout(() => {
             if (!isMutedRef.current) {
+                setState("listening");
                 startListeningRef.current?.();
             }
-        }, 150);
+        }, 160);
     };
 
-    // Handle Orb Click: Interrupt or Manual Send Turn
+    const handleSendPendingSpeechNow = () => {
+        const pending = liveTextRef.current.trim();
+        if (pending && !isProcessingTurnRef.current) {
+            processUserSpokenTurn(pending);
+        }
+    };
+
     const handleOrbClick = () => {
         consecutiveErrorsRef.current = 0;
         if (state === "speaking") {
             stopAiSpeech();
+            isProcessingTurnRef.current = false;
             setState("listening");
-            startListeningRef.current?.();
+            setTimeout(() => startListeningRef.current?.(), 100);
         } else if (state === "listening") {
             if (liveTextRef.current.trim()) {
-                if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-                if (recognitionRef.current) {
-                    try {
-                        recognitionRef.current.stop();
-                    } catch {
-                        // ignore
-                    }
-                }
-                processUserSpokenTurn(liveTextRef.current);
+                processUserSpokenTurn(liveTextRef.current.trim());
             } else if (audioChunksRef.current.length > 0) {
                 transcribeWithServerWhisper();
+            } else {
+                // Re-arm microphone smoothly if user taps orb while waiting
+                sessionTokenRef.current += 1;
+                startListeningRef.current?.();
             }
         } else if (state === "idle" || isMuted) {
             setIsMuted(false);
+            isProcessingTurnRef.current = false;
             setState("listening");
-            startListeningRef.current?.();
+            setTimeout(() => startListeningRef.current?.(), 100);
         }
     };
 
-    // Toggle Mute
     const handleToggleMute = () => {
         if (isMuted) {
             setIsMuted(false);
+            isProcessingTurnRef.current = false;
             setState("listening");
-            startListeningRef.current?.();
+            setTimeout(() => startListeningRef.current?.(), 100);
         } else {
             setIsMuted(true);
+            sessionTokenRef.current += 1;
             stopAiSpeech();
+            isProcessingTurnRef.current = false;
+            if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
             if (recognitionRef.current) {
                 try {
+                    recognitionRef.current.onresult = null;
                     recognitionRef.current.onend = null;
                     recognitionRef.current.abort();
                 } catch {
@@ -840,50 +947,42 @@ export function IndicaLiveAssistant({
     if (!isOpen) return null;
 
     const activeLangCode = detectedLangCode || (selectedLanguage === "auto" ? "hi" : selectedLanguage);
+    const activeVoiceLabel = selectedLanguage === "auto" && detectedLangCode
+        ? `${languageByCode(detectedLangCode).nativeLabel} Voice`
+        : `${activeAgent.nativeLanguage} Voice`;
+    const activeStateLabel = state === "speaking"
+        ? "Speaking"
+        : state === "thinking"
+        ? "Reasoning"
+        : isMuted || state === "idle"
+        ? "Paused"
+        : "Listening";
 
-    let heroTitle = "Indica is Listening...";
     let heroSubtitle = selectedLanguage === "auto"
-        ? "Speak now in Bengali (বাংলা), Hindi (हिन्दी), Marathi or any language — I'm ready."
+        ? "Speak naturally in Bengali (বাংলা), Hindi (हिन्दी), Marathi or English — I'm ready."
         : `Speak now in ${activeAgent.language} (${activeAgent.nativeLanguage}) — I'm ready.`;
 
     if (state === "thinking") {
         if (activeLangCode === "bn") {
-            heroTitle = "ইন্ডিকা ভাবছে...";
-            heroSubtitle = "উত্তর তৈরি হচ্ছে... মনে আর কোনো প্রশ্ন আছে কি?";
+            heroSubtitle = "উত্তর তৈরি হচ্ছে... একটু অপেক্ষা করুন।";
         } else if (activeLangCode === "hi") {
-            heroTitle = "इंडिका सोच रही है...";
-            heroSubtitle = "जवाब तैयार हो रहा है... क्या मन में कोई और सवाल है?";
-        } else if (activeLangCode === "mr") {
-            heroTitle = "इंडिका विचार करत आहे...";
-            heroSubtitle = "उत्तर तयार होत आहे... मनात अजून काही प्रश्न आहे का?";
-        } else if (activeLangCode === "ta") {
-            heroTitle = "இண்டிகா யோசிக்கிறது...";
-            heroSubtitle = "பதில் தயாராகிறது... வேறு ஏதேனும் கேள்வி உள்ளதா?";
-        } else if (activeLangCode === "te") {
-            heroTitle = "ఇండికా ఆలోచిస్తోంది...";
-            heroSubtitle = "సమాధానం సిద్ధమవుతోంది... ఇంకా ఏమైనా ప్రశ్న ఉందా?";
-        } else if (activeLangCode === "gu") {
-            heroTitle = "ઇન્ડિકા વિચારી રહી છે...";
-            heroSubtitle = "જવાબ તૈયાર થઈ રહ્યો છે... મનમાં બીજો કોઈ પ્રશ્ન છે?";
+            heroSubtitle = "जवाब तैयार हो रहा है... बस एक पल।";
         } else {
-            heroTitle = "Indica is Thinking...";
-            heroSubtitle = "Formulating your answer... any other queries on your mind?";
+            heroSubtitle = "Formulating a thoughtful voice response for you...";
         }
     } else if (state === "speaking") {
         if (activeLangCode === "bn") {
-            heroTitle = "ইন্ডিকা উত্তর দিচ্ছে";
             heroSubtitle = "থামাতে চাইলে বৃত্তে আলতো চাপুন বা কথা বলুন।";
         } else if (activeLangCode === "hi") {
-            heroTitle = "इंडिका बोल रही है";
             heroSubtitle = "रोकने के लिए गोले पर टैप करें या बोलना शुरू करें।";
         } else {
-            heroTitle = "Indica is Speaking";
-            heroSubtitle = "Tap the glowing circle or speak to interrupt.";
+            heroSubtitle = "Tap the glowing orb anytime to interrupt or ask a follow-up.";
         }
-    } else if (isMuted) {
-        heroTitle = "Microphone Muted";
-        heroSubtitle = "Tap the microphone below to resume conversation.";
+    } else if (isMuted || state === "idle") {
+        heroSubtitle = "Microphone is paused. Tap the orb or mic icon below to resume.";
     }
+
+    const hasDialogueContent = conversationHistory.length > 0 || Boolean(currentUserText);
 
     return (
         <div className="indica-live-aesthetic-wrapper">
@@ -893,7 +992,7 @@ export function IndicaLiveAssistant({
 
             {/* TOP BAR */}
             <header className="indica-live-aesthetic-header">
-                {/* Designer Pure Typographic Wordmark */}
+                {/* Designer Wordmark */}
                 <div
                     className="designer-brand-wordmark live-brand-pill"
                     onClick={onClose}
@@ -908,18 +1007,12 @@ export function IndicaLiveAssistant({
                     <span className="wordmark-badge">LIVE AI</span>
                 </div>
 
-                {/* Central Status Pill (Desktop only to prevent mobile overflow) */}
+                {/* Desktop Status Pill (Hidden on Mobile so never duplicated) */}
                 <div className="indica-live-agent-pill desktop-only-pill" title={`Indica - ${activeAgent.language} Voice Companion`}>
-                    <span className="indica-agent-dot" />
-                    <span className="indica-agent-name">
-                        {state === "speaking" ? "Indica Speaking" : state === "thinking" ? "Indica Reasoning" : "Listening..."}
-                    </span>
+                    <span className={`indica-agent-dot ${isMuted || state === "idle" ? "paused" : state === "thinking" ? "thinking" : ""}`} />
+                    <span className="indica-agent-name">{activeStateLabel}</span>
                     <span className="indica-agent-sep">•</span>
-                    <span className="indica-agent-lang">
-                        {selectedLanguage === "auto" && detectedLangCode
-                            ? `${languageByCode(detectedLangCode).nativeLabel} Voice`
-                            : `${activeAgent.nativeLanguage} Voice`}
-                    </span>
+                    <span className="indica-agent-lang">{activeVoiceLabel}</span>
                 </div>
 
                 {/* Top-Right Controls */}
@@ -942,7 +1035,7 @@ export function IndicaLiveAssistant({
                                     className={`indica-live-aesthetic-lang-item ${selectedLanguage === "auto" ? "active" : ""}`}
                                     onClick={() => handleSelectLanguage("auto")}
                                 >
-                                    <span>✨ Auto Detect (Adaptive Voice Tuning)</span>
+                                    <span>Auto Detect (Adaptive Tuning)</span>
                                     {selectedLanguage === "auto" && <Check size={14} />}
                                 </button>
                                 {languages.filter((l) => l.code !== "auto").map((l) => (
@@ -984,34 +1077,29 @@ export function IndicaLiveAssistant({
             <main className="indica-live-aesthetic-center">
                 <IndicaAcousticVisualizer
                     state={state}
+                    isMuted={isMuted}
                     isUserSpeaking={state === "listening" && Boolean(currentUserText && currentUserText.trim())}
                     onOrbClick={handleOrbClick}
                     analyserRef={analyserRef}
                 />
 
-                {/* CENTER STATUS BADGE (Balanced on all screen sizes) */}
-                <div className="indica-live-center-status-badge">
-                    <span className="indica-agent-dot" />
-                    <span className="status-badge-lang">
-                        {selectedLanguage === "auto" && detectedLangCode
-                            ? `${languageByCode(detectedLangCode).nativeLabel} Voice`
-                            : `${activeAgent.nativeLanguage} Voice`}
-                    </span>
+                {/* Mobile-only Status Badge (Never duplicates the desktop header pill!) */}
+                <div className="indica-live-center-status-badge mobile-only-pill">
+                    <span className={`indica-agent-dot ${isMuted || state === "idle" ? "paused" : state === "thinking" ? "thinking" : ""}`} />
+                    <span className="status-badge-lang">{activeVoiceLabel}</span>
                     <span className="status-badge-sep">•</span>
-                    <span className="status-badge-state">
-                        {state === "speaking" ? "Speaking" : state === "thinking" ? "Reasoning" : isMuted ? "Muted" : "Listening"}
-                    </span>
+                    <span className="status-badge-state">{activeStateLabel}</span>
                 </div>
 
-                {/* TYPOGRAPHY HEADINGS (Didone Editorial Luxury) */}
+                {/* TYPOGRAPHY HEADINGS */}
                 <div className="indica-live-text-stack">
                     <h2 className="indica-live-hero-title">
                         {state === "speaking" ? (
                             <>Indica is <span className="editorial-serif-italic">Speaking</span></>
                         ) : state === "thinking" ? (
                             <>Indica is <span className="editorial-serif-italic">Reasoning...</span></>
-                        ) : isMuted ? (
-                            <>Microphone <span className="editorial-serif-italic">Muted</span></>
+                        ) : isMuted || state === "idle" ? (
+                            <>Microphone <span className="editorial-serif-italic">Paused</span></>
                         ) : (
                             <>Indica is <span className="editorial-serif-italic">Listening...</span></>
                         )}
@@ -1019,57 +1107,73 @@ export function IndicaLiveAssistant({
                     <p className="indica-live-hero-subtitle">{heroSubtitle}</p>
                 </div>
 
-                {/* LIVE DYNAMIC CONVERSATION STREAM (HUMAN & SMOOTH STREAMING) */}
+                {/* LIVE CONVERSATION STREAM IN POLISHED EDITORIAL GLASS CARD */}
                 {showTranscript && (
                     <div className="indica-live-dialogue-wrapper">
-                        <div ref={chatScrollRef} className="indica-live-dialogue-stream">
-                            {conversationHistory.length === 0 && !currentUserText && !currentAiText ? (
-                                <div className="indica-dialogue-empty-hint">
-                                    <Sparkles size={15} className="hint-icon" />
-                                    <span>Speak naturally in any Indian language. Indica listens, reasons, and converses with human warmth.</span>
-                                </div>
-                            ) : (
-                                <>
-                                    {conversationHistory.map((turn, idx) => (
-                                        <div
-                                            key={`hist-${idx}`}
-                                            className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}
-                                        >
-                                            <div className="turn-header">
-                                                <span className="turn-author">
-                                                    {turn.role === "user" ? "You" : "Indica"}
-                                                </span>
+                        <div className="indica-live-dialogue-card">
+                            <div ref={chatScrollRef} className="indica-live-dialogue-stream">
+                                {!hasDialogueContent && state !== "thinking" ? (
+                                    <div className="indica-dialogue-empty-hint">
+                                        <Sparkles size={15} className="hint-icon" />
+                                        <span>Speak naturally in any Indian language. Indica listens, reasons, and replies with human warmth.</span>
+                                    </div>
+                                ) : (
+                                    <>
+                                        {conversationHistory.map((turn, idx) => (
+                                            <div
+                                                key={`hist-${idx}`}
+                                                className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}
+                                            >
+                                                <div className="turn-header">
+                                                    <span className="turn-author">
+                                                        {turn.role === "user" ? "You" : "Indica"}
+                                                    </span>
+                                                </div>
+                                                <div className="turn-bubble">{turn.content}</div>
                                             </div>
-                                            <p className="turn-bubble">{turn.content}</p>
-                                        </div>
-                                    ))}
+                                        ))}
 
-                                    {/* Active Live Turn while Speaking */}
-                                    {(state === "listening" || state === "thinking") && currentUserText && (
-                                        <div className="indica-dialogue-turn turn-user is-active-turn">
-                                            <div className="turn-header">
-                                                <span className="turn-author">You</span>
-                                                <span className="live-streaming-indicator">
-                                                    <span className="streaming-dot" /> Speaking...
-                                                </span>
+                                        {/* Live streaming speech capture with instant Send button */}
+                                        {state === "listening" && currentUserText && (
+                                            <div className="indica-dialogue-turn turn-user is-active-turn">
+                                                <div className="turn-header">
+                                                    <span className="turn-author">You</span>
+                                                    <span className="live-streaming-indicator">
+                                                        <span className="streaming-dot" /> Speaking...
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        className="live-instant-send-btn"
+                                                        onClick={handleSendPendingSpeechNow}
+                                                        title="Send now"
+                                                    >
+                                                        <Send size={11} />
+                                                        <span>Send</span>
+                                                    </button>
+                                                </div>
+                                                <div className="turn-bubble">{currentUserText}</div>
                                             </div>
-                                            <p className="turn-bubble">{currentUserText}</p>
-                                        </div>
-                                    )}
+                                        )}
 
-                                    {state === "speaking" && currentAiText && (
-                                        <div className="indica-dialogue-turn turn-assistant is-active-turn">
-                                            <div className="turn-header">
-                                                <span className="turn-author">Indica</span>
-                                                <span className="live-streaming-indicator">
-                                                    <span className="streaming-dot" /> Voice Response
-                                                </span>
+                                        {/* Live reasoning progress bubble */}
+                                        {state === "thinking" && (
+                                            <div className="indica-dialogue-turn turn-assistant is-active-turn">
+                                                <div className="turn-header">
+                                                    <span className="turn-author">Indica</span>
+                                                    <span className="live-streaming-indicator">
+                                                        <span className="streaming-dot" /> Thinking...
+                                                    </span>
+                                                </div>
+                                                <div className="turn-bubble thinking-dots-bubble">
+                                                    <span className="thinking-dot" />
+                                                    <span className="thinking-dot" />
+                                                    <span className="thinking-dot" />
+                                                </div>
                                             </div>
-                                            <p className="turn-bubble">{currentAiText}</p>
-                                        </div>
-                                    )}
-                                </>
-                            )}
+                                        )}
+                                    </>
+                                )}
+                            </div>
                         </div>
 
                         {/* Live Search Engine Grounding & Chat Workspace Integration */}
@@ -1108,11 +1212,11 @@ export function IndicaLiveAssistant({
 
                     <button
                         type="button"
-                        className={`indica-live-dock-btn mic-action ${isMuted ? "muted" : "active"}`}
+                        className={`indica-live-dock-btn mic-action ${isMuted || state === "idle" ? "muted" : "active"}`}
                         onClick={handleToggleMute}
-                        title={isMuted ? "Unmute microphone" : "Mute microphone"}
+                        title={isMuted || state === "idle" ? "Resume microphone" : "Pause microphone"}
                     >
-                        {isMuted ? <MicOff size={20} /> : <Mic size={20} />}
+                        {isMuted || state === "idle" ? <MicOff size={20} /> : <Mic size={20} />}
                     </button>
 
                     <button

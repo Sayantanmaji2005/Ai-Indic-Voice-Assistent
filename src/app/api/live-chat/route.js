@@ -107,8 +107,10 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
         if (groqKey) {
             const models = [
                 process.env.GROQ_MODEL,
+                "llama-3.3-70b-versatile",
                 "qwen/qwen3.8-27b",
                 "openai/gpt-oss-120b",
+                "llama-3.1-8b-instant",
                 "allam-2-7b",
             ].filter(Boolean);
 
@@ -126,6 +128,7 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
                             temperature: 0.6,
                             max_tokens: 180,
                         }),
+                        signal: AbortSignal.timeout(7500),
                     });
 
                     if (res.ok) {
@@ -157,6 +160,7 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
                         temperature: 0.5,
                         max_tokens: 140,
                     }),
+                    signal: AbortSignal.timeout(8000),
                 });
 
                 if (res.ok) {
