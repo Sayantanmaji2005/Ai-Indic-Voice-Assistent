@@ -9212,13 +9212,58 @@ a {
   right: 24px;
   z-index: 1000;
   isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   animation: launcherEntrance 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.floating-wake-arm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(11, 37, 42, 0.14);
+  color: #0b252a;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(11, 37, 42, 0.12);
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+
+.floating-wake-arm-btn:hover {
+  transform: translateY(-1.5px);
+  border-color: #0b252a;
+}
+
+.floating-wake-arm-btn.armed {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.22);
+}
+
+.wake-radio-pulse {
+  color: #059669;
+  animation: livePingDot 1.6s infinite;
 }
 
 @media (max-width: 640px) {
   .aesthetic-floating-corner-launcher {
-    bottom: 18px;
-    right: 18px;
+    bottom: 16px;
+    right: 16px;
+    gap: 6px;
+  }
+  .floating-wake-arm-btn {
+    padding: 6px 10px;
+    font-size: 11px;
   }
   .floating-launcher-btn {
     padding: 8px !important;

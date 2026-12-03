@@ -206,6 +206,7 @@ export function IndicaLiveAssistant({
     const [showTranscript, setShowTranscript] = useState(true);
     const [currentUserText, setCurrentUserText] = useState("");
     const [currentAiText, setCurrentAiText] = useState("");
+    const [isHearingAudio, setIsHearingAudio] = useState(false);
     const [conversationHistory, setConversationHistory] = useState([]);
     const chatScrollRef = useRef(null);
 
@@ -233,6 +234,8 @@ export function IndicaLiveAssistant({
     const isMutedRef = useRef(false);
     const silenceTimerRef = useRef(null);
     const speechSafetyTimerRef = useRef(null);
+    const vadIntervalRef = useRef(null);
+    const amplifiedDestRef = useRef(null);
     const stateRef = useRef(state);
     const selectedLanguageRef = useRef(selectedLanguage);
     const conversationHistoryRef = useRef(conversationHistory);
@@ -308,9 +311,12 @@ export function IndicaLiveAssistant({
     const connectMicToAnalyser = useCallback(async (stream) => {
         try {
             initAudioContext();
-            if (!audioContextRef.current || !analyserRef.current) return;
-            if (audioContextRef.current.state === "suspended") {
-                await audioContextRef.current.resume();
+            const ctx = audioContextRef.current;
+            const analyser = analyserRef.current;
+            if (!ctx || !analyser) return null;
+
+            if (ctx.state === "suspended") {
+                await ctx.resume();
             }
             if (micSourceNodeRef.current) {
                 try {
@@ -319,11 +325,42 @@ export function IndicaLiveAssistant({
                     // ignore
                 }
             }
-            const source = audioContextRef.current.createMediaStreamSource(stream);
+
+            const source = ctx.createMediaStreamSource(stream);
             micSourceNodeRef.current = source;
-            source.connect(analyserRef.current);
+
+            // High-sensitivity vocal boost chain:
+            // 1. 85Hz high-pass filter cuts AC/fan hum & wind rumble
+            const highpass = ctx.createBiquadFilter();
+            highpass.type = "highpass";
+            highpass.frequency.value = 85;
+
+            // 2. 2.4x pre-amp gain boosts soft/distant voices
+            const preampGain = ctx.createGain();
+            preampGain.gain.value = 2.4;
+
+            // 3. Soft-knee compressor prevents loud voice clipping
+            const compressor = ctx.createDynamicsCompressor();
+            compressor.threshold.value = -18;
+            compressor.knee.value = 14;
+            compressor.ratio.value = 5;
+            compressor.attack.value = 0.004;
+            compressor.release.value = 0.2;
+
+            // Destination stream for amplified Groq Whisper capture (never connected to speakers!)
+            const dest = ctx.createMediaStreamDestination();
+            amplifiedDestRef.current = dest;
+
+            source.connect(highpass);
+            highpass.connect(preampGain);
+            preampGain.connect(compressor);
+            compressor.connect(analyser);
+            compressor.connect(dest);
+
+            return dest.stream;
         } catch (err) {
             console.warn("Mic analyser notice:", err);
+            return null;
         }
     }, [initAudioContext]);
 
@@ -644,7 +681,105 @@ export function IndicaLiveAssistant({
         startListeningRef.current?.();
     }, [processUserSpokenTurn]);
 
-    // Start speech recognition listening with strict session token isolation
+    // High-sensitivity amplified MediaRecorder + Voice Activity Detection fallback (Whisper Large v3)
+    const stopVadCapture = useCallback(() => {
+        if (vadIntervalRef.current) {
+            clearInterval(vadIntervalRef.current);
+            vadIntervalRef.current = null;
+        }
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+            try {
+                mediaRecorderRef.current.stop();
+            } catch {
+                // ignore
+            }
+        }
+        mediaRecorderRef.current = null;
+        setIsHearingAudio(false);
+    }, []);
+
+    const startAmplifiedWhisperCapture = useCallback(async (token) => {
+        if (!navigator.mediaDevices?.getUserMedia) {
+            setState("idle");
+            return;
+        }
+        try {
+            if (!micStreamRef.current) {
+                micStreamRef.current = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        channelCount: 1,
+                    },
+                });
+            }
+            const boostedStream = (await connectMicToAnalyser(micStreamRef.current)) || micStreamRef.current;
+
+            if (token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current) {
+                return;
+            }
+
+            audioChunksRef.current = [];
+            if (typeof MediaRecorder !== "undefined") {
+                const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+                    ? "audio/webm;codecs=opus"
+                    : "audio/webm";
+                const recorder = new MediaRecorder(boostedStream, { mimeType, audioBitsPerSecond: 128000 });
+                recorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+                };
+                recorder.start(200);
+                mediaRecorderRef.current = recorder;
+            }
+
+            setState("listening");
+
+            // RMS Voice Activity Detection loop: responds 950ms after speech pause
+            if (vadIntervalRef.current) clearInterval(vadIntervalRef.current);
+            const analyser = analyserRef.current;
+            const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
+            let hasDetectedSpeech = false;
+            let lastSpeechTs = Date.now();
+
+            vadIntervalRef.current = setInterval(() => {
+                if (token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current || !analyser || !timeDomain) {
+                    stopVadCapture();
+                    return;
+                }
+
+                analyser.getByteTimeDomainData(timeDomain);
+                let sumSquares = 0;
+                for (let i = 0; i < timeDomain.length; i++) {
+                    const centered = (timeDomain[i] - 128) / 128;
+                    sumSquares += centered * centered;
+                }
+                const rms = Math.sqrt(sumSquares / timeDomain.length);
+
+                if (rms > 0.022) {
+                    hasDetectedSpeech = true;
+                    userSpokeRef.current = true;
+                    lastSpeechTs = Date.now();
+                    setIsHearingAudio(true);
+                } else {
+                    setIsHearingAudio(false);
+                    if (hasDetectedSpeech && Date.now() - lastSpeechTs > 950) {
+                        stopVadCapture();
+                        setTimeout(() => {
+                            if (token === sessionTokenRef.current && audioChunksRef.current.length > 0) {
+                                void transcribeWithServerWhisper();
+                            }
+                        }, 140);
+                    }
+                }
+            }, 90);
+        } catch (err) {
+            console.warn("Amplified Whisper capture notice:", err);
+            setState("idle");
+        }
+    }, [connectMicToAnalyser, stopVadCapture, transcribeWithServerWhisper]);
+
+    // Start speech recognition listening with strict session token isolation + boosted fallback
     const startListening = useCallback(async () => {
         if (typeof window === "undefined" || isMutedRef.current || isStartingRef.current || isProcessingTurnRef.current) return;
         isStartingRef.current = true;
@@ -654,6 +789,7 @@ export function IndicaLiveAssistant({
             clearTimeout(silenceTimerRef.current);
             silenceTimerRef.current = null;
         }
+        stopVadCapture();
 
         if (recognitionRef.current) {
             try {
@@ -669,33 +805,11 @@ export function IndicaLiveAssistant({
 
         liveTextRef.current = "";
         userSpokeRef.current = false;
+        setIsHearingAudio(false);
 
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!Recognition) {
-            if (!micStreamRef.current && navigator.mediaDevices?.getUserMedia) {
-                try {
-                    const stream = await navigator.mediaDevices.getUserMedia({
-                        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-                    });
-                    micStreamRef.current = stream;
-                    await connectMicToAnalyser(stream);
-
-                    if (typeof MediaRecorder !== "undefined" && !mediaRecorderRef.current) {
-                        audioChunksRef.current = [];
-                        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-                            ? "audio/webm;codecs=opus"
-                            : "audio/webm";
-                        const recorder = new MediaRecorder(stream, { mimeType });
-                        recorder.ondataavailable = (e) => {
-                            if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-                        };
-                        recorder.start(250);
-                        mediaRecorderRef.current = recorder;
-                    }
-                } catch (err) {
-                    console.warn("Fallback mic getUserMedia notice:", err);
-                }
-            }
+            await startAmplifiedWhisperCapture(token);
             isStartingRef.current = false;
             return;
         }
@@ -704,6 +818,7 @@ export function IndicaLiveAssistant({
             const recognition = new Recognition();
             recognition.continuous = true;
             recognition.interimResults = true;
+            recognition.maxAlternatives = 5;
             recognition.lang = getResolvedSpeechLocale(selectedLanguageRef.current);
 
             recognition.onstart = () => {
@@ -711,6 +826,27 @@ export function IndicaLiveAssistant({
                 setState("listening");
                 isStartingRef.current = false;
                 consecutiveErrorsRef.current = 0;
+            };
+
+            recognition.onsoundstart = () => {
+                if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;
+                setIsHearingAudio(true);
+            };
+
+            recognition.onspeechstart = () => {
+                if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;
+                setIsHearingAudio(true);
+                resetIdleTimer();
+            };
+
+            recognition.onspeechend = () => {
+                if (token !== sessionTokenRef.current) return;
+                setIsHearingAudio(false);
+            };
+
+            recognition.onsoundend = () => {
+                if (token !== sessionTokenRef.current) return;
+                setIsHearingAudio(false);
             };
 
             recognition.onresult = (event) => {
@@ -722,7 +858,7 @@ export function IndicaLiveAssistant({
                 let hasFinal = false;
 
                 for (let i = 0; i < event.results.length; i++) {
-                    const textPiece = event.results[i][0].transcript;
+                    const textPiece = event.results[i][0]?.transcript || "";
                     if (event.results[i].isFinal) {
                         finalTranscript += textPiece + " ";
                         hasFinal = true;
@@ -737,17 +873,19 @@ export function IndicaLiveAssistant({
                     idlePromptCountRef.current = 0;
                     liveTextRef.current = liveText;
                     userSpokeRef.current = true;
+                    setIsHearingAudio(true);
                     setCurrentUserText(liveText);
 
                     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
 
-                    // Crisp natural turn-taking: 850ms after a final phrase, 1400ms during interim pause
-                    const pauseThreshold = hasFinal ? 850 : 1400;
+                    // Crisp natural turn-taking: 850ms after a final phrase, 1350ms during interim pause
+                    const pauseThreshold = hasFinal ? 850 : 1350;
 
                     silenceTimerRef.current = setTimeout(() => {
                         if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;
                         const finalUtterance = liveTextRef.current.trim();
                         if (stateRef.current === "listening" && finalUtterance.length > 0) {
+                            setIsHearingAudio(false);
                             processUserSpokenTurn(finalUtterance);
                         }
                     }, pauseThreshold);
@@ -757,11 +895,19 @@ export function IndicaLiveAssistant({
             recognition.onerror = (event) => {
                 if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
+                setIsHearingAudio(false);
                 if (event.error === "aborted" || event.error === "no-speech") return;
                 console.warn("Speech recognition notice:", event.error);
                 consecutiveErrorsRef.current += 1;
 
-                if (event.error === "not-allowed" || event.error === "service-not-allowed" || consecutiveErrorsRef.current > 3) {
+                if (event.error === "network" || event.error === "service-not-allowed") {
+                    // Seamlessly fall back to 2.4x Pre-Amp + Groq Whisper if browser Speech API is unavailable
+                    recognitionRef.current = null;
+                    void startAmplifiedWhisperCapture(token);
+                    return;
+                }
+
+                if (event.error === "not-allowed" || consecutiveErrorsRef.current > 3) {
                     setState("idle");
                 }
             };
@@ -769,6 +915,7 @@ export function IndicaLiveAssistant({
             recognition.onend = () => {
                 if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
+                setIsHearingAudio(false);
                 recognitionRef.current = null;
 
                 // CRITICAL: If browser ended utterance with pending speech text, flush it IMMEDIATELY!
@@ -782,22 +929,22 @@ export function IndicaLiveAssistant({
                     return;
                 }
 
-                // Fallback to Whisper if mic captured audio chunks but Web Speech missed transcript
                 if (userSpokeRef.current && !pendingText && audioChunksRef.current.length > 0) {
                     transcribeWithServerWhisper();
                     return;
                 }
 
                 if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
-                    if (consecutiveErrorsRef.current > 3) {
-                        setState("idle");
+                    if (consecutiveErrorsRef.current >= 2) {
+                        void startAmplifiedWhisperCapture(token);
                         return;
                     }
+                    // Ultra-fast 150ms restart eliminates blind gaps between phrases!
                     setTimeout(() => {
                         if (token === sessionTokenRef.current && stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
                             startListeningRef.current?.();
                         }
-                    }, 320);
+                    }, 150);
                 }
             };
 
@@ -806,8 +953,9 @@ export function IndicaLiveAssistant({
         } catch {
             isStartingRef.current = false;
             recognitionRef.current = null;
+            void startAmplifiedWhisperCapture(token);
         }
-    }, [connectMicToAnalyser, getResolvedSpeechLocale, processUserSpokenTurn, resetIdleTimer, transcribeWithServerWhisper]);
+    }, [getResolvedSpeechLocale, processUserSpokenTurn, resetIdleTimer, startAmplifiedWhisperCapture, stopVadCapture, transcribeWithServerWhisper]);
 
     startListeningRef.current = startListening;
     useEffect(() => {
@@ -838,6 +986,7 @@ export function IndicaLiveAssistant({
             sessionTokenRef.current += 1;
             resetIdleTimer();
             stopAiSpeech();
+            stopVadCapture();
             if (silenceTimerRef.current) {
                 clearTimeout(silenceTimerRef.current);
                 silenceTimerRef.current = null;
@@ -853,19 +1002,12 @@ export function IndicaLiveAssistant({
                 }
                 recognitionRef.current = null;
             }
-            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-                try {
-                    mediaRecorderRef.current.stop();
-                } catch {
-                    // ignore
-                }
-            }
             if (micStreamRef.current) {
                 micStreamRef.current.getTracks().forEach((track) => track.stop());
                 micStreamRef.current = null;
             }
         };
-    }, [isOpen, initialPrompt, initAudioContext, stopAiSpeech, resetIdleTimer, processUserSpokenTurn]);
+    }, [isOpen, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer, processUserSpokenTurn]);
 
     const handleSelectLanguage = (code) => {
         setSelectedLanguage(code);
@@ -873,6 +1015,7 @@ export function IndicaLiveAssistant({
         const agent = getVoiceAgentForLanguage(code === "auto" ? "hi" : code);
         setActiveAgent(agent);
         stopAiSpeech();
+        stopVadCapture();
         isProcessingTurnRef.current = false;
         sessionTokenRef.current += 1;
         if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
@@ -905,6 +1048,7 @@ export function IndicaLiveAssistant({
         consecutiveErrorsRef.current = 0;
         if (state === "speaking") {
             stopAiSpeech();
+            stopVadCapture();
             isProcessingTurnRef.current = false;
             setState("listening");
             setTimeout(() => startListeningRef.current?.(), 100);
@@ -912,6 +1056,7 @@ export function IndicaLiveAssistant({
             if (liveTextRef.current.trim()) {
                 processUserSpokenTurn(liveTextRef.current.trim());
             } else if (audioChunksRef.current.length > 0) {
+                stopVadCapture();
                 transcribeWithServerWhisper();
             } else {
                 // Re-arm microphone smoothly if user taps orb while waiting
@@ -936,6 +1081,7 @@ export function IndicaLiveAssistant({
             setIsMuted(true);
             sessionTokenRef.current += 1;
             stopAiSpeech();
+            stopVadCapture();
             isProcessingTurnRef.current = false;
             if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
             if (recognitionRef.current) {
@@ -1086,7 +1232,7 @@ export function IndicaLiveAssistant({
                 <IndicaAcousticVisualizer
                     state={state}
                     isMuted={isMuted}
-                    isUserSpeaking={state === "listening" && Boolean(currentUserText && currentUserText.trim())}
+                    isUserSpeaking={state === "listening" && (isHearingAudio || Boolean(currentUserText && currentUserText.trim()))}
                     onOrbClick={handleOrbClick}
                     analyserRef={analyserRef}
                 />

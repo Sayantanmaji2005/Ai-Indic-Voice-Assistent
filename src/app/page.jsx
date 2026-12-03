@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Mic } from "lucide-react";
+import { Mic, Radio } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { SearchWorkspace } from "@/components/search-workspace";
 import { IndicaLandingPage } from "@/components/indica-landing-page";
@@ -45,6 +45,9 @@ export default function HomePage() {
     const {
         isListeningForWakeWord,
         wakeWordDetected,
+        wakeModeSupported,
+        needsTapToArm,
+        toggleWakeWordListener,
     } = useWakeWord({
         enabled: !isLiveOpen, // Pause wake-word listening while live mode is active
         onWakeWord: handleWakeWordTrigger,
@@ -125,11 +128,14 @@ export default function HomePage() {
                 />
             )}
 
-            {/* Single Unified Floating Voice Assistant Launcher */}
+            {/* Single Unified Floating Voice Assistant Launcher + Hay Indica Wake Toggle */}
             {!isLiveOpen && (
                 <FloatingVoiceLauncher
                     isListening={isListeningForWakeWord}
                     isTriggered={wakeWordDetected}
+                    wakeSupported={wakeModeSupported}
+                    needsTapToArm={needsTapToArm}
+                    onToggleWake={toggleWakeWordListener}
                     onLaunch={handleLaunchLiveAssistant}
                 />
             )}
@@ -140,17 +146,37 @@ export default function HomePage() {
 function FloatingVoiceLauncher({
     isListening,
     isTriggered,
+    wakeSupported,
+    needsTapToArm,
+    onToggleWake,
     onLaunch,
 }) {
     return (
         <div className="aesthetic-floating-corner-launcher">
+            {wakeSupported && (
+                <button
+                    type="button"
+                    className={`floating-wake-arm-btn ${isListening ? "armed" : ""}`}
+                    onClick={onToggleWake}
+                    title={
+                        isListening
+                            ? "Hands-free 'Hay Indica' wake-up is ON (Click to pause)"
+                            : "Tap to enable hands-free 'Hay Indica' voice wake-up"
+                    }
+                    aria-label="Toggle Hay Indica hands-free wake word"
+                >
+                    <Radio size={13} className={isListening ? "wake-radio-pulse" : ""} />
+                    <span>{isListening ? "Hay Indica ON" : needsTapToArm ? "Enable Hay Indica" : "Hay Indica OFF"}</span>
+                </button>
+            )}
+
             <button
                 type="button"
                 className={`floating-launcher-btn ${isTriggered ? "is-triggered" : ""}`}
                 onClick={onLaunch}
                 title={
                     isListening
-                        ? "Say 'Hay Indica' or click to talk"
+                        ? "Say 'Hay Indica' anytime or click to talk"
                         : "Click to talk to Indica Voice Assistant"
                 }
             >
