@@ -9250,6 +9250,35 @@ a {
   box-shadow: 0 6px 20px rgba(16, 185, 129, 0.22);
 }
 
+.floating-wake-arm-btn.hearing {
+  background: #fff7ed;
+  border-color: #d35b37;
+  color: #b45309;
+  box-shadow: 0 6px 22px rgba(211, 91, 55, 0.25);
+}
+
+.floating-wake-arm-btn.denied {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
+.floating-heard-toast {
+  padding: 5px 11px;
+  border-radius: 9999px;
+  background: rgba(11, 37, 42, 0.9);
+  color: #ffffff;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(11, 37, 42, 0.22);
+  animation: deleteOverlayFadeIn 0.15s ease-out;
+}
+
 .wake-radio-pulse {
   color: #059669;
   animation: livePingDot 1.6s infinite;

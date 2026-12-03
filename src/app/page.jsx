@@ -47,6 +47,9 @@ export default function HomePage() {
         wakeWordDetected,
         wakeModeSupported,
         needsTapToArm,
+        permissionDenied,
+        isHearingAudio,
+        lastHeardSnippet,
         toggleWakeWordListener,
     } = useWakeWord({
         enabled: !isLiveOpen, // Pause wake-word listening while live mode is active
@@ -135,6 +138,9 @@ export default function HomePage() {
                     isTriggered={wakeWordDetected}
                     wakeSupported={wakeModeSupported}
                     needsTapToArm={needsTapToArm}
+                    permissionDenied={permissionDenied}
+                    isHearingAudio={isHearingAudio}
+                    lastHeardSnippet={lastHeardSnippet}
                     onToggleWake={toggleWakeWordListener}
                     onLaunch={handleLaunchLiveAssistant}
                 />
@@ -148,25 +154,46 @@ function FloatingVoiceLauncher({
     isTriggered,
     wakeSupported,
     needsTapToArm,
+    permissionDenied,
+    isHearingAudio,
+    lastHeardSnippet,
     onToggleWake,
     onLaunch,
 }) {
     return (
         <div className="aesthetic-floating-corner-launcher">
+            {lastHeardSnippet && (
+                <div className="floating-heard-toast" role="status">
+                    Heard: &ldquo;{lastHeardSnippet}&rdquo;
+                </div>
+            )}
+
             {wakeSupported && (
                 <button
                     type="button"
-                    className={`floating-wake-arm-btn ${isListening ? "armed" : ""}`}
+                    className={`floating-wake-arm-btn ${isListening ? "armed" : ""} ${permissionDenied ? "denied" : ""} ${isHearingAudio ? "hearing" : ""}`}
                     onClick={onToggleWake}
                     title={
-                        isListening
+                        permissionDenied
+                            ? "Microphone blocked in browser settings — allow mic & click here"
+                            : isListening
                             ? "Hands-free 'Hay Indica' wake-up is ON (Click to pause)"
                             : "Tap to enable hands-free 'Hay Indica' voice wake-up"
                     }
                     aria-label="Toggle Hay Indica hands-free wake word"
                 >
                     <Radio size={13} className={isListening ? "wake-radio-pulse" : ""} />
-                    <span>{isListening ? "Hay Indica ON" : needsTapToArm ? "Enable Hay Indica" : "Hay Indica OFF"}</span>
+                    <span>
+                        {permissionDenied
+                            ? "Allow Mic"
+                            : isListening
+                            ? isHearingAudio
+                                ? "Hearing..."
+                                : "Hay Indica ON"
+                            : needsTapToArm
+                            ? "Enable Hay Indica"
+                            : "Hay Indica OFF"}
+                    </span>
                 </button>
             )}
 
