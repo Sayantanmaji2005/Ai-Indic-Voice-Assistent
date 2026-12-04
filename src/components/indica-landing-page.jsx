@@ -1331,7 +1331,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             <div className="editorial-footer-links-col">
               <span className="editorial-caption">Developers</span>
               <a href="#developers" onClick={(e) => handleNavClick(e, "developers")} className="editorial-footer-link">
-                Python SDK
+                JavaScript API
               </a>
               <a href="#developers" onClick={(e) => handleNavClick(e, "developers")} className="editorial-footer-link">
                 Node.js Client

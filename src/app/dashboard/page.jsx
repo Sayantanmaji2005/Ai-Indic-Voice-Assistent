@@ -42,14 +42,11 @@ export default function DashboardPage() {
     return (<main className="dashboard-page">
       {/* Top Header */}
       <header className="dashboard-top">
-        <Link href="/" className="brand" aria-label="Indica AI home">
-          <Image src="/indica-symbol.png" alt="Indica Emblem" width={42} height={32} className="brand-logo-img" priority/>
-          <div className="brand-text-col">
-            <span className="indica-logo-title">
-              <span className="logo-color-navy">Indic</span><span className="logo-color-gold">a</span>
-            </span>
-            <span className="indica-logo-subtitle">AI VOICE ASSISTANT</span>
-          </div>
+        <Link href="/" className="designer-brand-wordmark" aria-label="Indica AI home">
+          <span className="wordmark-main">
+            Indic<span className="wordmark-highlight">a</span>
+          </span>
+          <span className="wordmark-badge">AI</span>
         </Link>
         <div className="dash-user">
           <Link href="/" className="period" style={{ marginRight: 6 }}>
