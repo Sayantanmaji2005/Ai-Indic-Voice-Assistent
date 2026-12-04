@@ -12252,7 +12252,8 @@ input {
   font-weight: 800;
   font-size: 0.84em;
   letter-spacing: -0.04em;
-  color: #ffffff;
+  color: #0b252a;
+  text-shadow: 0 0 18px rgba(255, 255, 255, 0.42), 0 1px 2px rgba(255, 255, 255, 0.5);
   display: inline-flex;
   align-items: baseline;
   line-height: 1;
