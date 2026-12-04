@@ -157,6 +157,26 @@ function isMobileDevice() {
     return Boolean(isMobileUA || isTouchScreen);
 }
 
+function pickSupportedWakeMimeType() {
+    if (typeof MediaRecorder === "undefined") return "";
+    const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+    ];
+    for (const type of candidates) {
+        try {
+            if (typeof MediaRecorder.isTypeSupported !== "function" || MediaRecorder.isTypeSupported(type)) {
+                return type;
+            }
+        } catch {
+            // ignore unsupported check
+        }
+    }
+    return "";
+}
+
 export function useWakeWord({
     enabled = true,
     onWakeWord,
@@ -191,13 +211,17 @@ export function useWakeWord({
     const silentMissCountRef = useRef(0);
     const soundWatchdogRef = useRef(null);
 
-    // Whisper VAD fallback refs (used when Web Speech API is unavailable or blocked by network/privacy browser)
+    // Whisper VAD fallback refs (used on mobile & when Web Speech API is unavailable/blocked)
     const vadStreamRef = useRef(null);
     const vadCtxRef = useRef(null);
+    const vadSourceNodeRef = useRef(null);
+    const vadAnalyserRef = useRef(null);
+    const vadDestRef = useRef(null);
     const vadIntervalRef = useRef(null);
     const vadRecorderRef = useRef(null);
     const vadChunksRef = useRef([]);
     const vadBusyRef = useRef(false);
+    const permissionStateRef = useRef("prompt");
 
     useEffect(() => {
         onWakeWordRef.current = onWakeWord;
@@ -225,7 +249,7 @@ export function useWakeWord({
         if (!transcript) return false;
         const normalized = transcript
             .toLowerCase()
-            .replace(/[.,!?;:।_/-]/g, " ")
+            .replace(/['"“”‘’.,!?;:।_/-]/g, " ")
             .replace(/\s+/g, " ")
             .trim();
 
@@ -248,6 +272,45 @@ export function useWakeWord({
         return false;
     }, []);
 
+    // Synchronously create or resume AudioContext INSIDE a user gesture before any await
+    const ensureWakeAudioContext = useCallback(() => {
+        if (typeof window === "undefined") return null;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+
+        if (!vadCtxRef.current || vadCtxRef.current.state === "closed") {
+            const ctx = new AudioCtx();
+            const gain = ctx.createGain();
+            gain.gain.value = 2.5;
+
+            const highpass = ctx.createBiquadFilter();
+            highpass.type = "highpass";
+            highpass.frequency.value = 85;
+
+            const compressor = ctx.createDynamicsCompressor();
+            compressor.threshold.value = -18;
+            compressor.ratio.value = 5;
+
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+
+            const dest = ctx.createMediaStreamDestination();
+            highpass.connect(gain);
+            gain.connect(compressor);
+            compressor.connect(analyser);
+            compressor.connect(dest);
+
+            vadCtxRef.current = ctx;
+            vadAnalyserRef.current = analyser;
+            vadDestRef.current = { inputNode: highpass, dest };
+        }
+
+        if (vadCtxRef.current.state === "suspended") {
+            void vadCtxRef.current.resume().catch(() => {});
+        }
+        return vadCtxRef.current;
+    }, []);
+
     const teardownWhisperVad = useCallback(() => {
         if (vadIntervalRef.current) {
             clearInterval(vadIntervalRef.current);
@@ -255,6 +318,8 @@ export function useWakeWord({
         }
         if (vadRecorderRef.current && vadRecorderRef.current.state !== "inactive") {
             try {
+                vadRecorderRef.current.onstop = null;
+                vadRecorderRef.current.ondataavailable = null;
                 vadRecorderRef.current.stop();
             } catch {
                 // ignore
@@ -263,17 +328,25 @@ export function useWakeWord({
         vadRecorderRef.current = null;
         vadChunksRef.current = [];
         vadBusyRef.current = false;
+        if (vadSourceNodeRef.current) {
+            try {
+                vadSourceNodeRef.current.disconnect();
+            } catch {
+                // ignore
+            }
+            vadSourceNodeRef.current = null;
+        }
         if (vadStreamRef.current) {
             vadStreamRef.current.getTracks().forEach((t) => t.stop());
             vadStreamRef.current = null;
         }
-        if (vadCtxRef.current) {
+        // Suspend rather than close so prior mobile gesture unlock persists across Live turns
+        if (vadCtxRef.current && vadCtxRef.current.state === "running") {
             try {
-                void vadCtxRef.current.close();
+                void vadCtxRef.current.suspend().catch(() => {});
             } catch {
                 // ignore
             }
-            vadCtxRef.current = null;
         }
     }, []);
 
@@ -328,17 +401,21 @@ export function useWakeWord({
         setTimeout(() => setWakeWordDetected(false), 1800);
     }, [teardownRecognition]);
 
-    // Amplified Whisper + RMS VAD wake engine fallback (works on Brave, Firefox, VPNs, or blocked WebSpeech)
+    // Amplified Whisper + continuous-preroll RMS VAD wake engine (primary on mobile, fallback on desktop)
     const startWhisperVadFallback = useCallback(async () => {
         if (typeof window === "undefined" || !enabledRef.current || isExplicitlyStoppedRef.current) return;
         if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
             setWakeModeSupported(false);
             return;
         }
-        if (vadStreamRef.current) return;
+        if (vadStreamRef.current || isStartingRef.current) return;
 
+        isStartingRef.current = true;
         const token = ++sessionTokenRef.current;
         setEngineMode("whisper");
+
+        // Ensure AudioContext exists (uses gesture-unlocked instance if already armed)
+        const preCtx = ensureWakeAudioContext();
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
@@ -355,80 +432,126 @@ export function useWakeWord({
                 return;
             }
 
+            const ctx = preCtx || ensureWakeAudioContext();
+            if (!ctx || !vadAnalyserRef.current || !vadDestRef.current) {
+                stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
+
+            if (ctx.state === "suspended") {
+                await Promise.race([
+                    ctx.resume().catch(() => {}),
+                    new Promise((resolve) => setTimeout(resolve, 350)),
+                ]);
+            }
+
+            if (token !== sessionTokenRef.current || !enabledRef.current || isExplicitlyStoppedRef.current) {
+                stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
+
+            // If mobile browser still holds AudioContext suspended before user interaction,
+            // release mic cleanly and auto-arm on the very first touch/click without faking "ON".
+            if (ctx.state !== "running") {
+                stream.getTracks().forEach((t) => t.stop());
+                setNeedsTapToArm(true);
+                setIsListeningForWakeWord(false);
+                return;
+            }
+
+            if (vadSourceNodeRef.current) {
+                try {
+                    vadSourceNodeRef.current.disconnect();
+                } catch {
+                    // ignore
+                }
+            }
+            const src = ctx.createMediaStreamSource(stream);
+            src.connect(vadDestRef.current.inputNode);
+            vadSourceNodeRef.current = src;
+
             vadStreamRef.current = stream;
+            hasMicPermissionRef.current = true;
             setHasMicPermission(true);
             setPermissionDenied(false);
             setNeedsTapToArm(false);
             setIsListeningForWakeWord(true);
 
-            let captureStream = stream;
-            let analyser = null;
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) {
-                const ctx = new AudioCtx();
-                vadCtxRef.current = ctx;
-                if (ctx.state === "suspended") await ctx.resume();
-
-                const src = ctx.createMediaStreamSource(stream);
-                const highpass = ctx.createBiquadFilter();
-                highpass.type = "highpass";
-                highpass.frequency.value = 85;
-
-                const gain = ctx.createGain();
-                gain.gain.value = 2.5;
-
-                const compressor = ctx.createDynamicsCompressor();
-                compressor.threshold.value = -18;
-                compressor.ratio.value = 5;
-
-                analyser = ctx.createAnalyser();
-                analyser.fftSize = 256;
-
-                const dest = ctx.createMediaStreamDestination();
-                src.connect(highpass);
-                highpass.connect(gain);
-                gain.connect(compressor);
-                compressor.connect(analyser);
-                compressor.connect(dest);
-                captureStream = dest.stream;
-            }
-
-            if (!analyser) return;
-
+            const analyser = vadAnalyserRef.current;
+            const captureStream = vadDestRef.current.dest.stream;
             const timeData = new Uint8Array(analyser.fftSize);
+            const preferredMime = pickSupportedWakeMimeType();
+
             let speechStartedAt = 0;
             let lastLoudAt = 0;
-            let ambientNoiseFloor = 0.012;
+            let windowStartedAt = Date.now();
+            let ambientNoiseFloor = 0.008;
             let inFlightStt = 0;
+            let discardNextStop = false;
 
-            const beginPhraseRecording = () => {
-                if (vadRecorderRef.current || inFlightStt >= 2) return;
+            const startRollingWindowRecorder = () => {
+                if (token !== sessionTokenRef.current || !enabledRef.current || isExplicitlyStoppedRef.current) return;
+                if (vadRecorderRef.current && vadRecorderRef.current.state !== "inactive") return;
+
                 vadChunksRef.current = [];
-                const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-                    ? "audio/webm;codecs=opus"
-                    : "audio/webm";
-                const recorder = new MediaRecorder(captureStream, { mimeType, audioBitsPerSecond: 64000 });
+                windowStartedAt = Date.now();
+                discardNextStop = false;
+
+                let recorder = null;
+                if (preferredMime) {
+                    try {
+                        recorder = new MediaRecorder(captureStream, {
+                            mimeType: preferredMime,
+                            audioBitsPerSecond: 64000,
+                        });
+                    } catch {
+                        recorder = null;
+                    }
+                }
+                if (!recorder) {
+                    try {
+                        recorder = new MediaRecorder(captureStream);
+                    } catch {
+                        // Last-resort direct raw mic stream if dest stream isn't supported by codec
+                        recorder = new MediaRecorder(stream);
+                    }
+                }
+
+                const actualMime = recorder.mimeType || preferredMime || "audio/webm";
+                const ext = actualMime.includes("mp4") ? "mp4" : actualMime.includes("ogg") ? "ogg" : "webm";
+
                 recorder.ondataavailable = (e) => {
                     if (e.data && e.data.size > 0) vadChunksRef.current.push(e.data);
                 };
+
                 recorder.onstop = async () => {
                     const chunks = vadChunksRef.current;
+                    const shouldDiscard = discardNextStop;
                     vadChunksRef.current = [];
                     vadRecorderRef.current = null;
-                    if (!chunks.length || token !== sessionTokenRef.current) return;
+                    discardNextStop = false;
+
+                    // Keep rolling pre-roll recorder warm immediately so initial "Hay..." syllable is never clipped!
+                    if (token === sessionTokenRef.current && enabledRef.current && !isExplicitlyStoppedRef.current) {
+                        setTimeout(() => startRollingWindowRecorder(), 25);
+                    }
+
+                    if (shouldDiscard || !chunks.length || token !== sessionTokenRef.current || inFlightStt >= 2) {
+                        return;
+                    }
 
                     inFlightStt += 1;
                     vadBusyRef.current = inFlightStt >= 2;
                     try {
-                        const blob = new Blob(chunks, { type: mimeType });
+                        const blob = new Blob(chunks, { type: actualMime });
                         if (blob.size < 1400) return;
                         const formData = new FormData();
-                        formData.append("file", blob, "wake.webm");
+                        formData.append("file", blob, `wake.${ext}`);
                         formData.append("mode", "wake");
                         const res = await fetch("/api/stt", {
                             method: "POST",
                             body: formData,
-                            signal: AbortSignal.timeout(5500),
+                            signal: AbortSignal.timeout(6500),
                         });
                         if (res.ok) {
                             const data = await res.json();
@@ -447,13 +570,20 @@ export function useWakeWord({
                         vadBusyRef.current = inFlightStt >= 2;
                     }
                 };
+
                 vadRecorderRef.current = recorder;
-                recorder.start(140);
+                recorder.start(160);
             };
+
+            startRollingWindowRecorder();
 
             vadIntervalRef.current = setInterval(() => {
                 if (token !== sessionTokenRef.current || !enabledRef.current || isExplicitlyStoppedRef.current) {
                     teardownWhisperVad();
+                    return;
+                }
+                if (ctx.state !== "running") {
+                    void ctx.resume().catch(() => {});
                     return;
                 }
 
@@ -466,26 +596,38 @@ export function useWakeWord({
                 const rms = Math.sqrt(sum / timeData.length);
                 const now = Date.now();
 
-                // Adaptive ambient noise floor so room fan/AC hum never falsely triggers "Hearing..."
                 if (!speechStartedAt) {
-                    ambientNoiseFloor = ambientNoiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
+                    ambientNoiseFloor = ambientNoiseFloor * 0.94 + Math.min(rms, 0.035) * 0.06;
                 }
-                const speechThreshold = Math.max(0.022, ambientNoiseFloor * 2.1);
+                const speechThreshold = Math.max(0.016, ambientNoiseFloor * 2.05);
 
                 if (rms > speechThreshold) {
                     setIsHearingAudio(true);
                     if (!speechStartedAt) {
                         speechStartedAt = now;
-                        beginPhraseRecording();
                     }
                     lastLoudAt = now;
                 } else {
                     setIsHearingAudio(false);
                 }
 
-                // Finish snippet after 420ms silence OR max 2.2s phrase capture
-                if (speechStartedAt && ((now - lastLoudAt > 420) || (now - speechStartedAt > 2200))) {
+                // Cycle silent buffer every 3.5s cleanly (0 network calls) so pre-roll never balloons
+                if (!speechStartedAt && now - windowStartedAt > 3500) {
+                    if (vadRecorderRef.current && vadRecorderRef.current.state !== "inactive") {
+                        discardNextStop = true;
+                        try {
+                            vadRecorderRef.current.stop();
+                        } catch {
+                            // ignore
+                        }
+                    }
+                    return;
+                }
+
+                // Flush captured wake phrase after 480ms silence OR max 2.5s speech
+                if (speechStartedAt && ((now - lastLoudAt > 480) || (now - speechStartedAt > 2500))) {
                     speechStartedAt = 0;
+                    discardNextStop = false;
                     if (vadRecorderRef.current && vadRecorderRef.current.state !== "inactive") {
                         try {
                             vadRecorderRef.current.stop();
@@ -494,7 +636,7 @@ export function useWakeWord({
                         }
                     }
                 }
-            }, 90);
+            }, 85);
         } catch (err) {
             console.warn("Whisper VAD wake fallback notice:", err);
             if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
@@ -502,8 +644,12 @@ export function useWakeWord({
             }
             setNeedsTapToArm(true);
             setIsListeningForWakeWord(false);
+        } finally {
+            if (token === sessionTokenRef.current) {
+                isStartingRef.current = false;
+            }
         }
-    }, [checkTranscriptForWakeWord, fireWakeTrigger, showHeardFlash, teardownWhisperVad]);
+    }, [checkTranscriptForWakeWord, ensureWakeAudioContext, fireWakeTrigger, showHeardFlash, teardownWhisperVad]);
 
     const stopWakeWordListener = useCallback(() => {
         isExplicitlyStoppedRef.current = true;
@@ -516,14 +662,19 @@ export function useWakeWord({
             return;
         }
 
-        if (isMobileDevice() && !forceAllowOnMobile && !userArmedRef.current) {
-            setNeedsTapToArm(true);
+        // Mobile browsers break Web Speech `continuous = true`; use persistent Whisper VAD directly!
+        if (isMobileDevice()) {
+            if (forceAllowOnMobile || userArmedRef.current || hasMicPermissionRef.current) {
+                void startWhisperVadFallback();
+            } else {
+                setNeedsTapToArm(true);
+            }
             return;
         }
 
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!Recognition) {
-            if (forceAllowOnMobile || userArmedRef.current) {
+            if (forceAllowOnMobile || userArmedRef.current || hasMicPermissionRef.current) {
                 void startWhisperVadFallback();
             } else {
                 setNeedsTapToArm(true);
@@ -775,15 +926,32 @@ export function useWakeWord({
         setNeedsTapToArm(false);
         consecutiveErrorsRef.current = 0;
 
-        // Release any stale recognizer synchronously before starting fresh
+        try {
+            window.localStorage?.setItem("indica_wake_armed", "1");
+        } catch {
+            // ignore
+        }
+
+        // Release any stale recognizer and unlock Web Audio synchronously inside tap
         teardownRecognition();
-        initSpeechRecognition(true);
-    }, [initSpeechRecognition, teardownRecognition]);
+        ensureWakeAudioContext();
+
+        if (isMobileDevice()) {
+            void startWhisperVadFallback();
+        } else {
+            initSpeechRecognition(true);
+        }
+    }, [ensureWakeAudioContext, initSpeechRecognition, startWhisperVadFallback, teardownRecognition]);
 
     const toggleWakeWordListener = useCallback(() => {
         if (isListeningForWakeWord) {
             userMutedWakeRef.current = true;
             userArmedRef.current = false;
+            try {
+                window.localStorage?.removeItem("indica_wake_armed");
+            } catch {
+                // ignore
+            }
             stopWakeWordListener();
             setNeedsTapToArm(true);
         } else {
@@ -803,28 +971,40 @@ export function useWakeWord({
         isExplicitlyStoppedRef.current = false;
         needsUserGestureRef.current = false;
 
-        if (isMobileDevice() && !userArmedRef.current) {
-            setIsListeningForWakeWord(false);
-            setNeedsTapToArm(true);
-            return;
-        }
-
         let cancelled = false;
         const attemptAutoStart = async () => {
             if (cancelled) return;
+            const mobile = isMobileDevice();
+            let wasPreviouslyArmed = false;
+            try {
+                wasPreviouslyArmed = window.localStorage?.getItem("indica_wake_armed") === "1";
+            } catch {
+                wasPreviouslyArmed = false;
+            }
+
             if (navigator.permissions?.query) {
                 try {
                     const perm = await navigator.permissions.query({ name: "microphone" });
                     if (cancelled) return;
+                    permissionStateRef.current = perm.state;
                     if (perm.state === "granted") {
                         hasMicPermissionRef.current = true;
                         setHasMicPermission(true);
                         setPermissionDenied(false);
-                        initSpeechRecognition(userArmedRef.current);
+                        if (mobile) {
+                            void startWhisperVadFallback();
+                        } else {
+                            initSpeechRecognition(userArmedRef.current);
+                        }
                         return;
                     }
                     if (perm.state === "denied") {
                         setPermissionDenied(true);
+                        setNeedsTapToArm(true);
+                        return;
+                    }
+                    if (mobile && !wasPreviouslyArmed && !userArmedRef.current) {
+                        setIsListeningForWakeWord(false);
                         setNeedsTapToArm(true);
                         return;
                     }
@@ -833,45 +1013,85 @@ export function useWakeWord({
                     setNeedsTapToArm(true);
                     return;
                 } catch {
-                    // Permissions API unsupported -> try starting
+                    // Permissions API unsupported -> try starting if armed or desktop
                 }
             }
-            initSpeechRecognition(userArmedRef.current);
+
+            if (mobile && !wasPreviouslyArmed && !userArmedRef.current && !hasMicPermissionRef.current) {
+                setIsListeningForWakeWord(false);
+                setNeedsTapToArm(true);
+                return;
+            }
+
+            if (mobile) {
+                void startWhisperVadFallback();
+            } else {
+                initSpeechRecognition(userArmedRef.current);
+            }
         };
 
         const timer = setTimeout(() => {
             if (enabledRef.current && !isExplicitlyStoppedRef.current) {
                 void attemptAutoStart();
             }
-        }, 620);
+        }, 420);
 
         return () => {
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [enabled, initSpeechRecognition, stopWakeWordListener]);
+    }, [enabled, initSpeechRecognition, startWhisperVadFallback, stopWakeWordListener]);
 
-    // Unlock wake-word cleanly on first explicit click / key interaction if permission is granted
+    // Unlock AudioContext + auto-arm wake-word on first touch/click anywhere when mic is allowed or armed
     useEffect(() => {
         if (!enabled) return;
 
-        const handleUserGesture = () => {
+        const handleUserGesture = (event) => {
             if (userMutedWakeRef.current) return;
-            if (isMobileDevice() && !userArmedRef.current) return;
+            // Let dedicated floating wake/launcher buttons handle their own onClick cleanly
+            if (event?.target?.closest?.(".floating-wake-arm-btn, .floating-launcher-btn")) {
+                return;
+            }
+            ensureWakeAudioContext();
+
+            const mobile = isMobileDevice();
+            let wasPreviouslyArmed = false;
+            try {
+                wasPreviouslyArmed = window.localStorage?.getItem("indica_wake_armed") === "1";
+            } catch {
+                wasPreviouslyArmed = false;
+            }
+
+            const canAutoArmOnMobile =
+                !mobile ||
+                userArmedRef.current ||
+                hasMicPermissionRef.current ||
+                permissionStateRef.current === "granted" ||
+                wasPreviouslyArmed;
+
+            if (!canAutoArmOnMobile) return;
+
             if (enabledRef.current && !isExplicitlyStoppedRef.current && !recognitionRef.current && !vadStreamRef.current && !isStartingRef.current) {
                 needsUserGestureRef.current = false;
-                initSpeechRecognition(userArmedRef.current);
+                userArmedRef.current = true;
+                if (mobile) {
+                    void startWhisperVadFallback();
+                } else {
+                    initSpeechRecognition(true);
+                }
             }
         };
 
+        window.addEventListener("pointerdown", handleUserGesture, { passive: true });
         window.addEventListener("click", handleUserGesture, { passive: true });
         window.addEventListener("keydown", handleUserGesture, { passive: true });
 
         return () => {
+            window.removeEventListener("pointerdown", handleUserGesture);
             window.removeEventListener("click", handleUserGesture);
             window.removeEventListener("keydown", handleUserGesture);
         };
-    }, [enabled, initSpeechRecognition]);
+    }, [enabled, ensureWakeAudioContext, initSpeechRecognition, startWhisperVadFallback]);
 
     useEffect(() => {
         return () => {
