@@ -96,6 +96,8 @@ export async function addUserHistoryItem(emailOrId, item) {
     const newItem = {
         id: item.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         query: String(item.query).trim(),
+        ...(item.title ? { title: String(item.title).trim() } : {}),
+        ...(item.pinned ? { pinned: true } : {}),
         language: item.language || "auto",
         mode: item.mode || "ai",
         timestamp: item.timestamp || Date.now(),
@@ -124,6 +126,8 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
             map.set(String(item.query).toLowerCase().trim(), {
                 id: item.id,
                 query: String(item.query).trim(),
+                ...(item.title ? { title: String(item.title).trim() } : {}),
+                ...(item.pinned ? { pinned: true } : {}),
                 language: item.language || "auto",
                 mode: item.mode || "ai",
                 timestamp: item.timestamp || 0,
@@ -136,9 +140,13 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
             const q = String(item.query).toLowerCase().trim();
             const current = map.get(q);
             if (!current || (item.timestamp && item.timestamp >= (current.timestamp || 0))) {
+                const resolvedTitle = item.title !== undefined ? String(item.title).trim() : current?.title;
+                const resolvedPinned = item.pinned !== undefined ? Boolean(item.pinned) : Boolean(current?.pinned);
                 map.set(q, {
                     id: item.id || current?.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
                     query: String(item.query).trim(),
+                    ...(resolvedTitle ? { title: resolvedTitle } : {}),
+                    ...(resolvedPinned ? { pinned: true } : {}),
                     language: item.language || current?.language || "auto",
                     mode: item.mode || current?.mode || "ai",
                     timestamp: item.timestamp || current?.timestamp || Date.now(),
@@ -148,7 +156,7 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
     }
 
     const merged = Array.from(map.values())
-        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+        .sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || ((b.timestamp || 0) - (a.timestamp || 0)))
         .slice(0, 200);
 
     all[key] = merged;

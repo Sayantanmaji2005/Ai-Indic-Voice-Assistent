@@ -98,6 +98,8 @@ function persistLocalHistorySafely(storageKey, items) {
                 const metadataOnly = items.map((item) => ({
                     id: item.id,
                     query: item.query,
+                    ...(item.title ? { title: item.title } : {}),
+                    ...(item.pinned ? { pinned: true } : {}),
                     language: item.language,
                     mode: item.mode,
                     timestamp: item.timestamp,
@@ -128,6 +130,8 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
             map.set(normalizedQuery, {
                 id: item.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
                 query: cleanQuery,
+                ...(item.title ? { title: String(item.title).trim() } : {}),
+                ...(item.pinned ? { pinned: true } : {}),
                 language: item.language || "auto",
                 mode: item.mode || "ai",
                 timestamp: item.timestamp || Date.now(),
@@ -137,9 +141,15 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
         }
 
         const incomingNewer = (item.timestamp || 0) >= (existing.timestamp || 0);
+        const resolvedTitle = incomingNewer ? (item.title ?? existing.title) : (existing.title ?? item.title);
+        const resolvedPinned = incomingNewer
+            ? (item.pinned !== undefined ? Boolean(item.pinned) : Boolean(existing.pinned))
+            : (existing.pinned !== undefined ? Boolean(existing.pinned) : Boolean(item.pinned));
         map.set(normalizedQuery, {
             id: incomingNewer ? (item.id || existing.id) : existing.id,
             query: incomingNewer ? cleanQuery : existing.query,
+            ...(resolvedTitle ? { title: String(resolvedTitle).trim() } : {}),
+            ...(resolvedPinned ? { pinned: true } : {}),
             language: incomingNewer ? (item.language || existing.language) : (existing.language || item.language),
             mode: incomingNewer ? (item.mode || existing.mode) : (existing.mode || item.mode),
             timestamp: Math.max(existing.timestamp || 0, item.timestamp || 0),
@@ -151,7 +161,7 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
     if (Array.isArray(remoteList)) remoteList.forEach(insertItem);
 
     return Array.from(map.values())
-        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+        .sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || ((b.timestamp || 0) - (a.timestamp || 0)))
         .slice(0, MAX_HISTORY_ITEMS);
 }
 
@@ -405,6 +415,8 @@ export function AuthProvider({ children }) {
             const metadataItems = (mergedLocal.length ? mergedLocal : [newItem]).map((m) => ({
                 id: m.id,
                 query: m.query,
+                ...(m.title ? { title: m.title } : {}),
+                ...(m.pinned ? { pinned: true } : {}),
                 language: m.language,
                 mode: m.mode,
                 timestamp: m.timestamp,
@@ -486,6 +498,73 @@ export function AuthProvider({ children }) {
         }
     }, [user]);
 
+    const renameHistoryItem = useCallback((id, nextTitle) => {
+        const cleanTitle = String(nextTitle || "").trim();
+        if (!cleanTitle) return;
+        const accountKey = getAccountHistoryKey(user);
+        let updatedSnapshot = [];
+        setHistory((prev) => {
+            updatedSnapshot = prev.map((item) =>
+                item.id === id ? { ...item, title: cleanTitle, timestamp: Math.max(item.timestamp || 0, Date.now()) } : item
+            );
+            persistLocalHistorySafely(accountKey, updatedSnapshot);
+            return updatedSnapshot;
+        });
+
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail && updatedSnapshot.length > 0) {
+            const metadataItems = updatedSnapshot.map((m) => ({
+                id: m.id,
+                query: m.query,
+                ...(m.title ? { title: m.title } : {}),
+                ...(m.pinned ? { pinned: true } : {}),
+                language: m.language,
+                mode: m.mode,
+                timestamp: m.timestamp,
+            }));
+            fetch("/api/history", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: userEmail, items: metadataItems }),
+            }).catch(() => {});
+        }
+    }, [user]);
+
+    const togglePinHistoryItem = useCallback((id) => {
+        const accountKey = getAccountHistoryKey(user);
+        let updatedSnapshot = [];
+        setHistory((prev) => {
+            const toggled = prev.map((item) =>
+                item.id === id
+                    ? { ...item, pinned: !item.pinned, timestamp: Math.max(item.timestamp || 0, Date.now()) }
+                    : item
+            );
+            updatedSnapshot = toggled.sort(
+                (a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || ((b.timestamp || 0) - (a.timestamp || 0))
+            );
+            persistLocalHistorySafely(accountKey, updatedSnapshot);
+            return updatedSnapshot;
+        });
+
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail && updatedSnapshot.length > 0) {
+            const metadataItems = updatedSnapshot.map((m) => ({
+                id: m.id,
+                query: m.query,
+                ...(m.title ? { title: m.title } : {}),
+                ...(m.pinned ? { pinned: true } : {}),
+                language: m.language,
+                mode: m.mode,
+                timestamp: m.timestamp,
+            }));
+            fetch("/api/history", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: userEmail, items: metadataItems }),
+            }).catch(() => {});
+        }
+    }, [user]);
+
     return (
         <AuthContext.Provider
             value={{
@@ -504,6 +583,8 @@ export function AuthProvider({ children }) {
                 addToHistory,
                 clearHistory,
                 deleteHistoryItem,
+                renameHistoryItem,
+                togglePinHistoryItem,
             }}
         >
             {children}

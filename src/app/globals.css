@@ -452,21 +452,36 @@ a {
   color: #09090b;
 }
 
+.gpt-recent-more-btn,
 .gpt-recent-delete {
-  opacity: 0.52;
+  opacity: 0.48;
   pointer-events: auto;
   color: #71717a;
-  padding: 5px;
+  padding: 4px;
   border-radius: 6px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
   transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
+.gpt-recent-item:hover .gpt-recent-more-btn,
+.gpt-recent-item:focus-within .gpt-recent-more-btn,
+.gpt-recent-item.active .gpt-recent-more-btn,
+.gpt-recent-item.menu-open .gpt-recent-more-btn,
 .gpt-recent-item:hover .gpt-recent-delete,
 .gpt-recent-item:focus-within .gpt-recent-delete,
 .gpt-recent-item.active .gpt-recent-delete {
+  opacity: 1;
+}
+
+.gpt-recent-more-btn:hover,
+.gpt-recent-item.menu-open .gpt-recent-more-btn {
+  color: #0b252a;
+  background: #e4e4e7;
   opacity: 1;
 }
 
@@ -476,10 +491,110 @@ a {
   opacity: 1;
 }
 
+.gpt-recent-pin-icon {
+  color: #d35b37;
+  flex-shrink: 0;
+}
+
+.gpt-recent-rename-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #09090b;
+  background: #ffffff;
+  border: 1.5px solid #0b252a;
+  border-radius: 6px;
+  padding: 2px 6px;
+  outline: none;
+}
+
+.topbar-conv-menu-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 1px solid #e4e4e7;
+  background: #ffffff;
+  color: #0b252a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.topbar-conv-menu-btn:hover {
+  background: #f4f4f5;
+  border-color: #0b252a;
+}
+
 @media (hover: none), (max-width: 768px) {
+  .gpt-recent-more-btn,
   .gpt-recent-delete {
-    opacity: 0.9;
+    opacity: 0.88;
   }
+}
+
+/* ChatGPT-style Floating 3-Dots Context Popover Menu */
+.chatgpt-context-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  background: transparent;
+}
+
+.chatgpt-context-menu {
+  position: fixed;
+  z-index: 99991;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 18px 48px -8px rgba(11, 37, 42, 0.2), 0 4px 14px rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: deleteCardPopIn 0.14s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.chatgpt-context-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #18181b;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.chatgpt-context-item:hover {
+  background: #f4f4f5;
+  color: #09090b;
+}
+
+.chatgpt-context-divider {
+  height: 1px;
+  background: #f0f0f2;
+  margin: 4px 6px;
+}
+
+.chatgpt-context-item.danger {
+  color: #dc2626;
+  background: #fef2f2;
+  font-weight: 600;
+}
+
+.chatgpt-context-item.danger:hover {
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 /* ChatGPT-style Delete Confirmation Popup Modal */

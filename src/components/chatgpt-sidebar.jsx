@@ -1,9 +1,10 @@
 "use client";
 import React, { useState } from "react";
-import { MessageSquare, PanelLeftClose, Search, SquarePen, Trash2, X } from "lucide-react";
+import { MessageSquare, MoreHorizontal, PanelLeftClose, Pin, Search, SquarePen, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { UserProfileMenu } from "@/components/user-profile-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
+import { ConversationActionMenu } from "@/components/conversation-action-menu";
 
 export const ChatGptSidebar = React.memo(function ChatGptSidebar({
     currentQuery,
@@ -13,13 +14,15 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
     onToggle,
     onReturnHome,
 }) {
-    const { history, deleteHistoryItem } = useAuth();
+    const { history, deleteHistoryItem, renameHistoryItem, togglePinHistoryItem } = useAuth();
     const [activeItem, setActiveItem] = useState("");
     const [filterSearch, setFilterSearch] = useState("");
     const [isSearchingHistory, setIsSearchingHistory] = useState(false);
     const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
+    const [menuState, setMenuState] = useState({ item: null, anchorRect: null });
+    const [editingId, setEditingId] = useState(null);
+    const [editingValue, setEditingValue] = useState("");
 
-    // Sync active history item when currentQuery changes or is cleared
     React.useEffect(() => {
         setActiveItem(currentQuery || "");
     }, [currentQuery]);
@@ -28,6 +31,7 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
         setActiveItem("");
         setFilterSearch("");
         setIsSearchingHistory(false);
+        setEditingId(null);
         onNewChat();
         if (typeof window !== "undefined" && window.innerWidth <= 768 && onToggle) {
             onToggle();
@@ -49,13 +53,24 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
         }
     };
 
+    const handleCommitRename = () => {
+        if (editingId && editingValue.trim()) {
+            renameHistoryItem?.(editingId, editingValue.trim());
+        }
+        setEditingId(null);
+        setEditingValue("");
+    };
+
     const topMenuItems = [
         { id: "new", label: "New chat", icon: SquarePen, action: handleNewChat },
     ];
 
-    const filteredHistory = history.filter((item) =>
-        item.query.toLowerCase().includes(filterSearch.toLowerCase())
-    );
+    const filteredHistory = history.filter((item) => {
+        const displayLabel = (item.title || item.query || "").toLowerCase();
+        const rawQuery = (item.query || "").toLowerCase();
+        const term = filterSearch.toLowerCase();
+        return displayLabel.includes(term) || rawQuery.includes(term);
+    });
 
     return (
         <>
@@ -138,36 +153,71 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                             </div>
                         ) : (
                             filteredHistory.map((item) => {
+                                const displayTitle = item.title || item.query;
                                 const isSelected = activeItem === item.query || currentQuery === item.query;
+                                const isEditing = editingId === item.id;
+                                const isMenuActive = menuState.item?.id === item.id;
+
                                 return (
                                     <div
                                         key={item.id}
-                                        className={`gpt-recent-item ${isSelected ? "active" : ""}`}
+                                        className={`gpt-recent-item ${isSelected ? "active" : ""} ${isMenuActive ? "menu-open" : ""}`}
                                         onClick={() => {
+                                            if (isEditing) return;
                                             setActiveItem(item.query);
                                             onSelectChat(item.query, item.language, item.mode, item);
                                             if (typeof window !== "undefined" && window.innerWidth <= 768 && onToggle) {
                                                 onToggle();
                                             }
                                         }}
-                                        title={item.query}
+                                        title={displayTitle}
                                     >
                                         <div className="gpt-recent-left">
-                                            <MessageSquare size={13} strokeWidth={1.75} className="gpt-recent-icon" />
-                                            <span className="gpt-recent-text">{item.query}</span>
+                                            {item.pinned ? (
+                                                <Pin size={12.5} strokeWidth={2} className="gpt-recent-pin-icon" />
+                                            ) : (
+                                                <MessageSquare size={13} strokeWidth={1.75} className="gpt-recent-icon" />
+                                            )}
+
+                                            {isEditing ? (
+                                                <input
+                                                    type="text"
+                                                    className="gpt-recent-rename-input"
+                                                    value={editingValue}
+                                                    onChange={(e) => setEditingValue(e.target.value)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    onBlur={handleCommitRename}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === "Enter") {
+                                                            e.preventDefault();
+                                                            handleCommitRename();
+                                                        } else if (e.key === "Escape") {
+                                                            setEditingId(null);
+                                                            setEditingValue("");
+                                                        }
+                                                    }}
+                                                    autoFocus
+                                                />
+                                            ) : (
+                                                <span className="gpt-recent-text">{displayTitle}</span>
+                                            )}
                                         </div>
-                                        <button
-                                            type="button"
-                                            className="gpt-recent-delete"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setPendingDeleteItem(item);
-                                            }}
-                                            title="Delete chat"
-                                            aria-label={`Delete chat ${item.query}`}
-                                        >
-                                            <Trash2 size={13} strokeWidth={1.85} />
-                                        </button>
+
+                                        {!isEditing && (
+                                            <button
+                                                type="button"
+                                                className="gpt-recent-more-btn"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    const rect = e.currentTarget.getBoundingClientRect();
+                                                    setMenuState({ item, anchorRect: rect });
+                                                }}
+                                                title="Conversation options"
+                                                aria-label={`Options for ${displayTitle}`}
+                                            >
+                                                <MoreHorizontal size={15} strokeWidth={2} />
+                                            </button>
+                                        )}
                                     </div>
                                 );
                             })
@@ -179,11 +229,41 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                 <UserProfileMenu variant="sidebar" onSelectHistory={onSelectChat} />
             </aside>
 
+            {/* ChatGPT-style 3-dots Floating Popover Menu */}
+            <ConversationActionMenu
+                isOpen={Boolean(menuState.item)}
+                anchorRect={menuState.anchorRect}
+                isPinned={Boolean(menuState.item?.pinned)}
+                onClose={() => setMenuState({ item: null, anchorRect: null })}
+                onPinToggle={() => {
+                    if (menuState.item) {
+                        togglePinHistoryItem?.(menuState.item.id);
+                    }
+                }}
+                onRename={() => {
+                    if (menuState.item) {
+                        setEditingId(menuState.item.id);
+                        setEditingValue(menuState.item.title || menuState.item.query);
+                    }
+                }}
+                onCopy={() => {
+                    if (menuState.item && typeof navigator !== "undefined" && navigator.clipboard) {
+                        const textToCopy = menuState.item.result?.answer || menuState.item.query;
+                        void navigator.clipboard.writeText(textToCopy);
+                    }
+                }}
+                onDelete={() => {
+                    if (menuState.item) {
+                        setPendingDeleteItem(menuState.item);
+                    }
+                }}
+            />
+
             {/* ChatGPT-style Red Delete Confirmation Modal */}
             <DeleteChatModal
                 isOpen={Boolean(pendingDeleteItem)}
                 title="Delete chat?"
-                itemLabel={pendingDeleteItem?.query}
+                itemLabel={pendingDeleteItem?.title || pendingDeleteItem?.query}
                 confirmLabel="Delete"
                 onCancel={() => setPendingDeleteItem(null)}
                 onConfirm={handleConfirmDelete}

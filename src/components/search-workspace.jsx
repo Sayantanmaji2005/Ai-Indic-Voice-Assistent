@@ -23,6 +23,7 @@ import {
     Layers,
     LoaderCircle,
     Mic,
+    MoreHorizontal,
     Newspaper,
     PanelLeftClose,
     Pause,
@@ -54,6 +55,8 @@ import { useAuth } from "@/lib/auth-context";
 import { UserProfileMenu } from "@/components/user-profile-menu";
 import { ChatGptSidebar } from "@/components/chatgpt-sidebar";
 import { LanguageSelectDropdown } from "@/components/language-select-dropdown";
+import { ConversationActionMenu } from "@/components/conversation-action-menu";
+import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
 const modes = [
     { id: "ai", label: "AI Super Search", desc: "Synthesized multi-source answer", icon: Sparkles },
@@ -139,7 +142,15 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             }
         }
     };
-    const { user, addToHistory, history, isAuthenticated, openAuthModal } = useAuth();
+    const { user, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
+    const [convMenuAnchor, setConvMenuAnchor] = useState(null);
+    const [pendingDeleteActiveChat, setPendingDeleteActiveChat] = useState(null);
+
+    const activeHistoryItem = useMemo(() => {
+        const lookup = (result?.query || query || "").trim().toLowerCase();
+        if (!lookup) return null;
+        return history.find((item) => item.query.trim().toLowerCase() === lookup) || null;
+    }, [history, query, result?.query]);
     const timeGreeting = useMemo(() => {
         const hr = new Date().getHours();
         if (hr < 12) return "Good morning";
@@ -338,6 +349,17 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             <button type="button" onClick={handleGoHome} className="help-button" title="Home - Return to Landing Page" aria-label="Home">
               <Home size={14} strokeWidth={1.75} className="black-outline-icon"/> Home
             </button>
+            {(result || activeHistoryItem) && (
+              <button
+                type="button"
+                className="topbar-conv-menu-btn"
+                onClick={(e) => setConvMenuAnchor(e.currentTarget.getBoundingClientRect())}
+                title="Conversation options (Pin, Copy, Delete)"
+                aria-label="Conversation options"
+              >
+                <MoreHorizontal size={16} strokeWidth={2} />
+              </button>
+            )}
             <UserProfileMenu variant="topbar" onSelectHistory={handleSelectHistory}/>
           </div>
         </header>
@@ -642,6 +664,42 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             </div>
           </div>
         </div>)}
+
+      {/* Active Conversation Topbar 3-Dots Context Menu */}
+      <ConversationActionMenu
+        isOpen={Boolean(convMenuAnchor)}
+        anchorRect={convMenuAnchor}
+        isPinned={Boolean(activeHistoryItem?.pinned)}
+        onClose={() => setConvMenuAnchor(null)}
+        onPinToggle={activeHistoryItem ? () => togglePinHistoryItem?.(activeHistoryItem.id) : undefined}
+        onCopy={() => {
+          const textToCopy = result?.answer || query || "";
+          if (textToCopy) handleCopy(textToCopy);
+        }}
+        onDelete={() => {
+          if (activeHistoryItem) {
+            setPendingDeleteActiveChat(activeHistoryItem);
+          } else {
+            newConversation();
+          }
+        }}
+      />
+
+      {/* Active Conversation ChatGPT-style Red Delete Confirmation Modal */}
+      <DeleteChatModal
+        isOpen={Boolean(pendingDeleteActiveChat)}
+        title="Delete chat?"
+        itemLabel={pendingDeleteActiveChat?.title || pendingDeleteActiveChat?.query}
+        confirmLabel="Delete"
+        onCancel={() => setPendingDeleteActiveChat(null)}
+        onConfirm={() => {
+          if (pendingDeleteActiveChat) {
+            deleteHistoryItem?.(pendingDeleteActiveChat.id);
+            setPendingDeleteActiveChat(null);
+            newConversation();
+          }
+        }}
+      />
     </main>);
 });
 function BrandMark({ onReturnHome }) {
