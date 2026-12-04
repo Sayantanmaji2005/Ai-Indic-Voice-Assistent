@@ -661,7 +661,10 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
         <div className="editorial-container editorial-hero-content">
           <h1 className="editorial-display-xl editorial-hero-title">
             Every Voice Has a Question.<br />
-            INDICA Has the Answer.
+            <span className="hero-brand-wordmark">
+              Indic<span className="wordmark-highlight">a</span>
+            </span>{" "}
+            Has the Answer.
           </h1>
 
           <p className="editorial-hero-subtitle">

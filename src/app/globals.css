@@ -12247,6 +12247,17 @@ input {
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
 }
 
+.hero-brand-wordmark {
+  font-family: "Unbounded", "Righteous", "Syne", sans-serif;
+  font-weight: 800;
+  font-size: 0.84em;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1;
+}
+
 .editorial-hero-subtitle {
   font-size: clamp(17px, 2.2vw, 21px);
   line-height: 1.5;
