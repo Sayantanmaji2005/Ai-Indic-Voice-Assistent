@@ -11,8 +11,8 @@ const ORB_PARTICLES = (() => {
     const pts = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-    // Core & flowing holographic shell particles (840 crisp points — ultra fast 120fps)
-    const shellCount = 840;
+    // Core & flowing holographic shell particles (980 crisp points — dense on larger sphere at 120fps)
+    const shellCount = 980;
     for (let i = 0; i < shellCount; i++) {
         const y = 1 - (i / (shellCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
@@ -25,15 +25,15 @@ const ORB_PARTICLES = (() => {
             z,
             lat: Math.asin(y),
             lon: theta % (Math.PI * 2),
-            size: i % 11 === 0 ? 3.2 : i % 3 === 0 ? 2.3 : 1.7,
+            size: i % 11 === 0 ? 3.8 : i % 3 === 0 ? 2.75 : 2.05,
             phase: (i * 0.37) % (Math.PI * 2),
             isHalo: false,
             hueMix: (i % 7) / 6,
         });
     }
 
-    // Outer ambient stardust around rim (140 points)
-    const haloCount = 140;
+    // Outer ambient stardust around rim (160 points)
+    const haloCount = 160;
     for (let j = 0; j < haloCount; j++) {
         const y = 1 - (j / (haloCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
@@ -99,16 +99,16 @@ function IndicaFullStageOrbCanvas({
             }
 
             let cx = w / 2;
-            let cy = h < 700 ? 175 : 210;
-            let baseR = Math.min(w, h) * (w <= 640 ? 0.22 : 0.148);
-            baseR = Math.max(88, Math.min(132, baseR));
+            let cy = h < 700 ? 195 : 235;
+            let baseR = Math.min(w, h) * (w <= 640 ? 0.28 : 0.21);
+            baseR = Math.max(115, Math.min(185, baseR));
 
             if (anchorRef?.current) {
                 const rect = anchorRef.current.getBoundingClientRect();
                 if (rect.width > 0 && rect.height > 0) {
                     cx = rect.left + rect.width / 2;
                     cy = rect.top + rect.height / 2;
-                    baseR = Math.min(rect.width, rect.height) * 0.44;
+                    baseR = Math.min(rect.width, rect.height) * 0.62;
                 }
             }
 
@@ -215,10 +215,10 @@ function IndicaFullStageOrbCanvas({
 
                     const breath = Math.sin(time * (state === "speaking" ? 4.2 : 1.7)) * (state === "speaking" ? 0.04 : 0.022);
                     const dynamicScale = isMuted
-                        ? 0.78
+                        ? 0.84
                         : state === "thinking"
-                        ? 0.86 + smoothLevel * 0.17 + breath
-                        : 0.85 + smoothLevel * 0.28 + breath;
+                        ? 0.92 + smoothLevel * 0.17 + breath
+                        : 0.92 + smoothLevel * 0.26 + breath;
                     const sphereR = baseR * dynamicScale;
 
                     // Emit full-stage spreading circular particle waves radiating far behind conversation card

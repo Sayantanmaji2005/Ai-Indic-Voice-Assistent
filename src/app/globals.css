@@ -10344,7 +10344,7 @@ a {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 6px 24px 12px;
+  padding: 24px 24px 12px;
   min-height: 0;
   overflow: visible;
 }
@@ -10357,7 +10357,7 @@ a {
   flex-shrink: 0;
   width: 100%;
   max-width: 720px;
-  margin: 0 auto 6px;
+  margin: 0 auto 14px;
   overflow: visible;
   position: relative;
   z-index: 4;
@@ -10365,8 +10365,8 @@ a {
 
 .indica-live-orb-button-wrap {
   position: relative;
-  width: 268px;
-  height: 256px;
+  width: 310px;
+  height: 292px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10883,8 +10883,8 @@ a {
     margin-bottom: 12px;
   }
   .indica-live-orb-button-wrap {
-    width: 214px;
-    height: 204px;
+    width: 238px;
+    height: 224px;
   }
   .indica-orb-bevel-ring {
     width: 120px;
@@ -11030,8 +11030,8 @@ a {
 
   /* Prominent, Majestic Microphone Living Orb */
   .indica-live-orb-button-wrap {
-    width: 208px;
-    height: 196px;
+    width: 228px;
+    height: 214px;
   }
 
   .indica-orb-bevel-ring {
@@ -11106,8 +11106,8 @@ a {
   }
 
   .indica-live-orb-button-wrap {
-    width: 186px;
-    height: 176px;
+    width: 206px;
+    height: 194px;
   }
 
   .indica-orb-bevel-ring {
