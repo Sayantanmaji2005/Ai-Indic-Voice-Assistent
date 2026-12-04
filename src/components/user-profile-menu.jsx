@@ -1,16 +1,32 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
-import { History, LogOut, MoreHorizontal, Sparkles, Trash2, } from "lucide-react";
+import { createPortal } from "react-dom";
+import { History, LogOut, MoreHorizontal, Search, Sparkles, Trash2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
     const { user, isAuthenticated, openAuthModal, logout, history, clearHistory, deleteHistoryItem } = useAuth();
     const [isOpen, setIsOpen] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [historySearch, setHistorySearch] = useState("");
     const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
     const [pendingClearAll, setPendingClearAll] = useState(false);
     const [avatarError, setAvatarError] = useState(false);
     const menuRef = useRef(null);
+
+    useEffect(() => {
+        if (!showHistoryModal) {
+            setHistorySearch("");
+            return;
+        }
+        const onKeyDown = (e) => {
+            if (e.key === "Escape" && !pendingDeleteItem && !pendingClearAll) {
+                setShowHistoryModal(false);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [showHistoryModal, pendingDeleteItem, pendingClearAll]);
 
     useEffect(() => {
         setAvatarError(false);
@@ -147,50 +163,143 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
           </button>
         </div>)}
 
-      {showHistoryModal && (<div className="auth-modal-overlay" onClick={() => setShowHistoryModal(false)}>
+      {showHistoryModal && typeof document !== "undefined" && createPortal(
+        <div
+          className="history-modal-overlay"
+          onClick={() => setShowHistoryModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manage-history-modal-title"
+        >
           <div className="history-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="history-header">
               <div className="history-title-block">
-                <History size={18}/>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 16 }}>Search History</h3>
-                  <small style={{ color: "#5a7266", fontSize: "11px", display: "block", marginTop: 2 }}>
+                <div className="history-icon-badge">
+                  <History size={18} />
+                </div>
+                <div className="history-title-meta">
+                  <div className="history-title-row">
+                    <h3 id="manage-history-modal-title">Manage Chat History</h3>
+                    {history.length > 0 && (
+                      <span className="history-count-pill">{history.length}</span>
+                    )}
+                  </div>
+                  <small className="history-account-sub">
                     {user?.email ? `Account: ${user.email}` : "Guest Session"}
                   </small>
                 </div>
               </div>
               <div className="history-header-actions">
-                {history.length > 0 && (<button className="clear-history-btn" onClick={() => setPendingClearAll(true)}>
-                    <Trash2 size={13}/> Clear account history
-                  </button>)}
-                <button className="auth-modal-close" onClick={() => setShowHistoryModal(false)}>
-                  ✕
+                {history.length > 0 && (
+                  <button
+                    type="button"
+                    className="clear-history-btn"
+                    onClick={() => setPendingClearAll(true)}
+                  >
+                    <Trash2 size={13} />
+                    <span>Clear all</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="history-close-btn"
+                  onClick={() => setShowHistoryModal(false)}
+                  aria-label="Close chat history"
+                >
+                  <X size={16} />
                 </button>
               </div>
             </div>
 
+            {history.length > 0 && (
+              <div className="history-search-wrap">
+                <Search size={14} className="history-search-icon" />
+                <input
+                  type="text"
+                  className="history-search-input"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search past conversations..."
+                  aria-label="Filter chat history"
+                />
+                {historySearch && (
+                  <button
+                    type="button"
+                    className="history-search-clear"
+                    onClick={() => setHistorySearch("")}
+                    aria-label="Clear search filter"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="history-list">
-              {history.length === 0 ? (<div className="history-empty">
-                  <p>No search history yet. Try searching in any Indian language!</p>
-                </div>) : (history.map((item) => (<div key={item.id} className="history-row">
-                    <div className="history-query-content" onClick={() => {
-                    setShowHistoryModal(false);
-                    onSelectHistory?.(item.query, item.language, item.mode, item);
-                }}>
-                      <span className="history-lang-tag">{item.language.toUpperCase()}</span>
-                      <strong className="history-text">{item.query}</strong>
-                      <small className="history-time">{new Date(item.timestamp).toLocaleDateString()}</small>
+              {(() => {
+                const needle = historySearch.trim().toLowerCase();
+                const filteredHistory = needle
+                  ? history.filter((item) =>
+                      String(item?.query || "").toLowerCase().includes(needle)
+                    )
+                  : history;
+
+                if (history.length === 0) {
+                  return (
+                    <div className="history-empty">
+                      <History size={26} strokeWidth={1.6} />
+                      <p>No search history yet. Try asking or speaking in any Indian language!</p>
                     </div>
-                    <button className="history-delete-item" onClick={(e) => {
-                    e.stopPropagation();
-                    setPendingDeleteItem(item);
-                }} title="Delete entry">
-                      <Trash2 size={13}/>
+                  );
+                }
+
+                if (filteredHistory.length === 0) {
+                  return (
+                    <div className="history-empty">
+                      <Search size={24} strokeWidth={1.6} />
+                      <p>No chats match &ldquo;{historySearch}&rdquo;</p>
+                    </div>
+                  );
+                }
+
+                return filteredHistory.map((item) => (
+                  <div key={item.id} className="history-row">
+                    <button
+                      type="button"
+                      className="history-query-content"
+                      onClick={() => {
+                        setShowHistoryModal(false);
+                        onSelectHistory?.(item.query, item.language, item.mode, item);
+                      }}
+                    >
+                      <span className="history-lang-tag">
+                        {String(item.language || "auto").toUpperCase()}
+                      </span>
+                      <span className="history-text">{item.query}</span>
+                      <small className="history-time">
+                        {item.timestamp ? new Date(item.timestamp).toLocaleDateString() : ""}
+                      </small>
                     </button>
-                  </div>)))}
+                    <button
+                      type="button"
+                      className="history-delete-item"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPendingDeleteItem(item);
+                      }}
+                      title="Delete chat"
+                      aria-label={`Delete ${item.query}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ));
+              })()}
             </div>
           </div>
-        </div>)}
+        </div>,
+        document.body
+      )}
 
       <DeleteChatModal
         isOpen={Boolean(pendingDeleteItem) || pendingClearAll}
