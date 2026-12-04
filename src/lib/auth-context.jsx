@@ -38,9 +38,22 @@ function writeDeletedMarkers(user, markerSet) {
     }
 }
 
+function compactAttachment(att) {
+    if (!att || typeof att !== "object" || !att.name) return undefined;
+    const rawPreview = att.previewUrl || (typeof att.data === "string" && String(att.type || "").startsWith("image/") ? att.data : undefined);
+    const safePreview = typeof rawPreview === "string" && rawPreview.length <= 120000 ? rawPreview : undefined;
+    return {
+        name: String(att.name).slice(0, 180),
+        type: String(att.type || "application/octet-stream").slice(0, 120),
+        ...(att.size ? { size: Number(att.size) } : {}),
+        ...(safePreview ? { previewUrl: safePreview, data: safePreview } : {}),
+    };
+}
+
 function compactResultSnapshot(resultData) {
     if (!resultData || typeof resultData !== "object") return undefined;
     try {
+        const compactedFile = compactAttachment(resultData.attachedFile);
         return {
             query: resultData.query || "",
             language: resultData.language || "auto",
@@ -55,6 +68,12 @@ function compactResultSnapshot(resultData) {
             reasoningSummary: typeof resultData.reasoningSummary === "string" ? resultData.reasoningSummary.slice(0, 2000) : "",
             reasoningSteps: Array.isArray(resultData.reasoningSteps) ? resultData.reasoningSteps.slice(0, 10) : [],
             images: Array.isArray(resultData.images) ? resultData.images.slice(0, 6) : [],
+            ...(compactedFile ? { attachedFile: compactedFile } : {}),
+            ...(resultData.documentCategory ? { documentCategory: resultData.documentCategory } : {}),
+            ...(typeof resultData.extractedOcrText === "string" && resultData.extractedOcrText.trim()
+                ? { extractedOcrText: resultData.extractedOcrText.slice(0, 8000) }
+                : {}),
+            ...(resultData.ocrSource ? { ocrSource: resultData.ocrSource } : {}),
             keyFacts: Array.isArray(resultData.keyFacts)
                 ? resultData.keyFacts.slice(0, 8).map((f) => ({
                     label: f?.label || "",
@@ -87,23 +106,27 @@ function compactMessagesForStorage(messages) {
     const clean = messages
         .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
         .slice(-40)
-        .map((m) => ({
-            role: m.role,
-            content: m.content.slice(0, 6000),
-            timestamp: m.timestamp || Date.now(),
-            ...(m.language ? { language: m.language } : {}),
-            ...(Array.isArray(m.sources) && m.sources.length > 0
-                ? {
-                    sources: m.sources.slice(0, 5).map((s) => ({
-                        id: s.id,
-                        title: s.title,
-                        publisher: s.publisher,
-                        url: s.url,
-                    })),
-                }
-                : {}),
-            ...(m.result ? { result: m.result } : {}),
-        }));
+        .map((m) => {
+            const att = compactAttachment(m.attachment);
+            return {
+                role: m.role,
+                content: m.content.slice(0, 6000),
+                timestamp: m.timestamp || Date.now(),
+                ...(m.language ? { language: m.language } : {}),
+                ...(att ? { attachment: att } : {}),
+                ...(Array.isArray(m.sources) && m.sources.length > 0
+                    ? {
+                        sources: m.sources.slice(0, 5).map((s) => ({
+                            id: s.id,
+                            title: s.title,
+                            publisher: s.publisher,
+                            url: s.url,
+                        })),
+                    }
+                    : {}),
+                ...(m.result ? { result: compactResultSnapshot(m.result) } : {}),
+            };
+        });
     return clean.length > 0 ? clean : undefined;
 }
 
@@ -114,6 +137,7 @@ function buildSyncMetadataList(items) {
             content: msg.content,
             timestamp: msg.timestamp,
             ...(msg.language ? { language: msg.language } : {}),
+            ...(msg.attachment ? { attachment: { name: msg.attachment.name, type: msg.attachment.type, ...(msg.attachment.size ? { size: msg.attachment.size } : {}) } } : {}),
             ...(msg.sources ? { sources: msg.sources } : {}),
         }));
         return {
@@ -201,10 +225,19 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
             : (existing.pinned !== undefined ? Boolean(existing.pinned) : Boolean(item.pinned));
         const resolvedType = item.type || existing.type;
         const existingMsgs = existing.messages;
-        const resolvedMsgs =
-            incomingMsgs && (!existingMsgs || incomingMsgs.length >= existingMsgs.length)
-                ? incomingMsgs
-                : existingMsgs;
+        const resolvedMsgs = !existingMsgs
+            ? incomingMsgs
+            : !incomingMsgs
+            ? existingMsgs
+            : (incomingMsgs.length > existingMsgs.length
+                ? incomingMsgs.map((im, idx) => ({
+                    ...im,
+                    ...(existingMsgs[idx]?.result && !im.result ? { result: existingMsgs[idx].result } : {}),
+                    ...(existingMsgs[idx]?.attachment?.previewUrl && im.attachment && !im.attachment.previewUrl
+                        ? { attachment: { ...im.attachment, previewUrl: existingMsgs[idx].attachment.previewUrl, data: existingMsgs[idx].attachment.previewUrl } }
+                        : {}),
+                }))
+                : existingMsgs);
 
         map.set(dedupeKey, {
             id: incomingNewer ? (item.id || existing.id) : existing.id,
@@ -464,7 +497,7 @@ export function AuthProvider({ children }) {
             .catch(() => {});
     }, [user]);
 
-    const addToHistory = useCallback((query, language, mode, resultData = null, existingChatId = null) => {
+    const addToHistory = useCallback((query, language, mode, resultData = null, existingChatId = null, attachmentSnapshot = null) => {
         const cleanQuery = String(query || "").trim();
         if (!cleanQuery) return null;
 
@@ -474,10 +507,17 @@ export function AuthProvider({ children }) {
         writeDeletedMarkers(user, deletedMarkers);
 
         const compactResult = compactResultSnapshot(resultData);
+        const userAtt = compactAttachment(attachmentSnapshot || compactResult?.attachedFile);
         const now = Date.now();
         const assistantAnswer = compactResult?.answer || compactResult?.executiveSummary || "";
         const turnMessages = [
-            { role: "user", content: cleanQuery, timestamp: now, language: language || "auto" },
+            {
+                role: "user",
+                content: cleanQuery,
+                timestamp: now,
+                language: language || "auto",
+                ...(userAtt ? { attachment: userAtt } : {}),
+            },
             ...(assistantAnswer
                 ? [{
                     role: "assistant",

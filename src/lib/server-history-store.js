@@ -87,27 +87,40 @@ export async function getUserHistory(emailOrId) {
     return Array.isArray(all[key]) ? all[key] : [];
 }
 
+function sanitizeAttachmentMeta(att) {
+    if (!att || typeof att !== "object" || !att.name) return undefined;
+    return {
+        name: String(att.name).slice(0, 180),
+        type: String(att.type || "application/octet-stream").slice(0, 120),
+        ...(att.size ? { size: Number(att.size) } : {}),
+    };
+}
+
 function sanitizeMessages(messages) {
     if (!Array.isArray(messages)) return undefined;
     const clean = messages
         .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
         .slice(-40)
-        .map((m) => ({
-            role: m.role,
-            content: m.content.slice(0, 6000),
-            timestamp: m.timestamp || Date.now(),
-            ...(m.language ? { language: m.language } : {}),
-            ...(Array.isArray(m.sources) && m.sources.length > 0
-                ? {
-                    sources: m.sources.slice(0, 5).map((s) => ({
-                        id: s.id,
-                        title: s.title,
-                        publisher: s.publisher,
-                        url: s.url,
-                    })),
-                }
-                : {}),
-        }));
+        .map((m) => {
+            const attMeta = sanitizeAttachmentMeta(m.attachment);
+            return {
+                role: m.role,
+                content: m.content.slice(0, 6000),
+                timestamp: m.timestamp || Date.now(),
+                ...(m.language ? { language: m.language } : {}),
+                ...(attMeta ? { attachment: attMeta } : {}),
+                ...(Array.isArray(m.sources) && m.sources.length > 0
+                    ? {
+                        sources: m.sources.slice(0, 5).map((s) => ({
+                            id: s.id,
+                            title: s.title,
+                            publisher: s.publisher,
+                            url: s.url,
+                        })),
+                    }
+                    : {}),
+            };
+        });
     return clean.length > 0 ? clean : undefined;
 }
 

@@ -364,39 +364,37 @@ const TRUST_PILLARS = [
 ];
 
 const CODE_EXAMPLES = {
-  python: `import indica
+  javascript: `// Call Indica's Next.js Live Voice Chat API from the browser
+const response = await fetch("/api/live-chat", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    query: "आज शाम के 5 बजे मीटिंग की याद दिलाना",
+    language: "hi-IN",
+    history: []
+  }),
+});
 
-# Initialize high-speed Indic Voice client
-client = indica.VoiceClient(api_key="ind_live_...")
+const { answer, language } = await response.json();
+console.log("Indica replied:", answer, language);`,
+  node: `// Server-side grounded search + document/Indic synthesis
+const res = await fetch("https://your-domain.com/api/search", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    query: "আজকের আবহাওয়া ও সংবাদ সংক্ষেপ",
+    language: "bn-IN",
+    mode: "ai"
+  }),
+});
 
-# Stream natural Hindi or Bengali response in <180ms
-stream = client.speak(
-    prompt="आज शाम के 5 बजे राहुल से मीटिंग सेट कर दो",
-    language="hi-IN",
-    voice="arjun-warm",
-    stream=True
-)
-
-for audio_chunk in stream:
-    audio_player.play(audio_chunk)`,
-  node: `import { IndicaClient } from "@indica/ai";
-
-const indica = new IndicaClient({ apiKey: process.env.INDICA_API_KEY });
-
-// Realtime Indic Voice interaction session
-const session = await indica.voice.startSession({
-  language: "bn-IN", // Bengali
-  mode: "hands-free",
-  onTranscription: (text) => console.log("User said:", text),
-  onSpeech: (audio) => playSpeaker(audio),
-});`,
-  curl: `curl https://api.indica.ai/v1/voice/converse \\
-  -H "Authorization: Bearer ind_live_..." \\
+const data = await res.json();
+console.log(data.answer, data.sources);`,
+  curl: `curl -X POST https://your-domain.com/api/tts \\
   -H "Content-Type: application/json" \\
   -d '{
-    "query": "இன்றைய செய்தி சுருக்கம்",
-    "language": "ta-IN",
-    "return_audio": true
+    "text": "வணக்கம்! இன்று உங்களுக்கு எப்படி உதவலாம்?",
+    "language": "ta-IN"
   }'`,
 };
 
@@ -463,7 +461,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const { isSpeaking: isPlayingAudio, speak, stopAudio } = useAudioPlayer();
 
   const [selectedPromptIdx, setSelectedPromptIdx] = useState(0);
-  const [activeCodeTab, setActiveCodeTab] = useState("python");
+  const [activeCodeTab, setActiveCodeTab] = useState("javascript");
   const [copiedCode, setCopiedCode] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1211,7 +1209,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           <div className="editorial-code-block scroll-reveal">
             <div className="editorial-code-header">
               <div className="editorial-code-tabs">
-                {["python", "node", "curl"].map((tab) => (
+                {["javascript", "node", "curl"].map((tab) => (
                   <button
                     key={tab}
                     type="button"

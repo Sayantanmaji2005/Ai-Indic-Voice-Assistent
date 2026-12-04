@@ -1,6 +1,6 @@
 "use client";
 import React, { useState } from "react";
-import { AudioWaveform, MessageSquare, MoreHorizontal, PanelLeftClose, Pin, Search, SquarePen, X } from "lucide-react";
+import { AudioWaveform, FileText, Image as ImageIcon, MessageSquare, MoreHorizontal, PanelLeftClose, Pin, Search, SquarePen, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { UserProfileMenu } from "@/components/user-profile-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
@@ -161,6 +161,9 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                                 const isEditing = editingId === item.id;
                                 const isMenuActive = menuState.item?.id === item.id;
                                 const isLiveThread = item.type === "live" || String(item.id || "").startsWith("live_");
+                                const itemAttachment = item.result?.attachedFile || item.messages?.find((m) => m.attachment)?.attachment;
+                                const isPhotoThread = Boolean(itemAttachment && String(itemAttachment.type || "").startsWith("image/"));
+                                const isDocThread = Boolean(itemAttachment && !isPhotoThread);
 
                                 return (
                                     <div
@@ -174,13 +177,17 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                                                 onToggle();
                                             }
                                         }}
-                                        title={isLiveThread ? `Live Voice: ${displayTitle}` : displayTitle}
+                                        title={isLiveThread ? `Live Voice: ${displayTitle}` : itemAttachment ? `${displayTitle} (${itemAttachment.name})` : displayTitle}
                                     >
                                         <div className="gpt-recent-left">
                                             {item.pinned ? (
                                                 <Pin size={12.5} strokeWidth={2} className="gpt-recent-pin-icon" />
                                             ) : isLiveThread ? (
                                                 <AudioWaveform size={13.5} strokeWidth={1.9} className="gpt-recent-live-icon" />
+                                            ) : isPhotoThread ? (
+                                                <ImageIcon size={13} strokeWidth={1.9} className="gpt-recent-doc-icon" />
+                                            ) : isDocThread ? (
+                                                <FileText size={13} strokeWidth={1.9} className="gpt-recent-doc-icon" />
                                             ) : (
                                                 <MessageSquare size={13} strokeWidth={1.75} className="gpt-recent-icon" />
                                             )}

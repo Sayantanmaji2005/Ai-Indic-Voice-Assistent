@@ -58,6 +58,46 @@ import { LanguageSelectDropdown } from "@/components/language-select-dropdown";
 import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
+async function compressImageThumbnail(dataUrl, maxDim = 480, quality = 0.72) {
+    if (typeof window === "undefined" || !dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
+        return undefined;
+    }
+    return new Promise((resolve) => {
+        const img = new window.Image();
+        img.onload = () => {
+            try {
+                let { width, height } = img;
+                if (width > maxDim || height > maxDim) {
+                    const ratio = Math.min(maxDim / width, maxDim / height);
+                    width = Math.max(1, Math.round(width * ratio));
+                    height = Math.max(1, Math.round(height * ratio));
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                    resolve(undefined);
+                    return;
+                }
+                ctx.drawImage(img, 0, 0, width, height);
+                resolve(canvas.toDataURL("image/jpeg", quality));
+            } catch {
+                resolve(undefined);
+            }
+        };
+        img.onerror = () => resolve(undefined);
+        img.src = dataUrl;
+    });
+}
+
+function formatReadableFileSize(bytes) {
+    if (!bytes || bytes <= 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 const modes = [
     { id: "ai", label: "AI Super Search", desc: "Synthesized multi-source answer", icon: Sparkles },
     { id: "web", label: "Web Evidence", desc: "Real-time live internet sources", icon: Globe2 },
@@ -210,24 +250,52 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     data: fileToAnalyze.data,
                 } : undefined,
             });
-            const historyTitle = trimmed || `[Attached] ${fileToAnalyze?.name || "Uploaded photo"}`;
+            // Prepare compact attachment snapshot (compressed photo thumbnail or PDF/doc metadata) for safe history
+            let attachmentSnapshot = null;
+            if (fileToAnalyze) {
+                const isImg = String(fileToAnalyze.type || "").startsWith("image/");
+                const compressedThumb = isImg ? await compressImageThumbnail(fileToAnalyze.data) : undefined;
+                attachmentSnapshot = {
+                    name: fileToAnalyze.name,
+                    type: fileToAnalyze.type || "application/octet-stream",
+                    size: fileToAnalyze.size || 0,
+                    ...(compressedThumb ? { previewUrl: compressedThumb, data: compressedThumb } : {}),
+                };
+            }
+
+            const archivedResult = attachmentSnapshot
+                ? { ...data, attachedFile: { ...(data.attachedFile || {}), ...attachmentSnapshot } }
+                : data;
+
+            const historyTitle = trimmed || `${fileToAnalyze?.name || "Uploaded document"}`;
             const targetChatId = overrideChatId || activeChatId;
-            const savedChatId = addToHistory(historyTitle, data.language, nextMode, data, targetChatId);
+            const savedChatId = addToHistory(historyTitle, data.language, nextMode, archivedResult, targetChatId, attachmentSnapshot);
             if (savedChatId) setActiveChatId(savedChatId);
+
+            // Clear pending file from search input bar after sending
+            if (fileToAnalyze && fileToAnalyze === attachedFile) {
+                setAttachedFile(null);
+            }
 
             // If user is continuing a multi-turn thread (e.g. Live Voice or multi-turn chat), append cleanly to thread
             if (targetChatId && activeMessages.length > 0 && !overrideChatId) {
                 const now = Date.now();
                 const appended = [
                     ...activeMessages,
-                    { role: "user", content: historyTitle, timestamp: now, language: data.language },
+                    {
+                        role: "user",
+                        content: historyTitle,
+                        timestamp: now,
+                        language: data.language,
+                        ...(attachmentSnapshot ? { attachment: attachmentSnapshot } : {}),
+                    },
                     {
                         role: "assistant",
                         content: data.answer || data.executiveSummary || "",
                         timestamp: now + 1,
                         language: data.language,
                         sources: Array.isArray(data.sources) ? data.sources : [],
-                        result: data,
+                        result: archivedResult,
                     },
                 ];
                 setActiveMessages(appended);
@@ -740,6 +808,35 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                       {isUser ? (
                         <div className="saved-user-bubble">
                           <span className="saved-turn-label">You</span>
+                          {msg.attachment && (
+                            String(msg.attachment.type || "").startsWith("image/") && (msg.attachment.previewUrl || msg.attachment.data) ? (
+                              <div className="saved-user-attachment-img-wrap">
+                                <img
+                                  src={msg.attachment.previewUrl || msg.attachment.data}
+                                  alt={msg.attachment.name || "Uploaded photo"}
+                                  className="saved-user-attachment-img"
+                                />
+                                <span className="saved-user-attachment-caption">{msg.attachment.name}</span>
+                              </div>
+                            ) : (
+                              <div className="saved-user-file-chip">
+                                <span className="saved-file-chip-icon">
+                                  <FileText size={14} strokeWidth={2} />
+                                </span>
+                                <div className="saved-file-chip-meta">
+                                  <span className="saved-file-chip-name">{msg.attachment.name || "Uploaded document"}</span>
+                                  <span className="saved-file-chip-sub">
+                                    {String(msg.attachment.type || "").includes("pdf")
+                                      ? "PDF Document"
+                                      : String(msg.attachment.type || "").startsWith("image/")
+                                      ? "Photo Attachment"
+                                      : "Document"}
+                                    {msg.attachment.size ? ` • ${formatReadableFileSize(msg.attachment.size)}` : ""}
+                                  </span>
+                                </div>
+                              </div>
+                            )
+                          )}
                           <p className="saved-user-text">{msg.content}</p>
                         </div>
                       ) : (
@@ -748,6 +845,12 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                             <div className="saved-assistant-brand">
                               <Sparkles size={14} className="text-[#d35b37]" />
                               <span>{isLiveSessionView ? "Indica Live" : "Indica"}</span>
+                              {msg.result?.documentCategory && (
+                                <span className="saved-doc-category-pill">
+                                  <FileText size={11} />
+                                  <span>{msg.result.documentCategory.replace(/_/g, " ")}</span>
+                                </span>
+                              )}
                             </div>
                             <div className="saved-assistant-actions">
                               <button
