@@ -10108,8 +10108,8 @@ a {
   height: 100dvh;
   max-height: 100dvh;
   z-index: 99999;
-  background: #faf9f6;
-  color: #0b252a;
+  background: radial-gradient(circle at 50% 34%, #0a205c 0%, #040d29 44%, #020514 80%, #01030a 100%);
+  color: #f8fafc;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -10125,28 +10125,31 @@ a {
   to { opacity: 1; transform: scale(1) translateZ(0); }
 }
 
-/* Ambient Editorial Backdrop & Warm Dune Glow */
+/* Deep Cosmic Sapphire Atmospheric Aura */
 .indica-live-ambient-backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 28%, rgba(211, 91, 55, 0.08) 0%, rgba(11, 37, 42, 0.03) 50%, transparent 75%);
+  background:
+    radial-gradient(circle at 50% 34%, rgba(37, 99, 235, 0.28) 0%, rgba(56, 189, 248, 0.1) 32%, rgba(2, 6, 23, 0) 68%),
+    radial-gradient(circle at 18% 18%, rgba(99, 102, 241, 0.12) 0%, transparent 45%),
+    radial-gradient(circle at 82% 76%, rgba(14, 165, 233, 0.1) 0%, transparent 48%);
   z-index: 1;
 }
 
 .indica-live-acoustic-rings {
   position: absolute;
-  top: 30%;
+  top: 32%;
   left: 50%;
   transform: translate(-50%, -50%) translateZ(0);
-  width: 480px;
-  height: 480px;
+  width: 520px;
+  height: 520px;
   border-radius: 50%;
-  border: 1px solid rgba(11, 37, 42, 0.04);
+  border: 1px solid rgba(56, 189, 248, 0.08);
   box-shadow: 
-    0 0 0 60px rgba(11, 37, 42, 0.02),
-    0 0 0 130px rgba(11, 37, 42, 0.015),
-    0 0 0 210px rgba(11, 37, 42, 0.01);
+    0 0 0 85px rgba(37, 99, 235, 0.03),
+    0 0 0 175px rgba(56, 189, 248, 0.02),
+    0 0 0 270px rgba(99, 102, 241, 0.012);
   pointer-events: none;
   z-index: 1;
   backface-visibility: hidden;
@@ -10173,14 +10176,25 @@ a {
 .live-brand-pill {
   padding: 6px 18px;
   border-radius: 9999px;
-  background: #ffffff;
-  border: 1px solid #e1dad9;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  background: rgba(11, 22, 52, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
   transition: transform 0.15s ease, background 0.15s ease;
 }
 
+.live-brand-pill .wordmark-main {
+  color: #f8fafc;
+}
+
+.live-brand-pill .wordmark-badge {
+  background: rgba(37, 99, 235, 0.85);
+  color: #ffffff;
+}
+
 .live-brand-pill:hover {
-  background: #fbfbfb;
+  background: rgba(15, 31, 70, 0.88);
   transform: translateY(-1px);
 }
 
@@ -10188,8 +10202,10 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: #ffffff;
-  border: 1px solid #e1dad9;
+  background: rgba(11, 22, 52, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(96, 165, 250, 0.24);
   border-radius: 9999px;
   padding: 6px 16px;
   font-family: "Plus Jakarta Sans", sans-serif;
@@ -10197,34 +10213,34 @@ a {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #0b252a;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  color: #f8fafc;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
 }
 
 .indica-agent-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #059669;
-  box-shadow: 0 0 8px rgba(5, 150, 105, 0.6);
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
   animation: livePingDot 2s infinite;
 }
 
 .indica-agent-name {
   font-size: 12px;
   font-weight: 700;
-  color: #0b252a;
+  color: #f8fafc;
 }
 
 .indica-agent-sep {
-  color: #d1c7bc;
+  color: rgba(148, 163, 184, 0.45);
   font-size: 12px;
 }
 
 .indica-agent-lang {
   font-size: 11.5px;
   font-weight: 600;
-  color: #4b5563;
+  color: #93c5fd;
 }
 
 /* Top-Right Header Actions */
@@ -10244,19 +10260,21 @@ a {
   gap: 8px;
   padding: 7px 16px;
   border-radius: 9999px;
-  background: #ffffff;
-  border: 1px solid #e1dad9;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  background: rgba(11, 22, 52, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
   font-size: 12.5px;
   font-weight: 600;
-  color: #0b252a;
+  color: #f8fafc;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .indica-live-aesthetic-lang-btn:hover {
-  background: #f5ede6;
-  border-color: #0b252a;
+  background: rgba(30, 58, 138, 0.65);
+  border-color: rgba(147, 197, 253, 0.55);
 }
 
 .indica-live-aesthetic-lang-popover {
@@ -10315,10 +10333,12 @@ a {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 1px solid #e1dad9;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
-  color: #0b252a;
+  background: rgba(11, 22, 52, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  color: #f8fafc;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10327,8 +10347,8 @@ a {
 }
 
 .indica-live-aesthetic-close-btn:hover {
-  background: #0b252a;
-  border-color: #0b252a;
+  background: rgba(37, 99, 235, 0.85);
+  border-color: rgba(147, 197, 253, 0.7);
   color: #ffffff;
   transform: rotate(90deg);
 }
@@ -10387,8 +10407,8 @@ a {
 /* Center Living Acoustic Orb Wrap */
 .indica-live-orb-button-wrap {
   position: relative;
-  width: 214px;
-  height: 214px;
+  width: 288px;
+  height: 288px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10569,11 +10589,11 @@ a {
   gap: 8px;
   padding: 5px 16px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(11, 22, 52, 0.75);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(11, 37, 42, 0.08);
-  box-shadow: 0 2px 10px rgba(11, 37, 42, 0.05);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   margin-bottom: 12px;
   user-select: none;
 }
@@ -10582,12 +10602,12 @@ a {
   font-family: var(--ed-sans);
   font-size: 12px;
   font-weight: 700;
-  color: #0b252a;
+  color: #f8fafc;
   letter-spacing: 0.02em;
 }
 
 .status-badge-sep {
-  color: #c4b5a5;
+  color: rgba(148, 163, 184, 0.45);
   font-size: 12px;
 }
 
@@ -10595,12 +10615,12 @@ a {
   font-family: var(--ed-sans);
   font-size: 11px;
   font-weight: 700;
-  color: #d35b37;
+  color: #38bdf8;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
-/* Typography Headings (Didone Editorial Luxury) */
+/* Typography Headings (Didone Editorial Luxury on Cosmic Stage) */
 .indica-live-text-stack {
   text-align: center;
   flex-shrink: 0;
@@ -10610,28 +10630,29 @@ a {
   font-family: "Playfair Display", Georgia, serif;
   font-size: clamp(26px, 3.4vw, 40px);
   font-weight: 500;
-  color: #0b252a;
+  color: #f8fafc;
   letter-spacing: -0.035em;
   margin: 0 0 4px;
+  text-shadow: 0 2px 18px rgba(15, 23, 42, 0.65);
 }
 
 .editorial-serif-italic {
   font-family: "Playfair Display", Georgia, serif;
   font-style: italic;
   font-weight: 500;
-  color: #0b252a;
+  color: #60a5fa;
 }
 
 .indica-live-hero-subtitle {
   font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 13.5px;
-  color: #4b5563;
+  color: #94a3b8;
   margin: 0 auto;
   max-width: 560px;
   line-height: 1.45;
 }
 
-/* Live Dynamic Conversation Stream in Frosted Editorial Glass Card */
+/* Live Dynamic Conversation Stream in Cosmic Frosted Glass Card */
 .indica-live-dialogue-wrapper {
   width: 100%;
   max-width: 680px;
@@ -10651,12 +10672,12 @@ a {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(8, 17, 44, 0.68);
   backdrop-filter: blur(22px) saturate(160%);
   -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(11, 37, 42, 0.09);
+  border: 1px solid rgba(96, 165, 250, 0.22);
   border-radius: 22px;
-  box-shadow: 0 12px 34px -10px rgba(11, 37, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: 0 16px 42px -10px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   padding: 12px 14px;
 }
 
@@ -10716,11 +10737,11 @@ a {
 }
 
 .turn-user .turn-header {
-  color: #9a4729;
+  color: #93c5fd;
 }
 
 .turn-assistant .turn-header {
-  color: #0b252a;
+  color: #38bdf8;
 }
 
 .turn-bubble {
@@ -10733,22 +10754,22 @@ a {
 }
 
 .turn-user .turn-bubble {
-  background: #f4ede6;
-  border: 1px solid #e6d8ca;
-  color: #0b252a;
+  background: rgba(37, 99, 235, 0.28);
+  border: 1px solid rgba(96, 165, 250, 0.36);
+  color: #f8fafc;
   border-radius: 18px 18px 4px 18px;
 }
 
 .turn-assistant .turn-bubble {
-  background: #ffffff;
-  border: 1px solid rgba(11, 37, 42, 0.09);
-  color: #0b252a;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
   border-radius: 18px 18px 18px 4px;
-  box-shadow: 0 3px 10px rgba(11, 37, 42, 0.04);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
 }
 
 .is-active-turn .turn-bubble {
-  border-color: rgba(11, 37, 42, 0.25);
+  border-color: rgba(56, 189, 248, 0.45);
 }
 
 .live-instant-send-btn {
@@ -10757,7 +10778,7 @@ a {
   gap: 4px;
   padding: 2px 9px;
   border-radius: 9999px;
-  background: #0b252a;
+  background: #2563eb;
   border: none;
   color: #ffffff;
   font-size: 10px;
@@ -10769,7 +10790,7 @@ a {
 }
 
 .live-instant-send-btn:hover {
-  background: #174a52;
+  background: #3b82f6;
   transform: translateY(-0.5px);
 }
 
@@ -10784,8 +10805,8 @@ a {
   width: 6.5px;
   height: 6.5px;
   border-radius: 50%;
-  background: #0b252a;
-  opacity: 0.35;
+  background: #38bdf8;
+  opacity: 0.45;
   animation: thinkingPulse 1.2s ease-in-out infinite;
 }
 
@@ -10826,16 +10847,16 @@ a {
   gap: 8px;
   padding: 10px 14px;
   border-radius: 14px;
-  background: rgba(250, 249, 246, 0.85);
-  border: 1px dashed rgba(11, 37, 42, 0.12);
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px dashed rgba(96, 165, 250, 0.25);
   font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 12.5px;
-  color: #6b7280;
+  color: #cbd5e1;
   text-align: center;
 }
 
 .hint-icon {
-  color: #d35b37;
+  color: #38bdf8;
   flex-shrink: 0;
 }
 
@@ -10846,10 +10867,10 @@ a {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 14px;
-  background: #ffffff;
-  border: 1px solid #e1dad9;
+  background: rgba(11, 22, 52, 0.72);
+  border: 1px solid rgba(96, 165, 250, 0.24);
   border-radius: 9999px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
   flex-wrap: wrap;
 }
 
@@ -10859,7 +10880,7 @@ a {
   gap: 6px;
   font-size: 11.5px;
   font-weight: 600;
-  color: #0b252a;
+  color: #e2e8f0;
 }
 
 .indica-live-workspace-jump-btn {
@@ -10868,8 +10889,8 @@ a {
   gap: 6px;
   padding: 5px 14px;
   border-radius: 9999px;
-  background: #0b252a;
-  border: 1px solid #0b252a;
+  background: #2563eb;
+  border: 1px solid #3b82f6;
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
@@ -10878,9 +10899,9 @@ a {
 }
 
 .indica-live-workspace-jump-btn:hover {
-  background: #174a52;
+  background: #3b82f6;
   transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(11, 37, 42, 0.2);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.45);
 }
 
 /* Bottom Controls Dock */
@@ -10902,8 +10923,8 @@ a {
     margin-bottom: 12px;
   }
   .indica-live-orb-button-wrap {
-    width: 168px;
-    height: 168px;
+    width: 224px;
+    height: 224px;
   }
   .indica-orb-bevel-ring {
     width: 120px;
@@ -10927,9 +10948,11 @@ a {
   gap: 16px;
   padding: 8px 18px;
   border-radius: 9999px;
-  background: #ffffff;
-  border: 1px solid #e1dad9;
-  box-shadow: 0 10px 32px rgba(11, 37, 42, 0.08);
+  background: rgba(8, 17, 44, 0.84);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
 }
 
 .indica-live-dock-btn {
@@ -10939,47 +10962,48 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f6f5f5;
-  border: 1px solid #e1dad9;
-  color: #0b252a;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .indica-live-dock-btn:hover {
-  background: #ebe6df;
+  background: rgba(37, 99, 235, 0.35);
+  color: #ffffff;
   transform: scale(1.05);
 }
 
 .indica-live-dock-btn.active {
-  color: #0b252a;
-  border-color: #0b252a;
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.55);
 }
 
 .indica-live-dock-btn.mic-action {
   width: 52px;
   height: 52px;
-  background: #0b252a;
+  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
   border: none;
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(11, 37, 42, 0.3);
+  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.48);
 }
 
 .indica-live-dock-btn.mic-action:hover {
-  background: #174a52;
+  background: linear-gradient(135deg, #3b82f6 0%, #38bdf8 100%);
   transform: scale(1.06);
 }
 
 .indica-live-dock-btn.mic-action.muted {
-  background: #9ca3af;
+  background: rgba(71, 85, 105, 0.75);
   box-shadow: none;
-  color: #ffffff;
+  color: #cbd5e1;
 }
 
 .indica-live-dock-btn.end-call {
-  background: #fdf2f2;
-  border: 1px solid #fecaca;
-  color: #dc2626;
+  background: rgba(220, 38, 38, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
 }
 
 .indica-live-dock-btn.end-call:hover {
@@ -11047,8 +11071,8 @@ a {
 
   /* Prominent, Majestic Microphone Living Orb */
   .indica-live-orb-button-wrap {
-    width: 172px;
-    height: 172px;
+    width: 218px;
+    height: 218px;
   }
 
   .indica-orb-bevel-ring {
@@ -11123,8 +11147,8 @@ a {
   }
 
   .indica-live-orb-button-wrap {
-    width: 152px;
-    height: 152px;
+    width: 194px;
+    height: 194px;
   }
 
   .indica-orb-bevel-ring {

@@ -14,8 +14,8 @@ const ORB_PARTICLES = (() => {
     const pts = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-    // Core & flowing holographic shell particles (960 points)
-    const shellCount = 960;
+    // Core & flowing holographic shell particles (1,500 fine points)
+    const shellCount = 1500;
     for (let i = 0; i < shellCount; i++) {
         const y = 1 - (i / (shellCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
@@ -28,27 +28,27 @@ const ORB_PARTICLES = (() => {
             z,
             lat: Math.asin(y),
             lon: theta % (Math.PI * 2),
-            size: i % 11 === 0 ? 1.85 : i % 3 === 0 ? 1.35 : 0.95,
+            size: i % 13 === 0 ? 1.55 : i % 3 === 0 ? 1.05 : 0.72,
             phase: (i * 0.37) % (Math.PI * 2),
             isHalo: false,
             hueMix: (i % 7) / 6,
         });
     }
 
-    // Outer ambient nebula stardust around rim (140 points)
-    const haloCount = 140;
+    // Outer ambient nebula stardust around rim (240 points)
+    const haloCount = 240;
     for (let j = 0; j < haloCount; j++) {
         const y = 1 - (j / (haloCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = goldenAngle * (j + 313);
-        const spread = 1.03 + ((j * 19) % 100) / 420;
+        const spread = 1.02 + ((j * 19) % 100) / 360;
         pts.push({
             x: Math.cos(theta) * r * spread,
             y: y * spread,
             z: Math.sin(theta) * r * spread,
             lat: Math.asin(Math.max(-1, Math.min(1, y))),
             lon: theta % (Math.PI * 2),
-            size: 0.75 + ((j % 5) * 0.22),
+            size: 0.6 + ((j % 5) * 0.18),
             phase: (j * 0.73) % (Math.PI * 2),
             isHalo: true,
             hueMix: (j % 5) / 4,
@@ -195,42 +195,42 @@ function IndicaAcousticVisualizer({
 
                     const cx = w / 2;
                     const cy = h / 2;
-                    const maxBaseR = Math.min(w, h) * 0.345;
+                    const maxBaseR = Math.min(w, h) * 0.405;
                     const spinSpeed = state === "thinking" ? 1.55 : state === "speaking" ? 0.88 : isMuted ? 0.14 : 0.42;
                     rotY += dt * spinSpeed;
                     rotX = 0.26 + Math.sin(time * 0.45) * 0.16;
 
                     // Dynamic "Bada-Chhota" voice breathing radius
-                    const breath = Math.sin(time * (state === "speaking" ? 4.2 : 1.7)) * (state === "speaking" ? 0.035 : 0.022);
+                    const breath = Math.sin(time * (state === "speaking" ? 4.2 : 1.7)) * (state === "speaking" ? 0.036 : 0.022);
                     const dynamicScale = isMuted
                         ? 0.78
                         : state === "thinking"
-                        ? 0.82 + smoothLevel * 0.16 + breath
-                        : 0.80 + smoothLevel * 0.29 + breath;
+                        ? 0.84 + smoothLevel * 0.17 + breath
+                        : 0.82 + smoothLevel * 0.27 + breath;
                     const sphereR = maxBaseR * dynamicScale;
 
-                    // Deep Sapphire Core Atmospheric Glow (feathered to pure transparent edge)
+                    // Seamless Bioluminescent Sapphire Bloom (blends into cosmic midnight backdrop)
                     const coreGrad = ctx.createRadialGradient(
-                        cx - sphereR * 0.15,
-                        cy - sphereR * 0.15,
-                        sphereR * 0.08,
+                        cx - sphereR * 0.18,
+                        cy - sphereR * 0.18,
+                        sphereR * 0.05,
                         cx,
                         cy,
-                        sphereR * 1.38
+                        sphereR * 1.45
                     );
                     if (isMuted) {
-                        coreGrad.addColorStop(0, "rgba(15, 23, 42, 0.82)");
-                        coreGrad.addColorStop(0.65, "rgba(30, 58, 138, 0.42)");
-                        coreGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+                        coreGrad.addColorStop(0, "rgba(15, 23, 42, 0.35)");
+                        coreGrad.addColorStop(0.65, "rgba(30, 58, 138, 0.18)");
+                        coreGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
                     } else {
-                        coreGrad.addColorStop(0, "rgba(3, 12, 54, 0.92)");
-                        coreGrad.addColorStop(0.55, "rgba(15, 48, 158, 0.72)");
-                        coreGrad.addColorStop(0.82, `rgba(37, 99, 235, ${(0.28 + smoothLevel * 0.26).toFixed(2)})`);
-                        coreGrad.addColorStop(1, "rgba(29, 78, 216, 0)");
+                        coreGrad.addColorStop(0, "rgba(12, 42, 138, 0.44)");
+                        coreGrad.addColorStop(0.45, `rgba(29, 78, 216, ${(0.24 + smoothLevel * 0.22).toFixed(2)})`);
+                        coreGrad.addColorStop(0.75, `rgba(56, 189, 248, ${(0.1 + smoothLevel * 0.14).toFixed(2)})`);
+                        coreGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
                     }
                     ctx.fillStyle = coreGrad;
                     ctx.beginPath();
-                    ctx.arc(cx, cy, sphereR * 1.38, 0, Math.PI * 2);
+                    ctx.arc(cx, cy, sphereR * 1.45, 0, Math.PI * 2);
                     ctx.fill();
 
                     ctx.globalCompositeOperation = "lighter";
@@ -242,8 +242,8 @@ function IndicaAcousticVisualizer({
                     const fov = sphereR * 3.1;
                     const waveSpeed = state === "speaking" ? 3.2 : state === "thinking" ? 4.1 : 1.5;
 
-                    // Draw 4 flowing glowing wave ribbons across sphere surface
-                    const ribbonCount = 4;
+                    // Draw 6 delicate flowing wave mesh ribbons across sphere surface
+                    const ribbonCount = 6;
                     for (let rIdx = 0; rIdx < ribbonCount; rIdx++) {
                         ctx.beginPath();
                         const tiltOffset = (rIdx / ribbonCount) * Math.PI;
