@@ -926,9 +926,10 @@ a {
 
 .saved-assistant-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   margin-bottom: 10px;
   padding-bottom: 10px;
   border-bottom: 1px solid #f2efe9;
@@ -936,6 +937,7 @@ a {
 
 .saved-assistant-brand {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   font-size: 12.5px;
@@ -945,8 +947,9 @@ a {
 
 .saved-assistant-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .saved-mini-btn {
@@ -11004,14 +11007,14 @@ a {
   }
 
   .indica-live-aesthetic-center {
-    padding: 4px 16px 14px;
+    padding: 14px 14px 12px;
     justify-content: flex-start;
   }
 
-  /* Soundstage: Balanced 12-bar symmetrical rhythm around glowing microphone orb */
+  /* Soundstage: Centered Locked Orb */
   .indica-live-soundstage-row {
     gap: 14px;
-    margin-bottom: 20px;
+    margin-bottom: 10px;
     padding: 0 4px;
     box-sizing: border-box;
     width: 100%;
@@ -11030,8 +11033,8 @@ a {
 
   /* Prominent, Majestic Microphone Living Orb */
   .indica-live-orb-button-wrap {
-    width: 228px;
-    height: 214px;
+    width: 196px;
+    height: 184px;
   }
 
   .indica-orb-bevel-ring {
@@ -11091,7 +11094,7 @@ a {
 @media (max-width: 480px) {
   .indica-live-soundstage-row {
     gap: 10px;
-    margin-bottom: 16px;
+    margin-bottom: 8px;
     padding: 0 2px;
   }
 
@@ -11106,8 +11109,8 @@ a {
   }
 
   .indica-live-orb-button-wrap {
-    width: 206px;
-    height: 194px;
+    width: 180px;
+    height: 168px;
   }
 
   .indica-orb-bevel-ring {
@@ -14507,5 +14510,210 @@ body:has(.simple-landing-wrapper) {
 @media (max-width: 480px) {
   .editorial-lang-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   COMPREHENSIVE MOBILE RESPONSIVENESS POLISH (ALL PAGES <= 640px)
+   ========================================================================== */
+@media (max-width: 640px) {
+  /* Workspace New Features: Image Studio, Doc Export, Mode Bar & Topbar */
+  .search-mode-switcher-bar {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .image-studio-controls {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .generated-image-footer,
+  .doc-export-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .generated-image-actions,
+  .doc-export-banner-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .studio-action-btn,
+  .export-pdf-btn,
+  .export-docx-btn {
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+
+  .analyzed-attachment-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .saved-assistant-card {
+    padding: 14px 14px;
+    border-radius: 16px;
+  }
+
+  .saved-user-bubble {
+    max-width: 92%;
+    padding: 10px 14px;
+  }
+
+  /* Landing Page Section Spacing & Mobile Cards */
+  .editorial-container {
+    padding: 0 16px;
+  }
+
+  .editorial-workers-section,
+  .editorial-narrative-section,
+  .editorial-pastels-section,
+  .editorial-studio-section,
+  .editorial-developer-section,
+  .editorial-faq-section,
+  .editorial-architecture-section,
+  .editorial-languages-section,
+  .editorial-solutions-section,
+  .editorial-comparison-section,
+  .editorial-trust-section {
+    padding: 58px 0;
+  }
+
+  .editorial-section-header {
+    margin-bottom: 28px;
+  }
+
+  .editorial-pastel-card,
+  .editorial-solution-card,
+  .editorial-pipeline-card,
+  .editorial-trust-card {
+    padding: 24px 18px;
+    border-radius: 20px;
+    min-height: auto;
+  }
+
+  .editorial-pastel-heading {
+    font-size: 24px;
+  }
+
+  .solution-card-title {
+    font-size: 22px;
+  }
+
+  .editorial-studio-card {
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+
+  .editorial-audio-player-box {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 18px 16px;
+  }
+
+  .editorial-code-pre {
+    padding: 16px 14px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .editorial-comparison-table-wrap {
+    margin-top: 28px;
+    border-radius: 18px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .comparison-table {
+    min-width: 520px;
+  }
+
+  .editorial-faq-item {
+    padding: 18px 0;
+  }
+
+  .editorial-faq-q {
+    font-size: 17.5px;
+  }
+
+  .editorial-footer {
+    padding: 54px 0 28px;
+  }
+
+  .editorial-footer-grid {
+    gap: 28px;
+    margin-bottom: 32px;
+  }
+
+  .editorial-footer-bottom {
+    flex-direction: column;
+    gap: 8px;
+    text-align: center;
+  }
+
+  /* Dashboard & Legal Mobile Headers */
+  .dashboard-top {
+    padding: 0 14px;
+    height: 58px;
+    flex: 0 0 58px;
+  }
+
+  .dash-user {
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .dash-user .live-dot,
+  .dash-user .dash-live-text {
+    display: none;
+  }
+
+  .legal-nav-header {
+    padding: 12px 14px;
+  }
+
+  .legal-nav-actions {
+    gap: 10px;
+  }
+
+  .legal-nav-link {
+    display: none;
+  }
+
+  .legal-nav-back-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .legal-container {
+    padding: 0 16px;
+  }
+
+  .legal-hero-section {
+    padding: 36px 0 24px;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .topbar-conv-menu-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .launch-live-assistant-btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
   }
 }

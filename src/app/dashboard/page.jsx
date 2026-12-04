@@ -52,7 +52,7 @@ export default function DashboardPage() {
           <Link href="/" className="period" style={{ marginRight: 6 }}>
             <Search size={14}/> Back to Search
           </Link>
-          <span className="live-dot"/> Live Multi-Engine Active
+          <span className="live-dot"/> <span className="dash-live-text">Live Multi-Engine Active</span>
           <UserProfileMenu variant="topbar"/>
         </div>
       </header>
