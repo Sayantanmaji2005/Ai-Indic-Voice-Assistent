@@ -1,6 +1,6 @@
 "use client";
 import React, { useState } from "react";
-import { MessageSquare, MoreHorizontal, PanelLeftClose, Pin, Search, SquarePen, X } from "lucide-react";
+import { AudioWaveform, MessageSquare, MoreHorizontal, PanelLeftClose, Pin, Search, SquarePen, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { UserProfileMenu } from "@/components/user-profile-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
@@ -8,6 +8,7 @@ import { ConversationActionMenu } from "@/components/conversation-action-menu";
 
 export const ChatGptSidebar = React.memo(function ChatGptSidebar({
     currentQuery,
+    activeChatId = null,
     onNewChat,
     onSelectChat,
     isOpen,
@@ -40,11 +41,13 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
 
     const handleConfirmDelete = () => {
         if (!pendingDeleteItem) return;
+        const deletedId = pendingDeleteItem.id;
         const deletedQuery = pendingDeleteItem.query;
-        deleteHistoryItem(pendingDeleteItem.id);
+        deleteHistoryItem(deletedId);
         setPendingDeleteItem(null);
 
         if (
+            (activeChatId && activeChatId === deletedId) ||
             (currentQuery && currentQuery === deletedQuery) ||
             (activeItem && activeItem === deletedQuery)
         ) {
@@ -154,9 +157,10 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                         ) : (
                             filteredHistory.map((item) => {
                                 const displayTitle = item.title || item.query;
-                                const isSelected = activeItem === item.query || currentQuery === item.query;
+                                const isSelected = (activeChatId && activeChatId === item.id) || (!activeChatId && (activeItem === item.query || currentQuery === item.query));
                                 const isEditing = editingId === item.id;
                                 const isMenuActive = menuState.item?.id === item.id;
+                                const isLiveThread = item.type === "live" || String(item.id || "").startsWith("live_");
 
                                 return (
                                     <div
@@ -170,11 +174,13 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                                                 onToggle();
                                             }
                                         }}
-                                        title={displayTitle}
+                                        title={isLiveThread ? `Live Voice: ${displayTitle}` : displayTitle}
                                     >
                                         <div className="gpt-recent-left">
                                             {item.pinned ? (
                                                 <Pin size={12.5} strokeWidth={2} className="gpt-recent-pin-icon" />
+                                            ) : isLiveThread ? (
+                                                <AudioWaveform size={13.5} strokeWidth={1.9} className="gpt-recent-live-icon" />
                                             ) : (
                                                 <MessageSquare size={13} strokeWidth={1.75} className="gpt-recent-icon" />
                                             )}

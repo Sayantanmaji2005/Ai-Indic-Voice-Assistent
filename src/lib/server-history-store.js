@@ -87,24 +87,53 @@ export async function getUserHistory(emailOrId) {
     return Array.isArray(all[key]) ? all[key] : [];
 }
 
+function sanitizeMessages(messages) {
+    if (!Array.isArray(messages)) return undefined;
+    const clean = messages
+        .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+        .slice(-40)
+        .map((m) => ({
+            role: m.role,
+            content: m.content.slice(0, 6000),
+            timestamp: m.timestamp || Date.now(),
+            ...(m.language ? { language: m.language } : {}),
+            ...(Array.isArray(m.sources) && m.sources.length > 0
+                ? {
+                    sources: m.sources.slice(0, 5).map((s) => ({
+                        id: s.id,
+                        title: s.title,
+                        publisher: s.publisher,
+                        url: s.url,
+                    })),
+                }
+                : {}),
+        }));
+    return clean.length > 0 ? clean : undefined;
+}
+
 export async function addUserHistoryItem(emailOrId, item) {
     if (!item || !item.query) return [];
     const key = sanitizeUserKey(emailOrId);
     const all = await readAllHistory();
     const existing = Array.isArray(all[key]) ? all[key] : [];
+    const cleanMsgs = sanitizeMessages(item.messages);
 
     const newItem = {
         id: item.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         query: String(item.query).trim(),
         ...(item.title ? { title: String(item.title).trim() } : {}),
+        ...(item.type ? { type: item.type } : {}),
         ...(item.pinned ? { pinned: true } : {}),
+        ...(cleanMsgs ? { messages: cleanMsgs } : {}),
         language: item.language || "auto",
         mode: item.mode || "ai",
         timestamp: item.timestamp || Date.now(),
     };
 
     const filtered = existing.filter(
-        (existingItem) => existingItem.query.toLowerCase().trim() !== newItem.query.toLowerCase().trim()
+        (existingItem) =>
+            existingItem.id !== newItem.id &&
+            existingItem.query.toLowerCase().trim() !== newItem.query.toLowerCase().trim()
     );
 
     const updated = [newItem, ...filtered].slice(0, 200);
@@ -121,13 +150,21 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
     const existing = Array.isArray(all[key]) ? all[key] : [];
 
     const map = new Map();
+    const toKey = (item) =>
+        item.type === "live" || String(item.id || "").startsWith("live_")
+            ? `id:${item.id}`
+            : `q:${String(item.query).toLowerCase().trim()}`;
+
     for (const item of existing) {
         if (item && item.query) {
-            map.set(String(item.query).toLowerCase().trim(), {
+            const cleanMsgs = sanitizeMessages(item.messages);
+            map.set(toKey(item), {
                 id: item.id,
                 query: String(item.query).trim(),
                 ...(item.title ? { title: String(item.title).trim() } : {}),
+                ...(item.type ? { type: item.type } : {}),
                 ...(item.pinned ? { pinned: true } : {}),
+                ...(cleanMsgs ? { messages: cleanMsgs } : {}),
                 language: item.language || "auto",
                 mode: item.mode || "ai",
                 timestamp: item.timestamp || 0,
@@ -137,20 +174,32 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
 
     for (const item of incomingItems) {
         if (item && item.query) {
-            const q = String(item.query).toLowerCase().trim();
-            const current = map.get(q);
+            const k = toKey(item);
+            const current = map.get(k);
+            const incomingMsgs = sanitizeMessages(item.messages);
+            const currentMsgs = current?.messages;
+            const resolvedMsgs =
+                incomingMsgs && (!currentMsgs || incomingMsgs.length >= currentMsgs.length)
+                    ? incomingMsgs
+                    : currentMsgs;
+
             if (!current || (item.timestamp && item.timestamp >= (current.timestamp || 0))) {
                 const resolvedTitle = item.title !== undefined ? String(item.title).trim() : current?.title;
                 const resolvedPinned = item.pinned !== undefined ? Boolean(item.pinned) : Boolean(current?.pinned);
-                map.set(q, {
+                const resolvedType = item.type || current?.type;
+                map.set(k, {
                     id: item.id || current?.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
                     query: String(item.query).trim(),
                     ...(resolvedTitle ? { title: resolvedTitle } : {}),
+                    ...(resolvedType ? { type: resolvedType } : {}),
                     ...(resolvedPinned ? { pinned: true } : {}),
+                    ...(resolvedMsgs ? { messages: resolvedMsgs } : {}),
                     language: item.language || current?.language || "auto",
                     mode: item.mode || current?.mode || "ai",
                     timestamp: item.timestamp || current?.timestamp || Date.now(),
                 });
+            } else if (resolvedMsgs && current && (!currentMsgs || resolvedMsgs.length > currentMsgs.length)) {
+                map.set(k, { ...current, messages: resolvedMsgs });
             }
         }
     }

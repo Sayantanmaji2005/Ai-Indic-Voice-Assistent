@@ -195,7 +195,8 @@ export function IndicaLiveAssistant({
     initialPrompt = "",
     onOpenInWorkspace,
 }) {
-    const { addToHistory } = useAuth();
+    const { saveLiveSessionTurn } = useAuth();
+    const liveSessionIdRef = useRef(`live_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
     const [state, setState] = useState("listening"); // 'listening' | 'thinking' | 'speaking' | 'idle'
     const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage);
     const [activeAgent, setActiveAgent] = useState(() => getVoiceAgentForLanguage(initialLanguage === "auto" ? "hi" : initialLanguage));
@@ -614,26 +615,15 @@ export function IndicaLiveAssistant({
                 setLiveSearchSources([]);
             }
 
-            // Persist substantive spoken turns into user's safe chat history
-            if (text.length >= 4) {
+            // Gemini Live style: Save ALL turns of this live session into ONE unified conversation thread
+            if (text.length >= 2) {
                 const liveSources = Array.isArray(data.sources) ? data.sources : [];
-                addToHistory?.(text, replyLang, "ai", {
-                    query: text,
+                saveLiveSessionTurn?.({
+                    sessionId: liveSessionIdRef.current,
                     language: replyLang,
-                    mode: "ai",
-                    confidence: "high",
-                    usedLiveSources: liveSources.length > 0,
-                    whyThisAnswer: liveSources.length > 0
-                        ? "Generated from Indica Live conversational voice AI with real-time web grounding."
-                        : "Generated from Indica Live conversational voice AI.",
-                    answer: reply,
-                    executiveSummary: reply,
-                    spokenExplanation: reply,
+                    userText: text,
+                    assistantText: reply,
                     sources: liveSources,
-                    images: [],
-                    keyFacts: [],
-                    related: [],
-                    reasoningSteps: [],
                 });
             }
 
@@ -654,7 +644,7 @@ export function IndicaLiveAssistant({
             setState("speaking");
             await playAiSpokenResponse(fallbackReply, selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current);
         }
-    }, [addToHistory, playAiSpokenResponse, resetIdleTimer]);
+    }, [saveLiveSessionTurn, playAiSpokenResponse, resetIdleTimer]);
 
     // Fallback: Transcribe audio using server Whisper if Web Speech API produced nothing
     const transcribeWithServerWhisper = useCallback(async () => {

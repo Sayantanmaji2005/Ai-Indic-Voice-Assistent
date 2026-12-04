@@ -78,6 +78,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
     const [audioSpeed, setAudioSpeed] = useState(1.0);
     const [showDiagnostics, setShowDiagnostics] = useState(false);
     const [searchHistoryThreads, setSearchHistoryThreads] = useState([]);
+    const [activeChatId, setActiveChatId] = useState(null);
+    const [activeMessages, setActiveMessages] = useState([]);
+    const [activeSessionMeta, setActiveSessionMeta] = useState(null);
+    const [unarchivedLegacyItem, setUnarchivedLegacyItem] = useState(null);
     // High-Tech Voice Clone & Acoustic Match State
     const [voiceCloneActive, setVoiceCloneActive] = useState(false);
     const [matchedVoiceProfile, setMatchedVoiceProfile] = useState(null);
@@ -147,10 +151,14 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
     const [pendingDeleteActiveChat, setPendingDeleteActiveChat] = useState(null);
 
     const activeHistoryItem = useMemo(() => {
-        const lookup = (result?.query || query || "").trim().toLowerCase();
+        if (activeChatId) {
+            const byId = history.find((item) => item.id === activeChatId);
+            if (byId) return byId;
+        }
+        const lookup = (result?.query || activeSessionMeta?.query || unarchivedLegacyItem?.query || query || "").trim().toLowerCase();
         if (!lookup) return null;
         return history.find((item) => item.query.trim().toLowerCase() === lookup) || null;
-    }, [history, query, result?.query]);
+    }, [activeChatId, activeSessionMeta?.query, history, query, result?.query, unarchivedLegacyItem?.query]);
     const timeGreeting = useMemo(() => {
         const hr = new Date().getHours();
         if (hr < 12) return "Good morning";
@@ -182,13 +190,14 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             void submitSearch(initialQuery.trim(), "ai", false, initialLanguage || "auto");
         }
     }, [initialQuery, initialLanguage]);
-    async function submitSearch(nextQuery = query, nextMode = mode, shouldAutoSpeak = false, nextLang = language, fileToAnalyze = attachedFile) {
+    async function submitSearch(nextQuery = query, nextMode = mode, shouldAutoSpeak = false, nextLang = language, fileToAnalyze = attachedFile, overrideChatId = null) {
         const trimmed = nextQuery.trim();
         if (!trimmed && !fileToAnalyze)
             return;
         stopAudio();
         setQuery(trimmed);
         setError("");
+        setUnarchivedLegacyItem(null);
         setIsLoading(true);
         try {
             const data = await IndicaApiClient.search({
@@ -201,11 +210,36 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     data: fileToAnalyze.data,
                 } : undefined,
             });
-            setResult(data);
-            setMobileNavOpen(false);
-            // Save to Google user's search history (with compact snapshot so past answers stay safe)
             const historyTitle = trimmed || `[Attached] ${fileToAnalyze?.name || "Uploaded photo"}`;
-            addToHistory(historyTitle, data.language, nextMode, data);
+            const targetChatId = overrideChatId || activeChatId;
+            const savedChatId = addToHistory(historyTitle, data.language, nextMode, data, targetChatId);
+            if (savedChatId) setActiveChatId(savedChatId);
+
+            // If user is continuing a multi-turn thread (e.g. Live Voice or multi-turn chat), append cleanly to thread
+            if (targetChatId && activeMessages.length > 0 && !overrideChatId) {
+                const now = Date.now();
+                const appended = [
+                    ...activeMessages,
+                    { role: "user", content: historyTitle, timestamp: now, language: data.language },
+                    {
+                        role: "assistant",
+                        content: data.answer || data.executiveSummary || "",
+                        timestamp: now + 1,
+                        language: data.language,
+                        sources: Array.isArray(data.sources) ? data.sources : [],
+                        result: data,
+                    },
+                ];
+                setActiveMessages(appended);
+                setResult(null);
+                setQuery("");
+            } else {
+                setResult(data);
+                setActiveMessages([]);
+                setActiveSessionMeta({ id: savedChatId, title: historyTitle, query: historyTitle, type: "chat", language: data.language });
+            }
+
+            setMobileNavOpen(false);
             setSearchHistoryThreads((prev) => [{ query: historyTitle, answer: data }, ...prev.slice(0, 8)]);
             if (shouldAutoSpeak) {
                 const textToSpeak = data.spokenExplanation || data.executiveSummary || data.answer;
@@ -275,6 +309,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
         setQuery("");
         setAttachedFile(null);
         setResult(null);
+        setActiveChatId(null);
+        setActiveMessages([]);
+        setActiveSessionMeta(null);
+        setUnarchivedLegacyItem(null);
         setError("");
         setCopied(false);
         setMobileNavOpen(false);
@@ -292,17 +330,56 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
     const handleSelectHistory = (hQuery, hLang, hMode, hItem) => {
         stopAudio();
         setError("");
-        setQuery(hQuery);
+        setIsLoading(false);
+        setMobileNavOpen(false);
+        // Never auto-re-search old chats on click — keep search input clear for follow-ups
+        setQuery("");
         setLanguage(hLang || "auto");
-        setMode(hMode || "ai");
-        if (hItem?.result && (hItem.result.answer || hItem.result.executiveSummary)) {
-            setIsLoading(false);
-            setResult(hItem.result);
-            setMobileNavOpen(false);
+        if (hMode && hMode !== "live") setMode(hMode);
+        setActiveChatId(hItem?.id || null);
+
+        const itemMessages = Array.isArray(hItem?.messages) ? hItem.messages : [];
+        const isLiveSession = hItem?.type === "live" || String(hItem?.id || "").startsWith("live_");
+
+        // 1. Live Voice session OR multi-turn conversation -> open full chronological thread view (0 API calls!)
+        if ((isLiveSession || itemMessages.length > 2 || (!hItem?.result && itemMessages.length > 0)) && itemMessages.length > 0) {
+            setResult(null);
+            setUnarchivedLegacyItem(null);
+            setActiveMessages(itemMessages);
+            setActiveSessionMeta({
+                id: hItem.id,
+                title: hItem.title || hItem.query,
+                query: hItem.query,
+                type: isLiveSession ? "live" : "chat",
+                language: hItem.language || hLang || "auto",
+                timestamp: hItem.timestamp,
+            });
             contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
             return;
         }
-        void submitSearch(hQuery, hMode || "ai", false, hLang);
+
+        // 2. Single-turn archived search result -> display rich saved ResultPanel instantly (0 API calls!)
+        if (hItem?.result && (hItem.result.answer || hItem.result.executiveSummary)) {
+            setActiveMessages([]);
+            setUnarchivedLegacyItem(null);
+            setActiveSessionMeta({
+                id: hItem.id,
+                title: hItem.title || hItem.query,
+                query: hItem.query,
+                type: "chat",
+                language: hItem.result.language || hLang || "auto",
+            });
+            setResult(hItem.result);
+            contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+        }
+
+        // 3. Legacy item created before full archiving: display saved inquiry archive without auto-sending
+        setResult(null);
+        setActiveMessages([]);
+        setActiveSessionMeta(null);
+        setUnarchivedLegacyItem(hItem || { id: null, query: hQuery, language: hLang || "auto", mode: hMode || "ai" });
+        contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     };
     const [sidebarOpen, setSidebarOpen] = useState(true);
     useEffect(() => {
@@ -312,7 +389,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
     }, []);
     return (<main className={`shell ${!sidebarOpen ? "shell-sidebar-closed" : ""}`}>
       {/* ChatGPT-Grade Sidebar */}
-      <ChatGptSidebar currentQuery={query} onNewChat={newConversation} onSelectChat={handleSelectHistory} isOpen={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} onReturnHome={handleGoHome}/>
+      <ChatGptSidebar currentQuery={result?.query || activeSessionMeta?.query || unarchivedLegacyItem?.query || query} activeChatId={activeChatId} onNewChat={newConversation} onSelectChat={handleSelectHistory} isOpen={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} onReturnHome={handleGoHome}/>
 
       {sidebarOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}/>}
 
@@ -349,7 +426,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             <button type="button" onClick={handleGoHome} className="help-button" title="Home - Return to Landing Page" aria-label="Home">
               <Home size={14} strokeWidth={1.75} className="black-outline-icon"/> Home
             </button>
-            {(result || activeHistoryItem) && (
+            {(result || activeMessages.length > 0 || unarchivedLegacyItem || activeHistoryItem) && (
               <button
                 type="button"
                 className="topbar-conv-menu-btn"
@@ -365,87 +442,118 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
         </header>
 
         {/* Content Body */}
-        <div ref={contentRef} className={`content ${result ? "has-results" : ""}`}>
-          <section className="search-stage">
-            <div className={`headline-block ${!result ? "hero-centered" : ""}`}>
-              {!result ? (
-                <div className="pro-workspace-hero">
-                  <div className="pro-greeting-pill">
-                    <span className="pro-greeting-dot" />
-                    <span>{firstName ? `${timeGreeting}, ${firstName}` : "Neural Indic Intelligence"}</span>
-                  </div>
-                  <h1 className="pro-workspace-title">
-                    Every Voice Has a Question. <br />
-                    <span className="pro-italic-serif">INDICA Has the Answer.</span>
-                  </h1>
-                  <p className="pro-workspace-subtitle">
-                    Ask naturally in any Indian language. Indica retrieves live multi-engine evidence, analyzes documents, and converses with authentic human warmth.
-                  </p>
+        {(() => {
+          const hasConversationView = Boolean(result || activeMessages.length > 0 || unarchivedLegacyItem);
+          const isLiveSessionView = activeSessionMeta?.type === "live";
+          return (
+            <div ref={contentRef} className={`content ${hasConversationView ? "has-results" : ""}`}>
+              <section className="search-stage">
+                <div className={`headline-block ${!hasConversationView ? "hero-centered" : ""}`}>
+                  {!hasConversationView ? (
+                    <div className="pro-workspace-hero">
+                      <div className="pro-greeting-pill">
+                        <span className="pro-greeting-dot" />
+                        <span>{firstName ? `${timeGreeting}, ${firstName}` : "Neural Indic Intelligence"}</span>
+                      </div>
+                      <h1 className="pro-workspace-title">
+                        Every Voice Has a Question. <br />
+                        <span className="pro-italic-serif">INDICA Has the Answer.</span>
+                      </h1>
+                      <p className="pro-workspace-subtitle">
+                        Ask naturally in any Indian language. Indica retrieves live multi-engine evidence, analyzes documents, and converses with authentic human warmth.
+                      </p>
+                    </div>
+                  ) : result ? (
+                    <div className="result-header-block">
+                      <div className="result-meta-row">
+                        <span className="result-kicker">Verified Inquiry</span>
+                        <span className="result-lang-tag">
+                          <Languages size={12} strokeWidth={1.75}/> {languageByCode(result.language).nativeLabel} ({languageByCode(result.language).label})
+                        </span>
+                        <span className="result-mode-tag">{mode.toUpperCase()} MODE</span>
+                      </div>
+                      <h1 className="result-title">{result.query}</h1>
+                    </div>
+                  ) : activeMessages.length > 0 ? (
+                    <div className="result-header-block">
+                      <div className="result-meta-row">
+                        <span className="result-kicker">
+                          {isLiveSessionView ? "Indica Live Session" : "Saved Conversation"}
+                        </span>
+                        <span className="result-lang-tag">
+                          <Languages size={12} strokeWidth={1.75}/> {languageByCode(activeSessionMeta?.language || language).nativeLabel}
+                        </span>
+                        <span className="result-mode-tag">
+                          {Math.max(1, Math.ceil(activeMessages.length / 2))} {activeMessages.length <= 2 ? "TURN" : "TURNS"}
+                        </span>
+                      </div>
+                      <h1 className="result-title">{activeSessionMeta?.title || activeSessionMeta?.query || "Conversation"}</h1>
+                    </div>
+                  ) : (
+                    <div className="result-header-block">
+                      <div className="result-meta-row">
+                        <span className="result-kicker">Saved Inquiry Archive</span>
+                        <span className="result-lang-tag">
+                          <Languages size={12} strokeWidth={1.75}/> {languageByCode(unarchivedLegacyItem?.language || "auto").nativeLabel}
+                        </span>
+                      </div>
+                      <h1 className="result-title">{unarchivedLegacyItem?.title || unarchivedLegacyItem?.query}</h1>
+                    </div>
+                  )}
                 </div>
-              ) : (<div className="result-header-block">
-                  <div className="result-meta-row">
-                    <span className="result-kicker">Verified Inquiry</span>
-                    <span className="result-lang-tag">
-                      <Languages size={12} strokeWidth={1.75}/> {languageByCode(result.language).nativeLabel} ({languageByCode(result.language).label})
-                    </span>
-                    <span className="result-mode-tag">{mode.toUpperCase()} MODE</span>
-                  </div>
-                  <h1 className="result-title">{result.query}</h1>
-                </div>)}
-            </div>
 
-            {/* Quick Search Mode Switcher Pills */}
-            <div className="search-mode-switcher-bar">
-              <button type="button" className={`search-mode-pill ${mode === "ai" ? "active" : ""}`} onClick={() => handleModeChange("ai")}>
-                <Sparkles size={14} strokeWidth={1.75}/>
-                <span>AI Synthesis</span>
-              </button>
-              <button type="button" className={`search-mode-pill ${mode === "deep" ? "active" : ""}`} onClick={() => handleModeChange("deep")}>
-                <Globe2 size={14} strokeWidth={1.75}/>
-                <span>Deep Web</span>
-              </button>
-              <button type="button" className={`search-mode-pill ${mode === "news" ? "active" : ""}`} onClick={() => handleModeChange("news")}>
-                <Newspaper size={14} strokeWidth={1.75}/>
-                <span>Live News</span>
-              </button>
-              <button type="button" className={`search-mode-pill ${mode === "images" ? "active" : ""}`} onClick={() => handleModeChange("images")}>
-                <ImageIcon size={14} strokeWidth={1.75}/>
-                <span>Images</span>
-              </button>
-              <button type="button" className={`search-mode-pill voice-clone-mode-btn ${voiceCloneActive ? "active" : ""}`} onClick={() => setVoiceCloneActive(!voiceCloneActive)} title="Enable AI Voice Cloning & Regional Accent Matching">
-                <Radio size={14} strokeWidth={1.75}/>
-                <span>Voice Clone {voiceCloneActive ? "ON" : "OFF"}</span>
-              </button>
-            </div>
+                {/* Quick Search Mode Switcher Pills */}
+                <div className="search-mode-switcher-bar">
+                  <button type="button" className={`search-mode-pill ${mode === "ai" ? "active" : ""}`} onClick={() => handleModeChange("ai")}>
+                    <Sparkles size={14} strokeWidth={1.75}/>
+                    <span>AI Synthesis</span>
+                  </button>
+                  <button type="button" className={`search-mode-pill ${mode === "deep" ? "active" : ""}`} onClick={() => handleModeChange("deep")}>
+                    <Globe2 size={14} strokeWidth={1.75}/>
+                    <span>Deep Web</span>
+                  </button>
+                  <button type="button" className={`search-mode-pill ${mode === "news" ? "active" : ""}`} onClick={() => handleModeChange("news")}>
+                    <Newspaper size={14} strokeWidth={1.75}/>
+                    <span>Live News</span>
+                  </button>
+                  <button type="button" className={`search-mode-pill ${mode === "images" ? "active" : ""}`} onClick={() => handleModeChange("images")}>
+                    <ImageIcon size={14} strokeWidth={1.75}/>
+                    <span>Images</span>
+                  </button>
+                  <button type="button" className={`search-mode-pill voice-clone-mode-btn ${voiceCloneActive ? "active" : ""}`} onClick={() => setVoiceCloneActive(!voiceCloneActive)} title="Enable AI Voice Cloning & Regional Accent Matching">
+                    <Radio size={14} strokeWidth={1.75}/>
+                    <span>Voice Clone {voiceCloneActive ? "ON" : "OFF"}</span>
+                  </button>
+                </div>
 
-            {/* Hidden File Upload Input */}
-            <input ref={fileInputRef} type="file" accept="image/*,.pdf,.txt,.csv,.md,.json,.doc,.docx" style={{ display: "none" }} onChange={handleFileSelect} tabIndex={-1} aria-hidden="true"/>
+                {/* Hidden File Upload Input */}
+                <input ref={fileInputRef} type="file" accept="image/*,.pdf,.txt,.csv,.md,.json,.doc,.docx" style={{ display: "none" }} onChange={handleFileSelect} tabIndex={-1} aria-hidden="true"/>
 
-            {/* Premium Responsive Search Input Box */}
-            <form className={`search-box ${isListening ? "listening" : ""} ${attachedFile ? "has-attached" : ""}`} onSubmit={(event) => {
-            event.preventDefault();
-            void submitSearch(query, mode, Boolean(attachedFile));
-        }} onPaste={handlePaste}>
-              {/* Main Input Row (100% width on Mobile, Flex on Desktop) */}
-              <div className="search-input-main-row">
-                <Search size={18} strokeWidth={2} className="search-icon black-outline-icon"/>
+                {/* Premium Responsive Search Input Box */}
+                <form className={`search-box ${isListening ? "listening" : ""} ${attachedFile ? "has-attached" : ""}`} onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitSearch(query, mode, Boolean(attachedFile));
+                }} onPaste={handlePaste}>
+                  <div className="search-input-main-row">
+                    <Search size={18} strokeWidth={2} className="search-icon black-outline-icon"/>
 
-                {/* Attached Photo/File Chip */}
-                {attachedFile && (<div className="search-attached-chip">
-                    {attachedFile.previewUrl ? (<img src={attachedFile.previewUrl} alt={attachedFile.name} className="attached-img-thumb"/>) : (<FileText size={14} className="attached-file-icon"/>)}
-                    <span className="attached-file-name" title={attachedFile.name}>
-                      {attachedFile.name}
-                    </span>
-                    <button type="button" className="attached-file-remove" onClick={handleRemoveAttachedFile} title="Remove attachment" aria-label="Remove attachment">
-                      <X size={12} strokeWidth={2.5}/>
-                    </button>
-                  </div>)}
+                    {attachedFile && (<div className="search-attached-chip">
+                        {attachedFile.previewUrl ? (<img src={attachedFile.previewUrl} alt={attachedFile.name} className="attached-img-thumb"/>) : (<FileText size={14} className="attached-file-icon"/>)}
+                        <span className="attached-file-name" title={attachedFile.name}>
+                          {attachedFile.name}
+                        </span>
+                        <button type="button" className="attached-file-remove" onClick={handleRemoveAttachedFile} title="Remove attachment" aria-label="Remove attachment">
+                          <X size={12} strokeWidth={2.5}/>
+                        </button>
+                      </div>)}
 
-                <input ref={searchInputRef} value={query} onChange={(e) => handleQueryChange(e.target.value)} placeholder={attachedFile
-              ? "Ask anything about this photo/file or press Enter to describe..."
-              : selectedLanguage.code === "auto"
-                  ? "Ask anything or speak in any Indian language..."
-                  : `Search or ask in ${selectedLanguage.nativeLabel} (${selectedLanguage.label})...`} aria-label="Search query"/>
+                    <input ref={searchInputRef} value={query} onChange={(e) => handleQueryChange(e.target.value)} placeholder={attachedFile
+                  ? "Ask anything about this photo/file or press Enter to describe..."
+                  : hasConversationView && activeChatId
+                      ? "Ask a follow-up in this conversation..."
+                      : selectedLanguage.code === "auto"
+                          ? "Ask anything or speak in any Indian language..."
+                          : `Search or ask in ${selectedLanguage.nativeLabel} (${selectedLanguage.label})...`} aria-label="Search query"/>
 
                 {query.length > 0 && !isLoading && (<button type="button" className="clear-query-btn" onClick={() => setQuery("")} aria-label="Clear input">
                     <X size={15} strokeWidth={2}/>
@@ -485,8 +593,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
               </div>
             </form>
 
-            {/* Clean Interactive Suggestions Grid (Eliminates Empty Boring Workspace) */}
-            {!result && !isLoading && (
+            {/* Clean Interactive Suggestions Grid (Only on blank New Chat) */}
+            {!hasConversationView && !isLoading && (
               <div className="pro-suggestions-grid">
                 <button
                   type="button"
@@ -619,7 +727,110 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                 setAudioSpeed(spd);
                 setSpeed(spd);
             }}/>)}
-        </div>
+
+          {/* ChatGPT / Gemini Live Saved Multi-Turn Thread View (Zero Re-search on Open) */}
+          {!result && !isLoading && activeMessages.length > 0 && (
+            <section className="saved-thread-container">
+              <div className="saved-thread-list">
+                {activeMessages.map((msg, idx) => {
+                  const isUser = msg.role === "user";
+                  const msgSources = Array.isArray(msg.sources) ? msg.sources : [];
+                  return (
+                    <div key={`saved-msg-${idx}`} className={`saved-thread-turn ${isUser ? "is-user" : "is-assistant"}`}>
+                      {isUser ? (
+                        <div className="saved-user-bubble">
+                          <span className="saved-turn-label">You</span>
+                          <p className="saved-user-text">{msg.content}</p>
+                        </div>
+                      ) : (
+                        <div className="saved-assistant-card">
+                          <div className="saved-assistant-header">
+                            <div className="saved-assistant-brand">
+                              <Sparkles size={14} className="text-[#d35b37]" />
+                              <span>{isLiveSessionView ? "Indica Live" : "Indica"}</span>
+                            </div>
+                            <div className="saved-assistant-actions">
+                              <button
+                                type="button"
+                                className="saved-mini-btn"
+                                onClick={() => {
+                                  if (isSpeaking) {
+                                    stopAudio();
+                                  } else {
+                                    void speak(msg.content, msg.language || activeSessionMeta?.language || language, undefined, audioSpeed);
+                                  }
+                                }}
+                                title="Listen"
+                              >
+                                <Volume2 size={13} />
+                                <span>Listen</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="saved-mini-btn"
+                                onClick={() => handleCopy(msg.content)}
+                                title="Copy"
+                              >
+                                <Copy size={13} />
+                                <span>Copy</span>
+                              </button>
+                            </div>
+                          </div>
+                          <FormattedAnswer text={msg.content} />
+                          {msgSources.length > 0 && (
+                            <div className="citation-row" style={{ marginTop: 12 }}>
+                              <span className="citation-label">Sources:</span>
+                              {msgSources.map((source, sIdx) => (
+                                <a href={source.url} target="_blank" rel="noreferrer" key={source.id || sIdx} className="citation">
+                                  [{sIdx + 1}] {source.publisher || source.title}
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Legacy Pre-Archive Inquiry View (Never silently re-sends on click) */}
+          {!result && !isLoading && activeMessages.length === 0 && unarchivedLegacyItem && (
+            <section className="saved-thread-container">
+              <div className="saved-legacy-archive-card">
+                <div className="saved-legacy-badge">
+                  <Sparkles size={14} />
+                  <span>Saved Question from Past History</span>
+                </div>
+                <h2 className="saved-legacy-question">{unarchivedLegacyItem.title || unarchivedLegacyItem.query}</h2>
+                <p className="saved-legacy-note">
+                  This older item only saved your search question before full conversation archiving was enabled. It will not re-search automatically unless you request it below.
+                </p>
+                <div className="saved-legacy-actions">
+                  <button
+                    type="button"
+                    className="saved-legacy-fetch-btn"
+                    onClick={() => void submitSearch(unarchivedLegacyItem.query, unarchivedLegacyItem.mode || "ai", false, unarchivedLegacyItem.language || "auto", null, unarchivedLegacyItem.id)}
+                  >
+                    <Sparkles size={15} />
+                    <span>Load &amp; Archive Answer Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="saved-legacy-new-btn"
+                    onClick={newConversation}
+                  >
+                    Start New Chat
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+            </div>
+          );
+        })()}
       </section>
 
       {/* System Diagnostics Modal */}
