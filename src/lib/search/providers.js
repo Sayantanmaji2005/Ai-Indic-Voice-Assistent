@@ -201,7 +201,10 @@ export class TavilySearchProvider {
     }
 }
 export class RetrievalFirstAiProvider {
-    async summarize({ query, language, preferredLanguage = "auto", sources, file, mode = "ai" }) {
+    async summarize({ query, language, preferredLanguage = "auto", sources, file, mode = "ai", userContext = null }) {
+        const cleanFirstName = String(userContext?.userFirstName || "").trim() || (userContext?.userName ? String(userContext.userName).trim().split(/\s+/)[0] : "");
+        const fullUserName = String(userContext?.userName || cleanFirstName || "").trim();
+        const isFirstTurn = Boolean(userContext?.isFirstTurn);
         const isDocComposer = mode === "document";
         const groqKey = process.env.GROQ_API_KEY;
         const openAiKey = process.env.OPENAI_API_KEY;
@@ -342,8 +345,20 @@ MANDATORY LANGUAGE FIDELITY RULES:
    - NEVER read markdown headings, raw bullets, citations, brackets, or math formatting.
    - End softly with a warm, caring closing.
    - Set "detectedLanguage": "${resolvedLangInfo.code}".`;
+        const accountMemoryDirective = cleanFirstName
+            ? isFirstTurn
+                ? `\nSIGNED-IN USER MEMORY & PERSONALIZED FIRST GREETING:
+- Signed-in User: "${fullUserName}" (Preferred First Name: "${cleanFirstName}"${userContext?.userEmail ? `, Email: "${userContext.userEmail}"` : ""}).
+- THIS IS THE FIRST TURN OF THIS CONVERSATION:
+  • Right at the opening of "spokenExplanation" (and cleanly at the start of "executiveSummary" unless generating a formal standalone PDF/Word document body), warmly address "${cleanFirstName}" by name in the user's language (e.g., "Hey ${cleanFirstName}, ...", "नमस्ते ${cleanFirstName}, ...", "নমস্কার ${cleanFirstName}, ...") before immediately delivering the accurate answer!
+  • Remember "${fullUserName}" in conversation memory if the user asks their name.`
+                : `\nSIGNED-IN USER MEMORY:
+- Signed-in User: "${fullUserName}" (First name: "${cleanFirstName}"). Remember who they are if they refer to themselves or ask their name, and address them naturally by name only when contextually fitting.`
+            : "";
+
         const systemPrompt = `You are INDICA SUPER-INTELLIGENCE — India's premier cognitive AI assistant and deep search engine.
 Your mission is to provide EXHAUSTIVE, WORLD-CLASS, HIGHLY DETAILED, and BEAUTIFULLY STRUCTURED answers matching and exceeding ChatGPT-4o and Claude 3.5 Sonnet. The user should have COMPLETE clarity with ZERO remaining doubts.
+${accountMemoryDirective}
 
 CRITICAL DOMAIN-SPECIFIC INSTRUCTIONS:
 

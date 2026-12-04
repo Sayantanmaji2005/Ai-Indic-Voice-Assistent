@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 
 const AuthContext = createContext(undefined);
 const STORAGE_KEY_USER = "indica_user_session";
@@ -9,6 +9,40 @@ export function getAccountHistoryKey(user) {
     if (!user) return "indica_history_guest";
     const identifier = (user.email || user.id || "user").toLowerCase().trim().replace(/[^a-z0-9_.-]/g, "_");
     return `indica_history_${identifier}`;
+}
+
+export function getAccountMemoryKey(user) {
+    if (!user) return "indica_memory_guest";
+    const identifier = (user.email || user.id || "user").toLowerCase().trim().replace(/[^a-z0-9_.-]/g, "_");
+    return `indica_memory_${identifier}`;
+}
+
+function resolveAccountDisplayName(user) {
+    if (!user) return "";
+    const rawName = String(user.name || "").trim();
+    const lowerName = rawName.toLowerCase();
+    const isGeneric = !rawName || lowerName === "google user" || lowerName === "user" || lowerName === "guest" || rawName.includes("@");
+    if (!isGeneric) {
+        return rawName;
+    }
+
+    const email = String(user.email || "").trim();
+    if (!email.includes("@")) return rawName || "";
+    const localPart = email.split("@")[0];
+    const parts = localPart
+        .split(/[._-]+/)
+        .map((p) => p.replace(/\d+$/g, "").trim())
+        .filter(Boolean);
+    if (!parts.length) return "";
+    return parts
+        .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
+        .join(" ");
+}
+
+function extractFirstName(fullName) {
+    const clean = String(fullName || "").trim();
+    if (!clean) return "";
+    return clean.split(/\s+/)[0];
 }
 
 function getDeletedMarkersKey(user) {
@@ -337,6 +371,38 @@ export function AuthProvider({ children }) {
             document.head.appendChild(script);
         }
     }, []);
+
+    // 1.5 Persistent Per-Account Name Memory for Personalized Greetings & Recall
+    const userMemory = useMemo(() => {
+        if (!user) return null;
+        const resolvedName = resolveAccountDisplayName(user);
+        const firstName = extractFirstName(resolvedName);
+        if (!resolvedName && !user.email) return null;
+        return {
+            userName: resolvedName || user.name || "",
+            userFirstName: firstName || resolvedName || "",
+            userEmail: user.email || "",
+        };
+    }, [user]);
+
+    useEffect(() => {
+        if (typeof window === "undefined" || !user) return;
+        const resolvedName = resolveAccountDisplayName(user);
+        const firstName = extractFirstName(resolvedName);
+        if (!resolvedName && !user.email) return;
+        try {
+            const memKey = getAccountMemoryKey(user);
+            const payload = {
+                userName: resolvedName || user.name || "",
+                userFirstName: firstName || resolvedName || "",
+                userEmail: user.email || "",
+                updatedAt: Date.now(),
+            };
+            localStorage.setItem(memKey, JSON.stringify(payload));
+        } catch {
+            // ignore storage quota errors
+        }
+    }, [user?.email, user?.name, user?.id, user]);
 
     // 2. Non-destructive Account-Isolated & Cloud Synchronized History Loading
     useEffect(() => {
@@ -746,6 +812,7 @@ export function AuthProvider({ children }) {
         <AuthContext.Provider
             value={{
                 user,
+                userMemory,
                 isAuthenticated: !!user,
                 isInitialized,
                 isLoading,

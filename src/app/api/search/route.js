@@ -12,7 +12,7 @@ export async function POST(request) {
             return NextResponse.json({ success: false, message: "Enter a search query or upload a file", error: { code: "INVALID_QUERY" } }, { status: 400 });
         }
         const mode = validModes.includes(body.mode ?? "ai") ? body.mode ?? "ai" : "ai";
-        const data = await performSearch(query, mode, body.language, body.file);
+        const data = await performSearch(query, mode, body.language, body.file, body.userContext);
         return NextResponse.json({ success: true, message: "Search completed successfully", data });
     }
     catch (error) {

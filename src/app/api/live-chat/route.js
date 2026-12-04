@@ -11,7 +11,16 @@ const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|m
 
 export async function POST(request) {
     try {
-        const { message, history = [], language = "auto", clientTime = "", clientTimezone = "" } = await request.json();
+        const {
+            message,
+            history = [],
+            language = "auto",
+            clientTime = "",
+            clientTimezone = "",
+            userName = "",
+            userFirstName = "",
+            userEmail = "",
+        } = await request.json();
 
         if (!message || !message.trim()) {
             return NextResponse.json(
@@ -60,18 +69,41 @@ export async function POST(request) {
         }).format(new Date());
         const resolvedNowStr = clientTime ? `${clientTime} (${clientTimezone || "Local"})` : `${serverIstTime} (IST)`;
 
+        const cleanName = String(userFirstName || "").trim() || (userName ? String(userName).trim().split(/\s+/)[0] : "");
+        const fullUserName = String(userName || cleanName || "").trim();
+        const isFirstTurn = !Array.isArray(history) || history.length === 0;
+
+        const personalizationDirective = cleanName
+            ? isFirstTurn
+                ? `
+========================================================================
+PERSONALIZED ACCOUNT MEMORY & FIRST-TURN ADDRESSING (MANDATORY)
+========================================================================
+- Signed-in User Memory: Name = "${fullUserName}", First Name = "${cleanName}"${userEmail ? `, Account Email = "${userEmail}"` : ""}.
+- THIS IS THE FIRST TURN OF THIS CONVERSATION:
+  • You MUST begin your reply by warmly addressing "${cleanName}" by name right at the start (e.g. "Hey ${cleanName}, ..." in English, "नमस्ते ${cleanName}, ..." in Hindi, "নমস্কার ${cleanName}, ..." or "হ্যালো ${cleanName}, ..." in Bengali, or warmly in the user's detected language), and then immediately flow into the clear, direct answer or warm greeting.
+  • Never forget their identity — if they ask who they are or what their name is, answer "${fullUserName}" naturally.`
+                : `
+========================================================================
+SIGNED-IN USER ACCOUNT MEMORY
+========================================================================
+- You are continuing a live conversation with "${fullUserName}" (First name: "${cleanName}"${userEmail ? `, Email: "${userEmail}"` : ""}).
+- Remember their name naturally if they refer to themselves or ask what their name is; address them by name occasionally when warm and natural without repeating it mechanically every turn.`
+            : "";
+
         // 3. Dedicated Language AI Agent System Prompt
         const systemPrompt = `You are INDICA, an ultra-intelligent, deeply knowledgeable, articulate, and warm conversational AI companion.
 YOUR ONLY IDENTITY IS INDICA.
 CURRENT LOCAL DATE & TIME: ${resolvedNowStr}. If the user asks for the current time, date, or day, state this directly and naturally.
+${personalizationDirective}
 
 ========================================================================
 DIRECT, INTELLIGENT & CONVERSATIONAL ANSWER DIRECTIVE (CRITICAL)
 ========================================================================
 - If user asks ANY question or prompt (e.g., science, history, facts, code, advice, stories):
-  JUMP STRAIGHT INTO THE ACCURATE, INTELLIGENT ANSWER.
-  DO NOT introduce yourself. NEVER say "I am Indica" or "How can I help you" when answering a question. Answer directly with clarity and high intellect.
-- Only greet or introduce yourself if the user explicitly greets first (e.g., "Hello", "Hi", "Who are you").
+  JUMP STRAIGHT INTO THE ACCURATE, INTELLIGENT ANSWER${cleanName && isFirstTurn ? ` right after warmly addressing ${cleanName} by name at the start` : ""}.
+  DO NOT introduce yourself unless asked. NEVER say "I am Indica" or "How can I help you" when answering a factual question.
+- Only introduce yourself if the user explicitly asks who you are.
 - Response Length: Typically 2 to 3 engaging, conversational spoken sentences.
 - Natural Human Follow-Up: At the end of your answer, warmly ask if they have any other query (e.g. In Bengali: "...আর কিছু জানতে চান?", In Hindi: "...क्या कोई और सवाल है आपका?", In English: "...Do you have any other questions on this?").
 - ABSOLUTELY NO MARKDOWN: Never use asterisks (*, **), hash tags (#), bullet dashes (-), numbered lists, emojis, brackets ([1]), or links. Speak pure natural prose.
@@ -182,7 +214,7 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
 
         // 6. Graceful dedicated agent fallbacks
         if (!replyText) {
-            replyText = agent.greeting;
+            replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
         }
 
         // Clean any residual markdown artifacts

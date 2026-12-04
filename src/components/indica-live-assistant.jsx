@@ -470,7 +470,7 @@ export function IndicaLiveAssistant({
     initialPrompt = "",
     onOpenInWorkspace,
 }) {
-    const { saveLiveSessionTurn } = useAuth();
+    const { saveLiveSessionTurn, userMemory } = useAuth();
     const liveSessionIdRef = useRef(`live_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
     const [state, setState] = useState("listening"); // 'listening' | 'thinking' | 'speaking' | 'idle'
     const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage);
@@ -893,6 +893,9 @@ export function IndicaLiveAssistant({
                     language: selectedLanguageRef.current,
                     clientTime,
                     clientTimezone,
+                    userName: userMemory?.userName || "",
+                    userFirstName: userMemory?.userFirstName || "",
+                    userEmail: userMemory?.userEmail || "",
                 }),
                 signal: AbortSignal.timeout(15000),
             });
@@ -1649,7 +1652,11 @@ export function IndicaLiveAssistant({
                                 {!hasDialogueContent && state !== "thinking" ? (
                                     <div className="indica-dialogue-empty-hint">
                                         <Sparkles size={15} className="hint-icon" />
-                                        <span>Speak naturally in any Indian language. Indica listens, reasons, and replies with human warmth.</span>
+                                        <span>
+                                            {userMemory?.userFirstName
+                                                ? `Hi ${userMemory.userFirstName}! Speak naturally in any Indian language — Indica remembers you and replies with warmth.`
+                                                : "Speak naturally in any Indian language. Indica listens, reasons, and replies with human warmth."}
+                                        </span>
                                     </div>
                                 ) : (
                                     <>

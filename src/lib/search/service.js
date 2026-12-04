@@ -45,7 +45,7 @@ export function isDocumentCreationIntent(query = "", mode = "ai") {
         || /\b(?:pdf|document|doc|resume|application|invoice|letter)\s+(?:banao|banaye|banana|taiyar|likho|create|generate)\b/i.test(q);
 }
 
-export async function performSearch(query, mode, preferredLanguage = "auto", file) {
+export async function performSearch(query, mode, preferredLanguage = "auto", file, userContext = null) {
     const language = detectLanguage(query, preferredLanguage);
     const searchProvider = new TavilySearchProvider();
     const isDocBuild = isDocumentCreationIntent(query, mode);
@@ -58,7 +58,7 @@ export async function performSearch(query, mode, preferredLanguage = "auto", fil
         : await searchProvider.searchWithImages(query, mode);
 
     const aiProvider = new RetrievalFirstAiProvider();
-    const summary = await aiProvider.summarize({ query, language, preferredLanguage, sources, file, mode: isDocBuild ? "document" : mode });
+    const summary = await aiProvider.summarize({ query, language, preferredLanguage, sources, file, mode: isDocBuild ? "document" : mode, userContext });
     const detectedLang = summary.detectedLanguage;
 
     // Prioritize LLM-detected native language when in auto mode

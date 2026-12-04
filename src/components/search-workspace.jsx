@@ -216,7 +216,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             }
         }
     };
-    const { user, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
+    const { user, userMemory, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
     const [convMenuAnchor, setConvMenuAnchor] = useState(null);
     const [pendingDeleteActiveChat, setPendingDeleteActiveChat] = useState(null);
 
@@ -273,6 +273,16 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             const shouldGenerateImage = nextMode === "generate_image" || (!fileToAnalyze && nextMode === "ai" && isImageGenerationPrompt(trimmed));
             const effectiveMode = shouldGenerateImage ? "generate_image" : nextMode;
 
+            const isFirstTurnOfChat = !overrideChatId && activeMessages.length === 0 && !result;
+            const userContextPayload = userMemory?.userFirstName
+                ? {
+                    userName: userMemory.userName,
+                    userFirstName: userMemory.userFirstName,
+                    userEmail: userMemory.userEmail,
+                    isFirstTurn: isFirstTurnOfChat,
+                }
+                : undefined;
+
             const data = shouldGenerateImage
                 ? await IndicaApiClient.generateImage({
                     prompt: trimmed,
@@ -284,6 +294,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     query: trimmed || (fileToAnalyze ? "Please analyze and describe this uploaded image or document in thorough detail." : ""),
                     mode: nextMode,
                     language: nextLang,
+                    userContext: userContextPayload,
                     file: fileToAnalyze ? {
                         name: fileToAnalyze.name,
                         type: fileToAnalyze.type,
