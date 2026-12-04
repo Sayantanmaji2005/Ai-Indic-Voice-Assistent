@@ -10108,8 +10108,8 @@ a {
   height: 100dvh;
   max-height: 100dvh;
   z-index: 99999;
-  background: radial-gradient(circle at 50% 34%, #0a205c 0%, #040d29 44%, #020514 80%, #01030a 100%);
-  color: #f8fafc;
+  background: radial-gradient(circle at 50% 34%, #fdfbf6 0%, #faf6eb 46%, #ffffff 100%);
+  color: #0a0e12;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -10125,15 +10125,15 @@ a {
   to { opacity: 1; transform: scale(1) translateZ(0); }
 }
 
-/* Deep Cosmic Sapphire Atmospheric Aura */
+/* Warm White & Light Mud-Yellow Atmospheric Halo */
 .indica-live-ambient-backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 50% 34%, rgba(37, 99, 235, 0.28) 0%, rgba(56, 189, 248, 0.1) 32%, rgba(2, 6, 23, 0) 68%),
-    radial-gradient(circle at 18% 18%, rgba(99, 102, 241, 0.12) 0%, transparent 45%),
-    radial-gradient(circle at 82% 76%, rgba(14, 165, 233, 0.1) 0%, transparent 48%);
+    radial-gradient(circle at 50% 33%, rgba(214, 178, 102, 0.19) 0%, rgba(226, 200, 146, 0.11) 34%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(circle at 20% 20%, rgba(218, 186, 120, 0.08) 0%, transparent 48%),
+    radial-gradient(circle at 80% 80%, rgba(211, 91, 55, 0.05) 0%, transparent 50%);
   z-index: 1;
 }
 
@@ -10145,11 +10145,11 @@ a {
   width: 520px;
   height: 520px;
   border-radius: 50%;
-  border: 1px solid rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(10, 14, 18, 0.05);
   box-shadow: 
-    0 0 0 85px rgba(37, 99, 235, 0.03),
-    0 0 0 175px rgba(56, 189, 248, 0.02),
-    0 0 0 270px rgba(99, 102, 241, 0.012);
+    0 0 0 85px rgba(214, 178, 102, 0.045),
+    0 0 0 175px rgba(10, 14, 18, 0.025),
+    0 0 0 270px rgba(214, 178, 102, 0.025);
   pointer-events: none;
   z-index: 1;
   backface-visibility: hidden;
@@ -10158,7 +10158,7 @@ a {
 }
 
 @keyframes acousticRingBreath {
-  from { transform: translate(-50%, -50%) scale(0.96) translateZ(0); opacity: 0.6; }
+  from { transform: translate(-50%, -50%) scale(0.96) translateZ(0); opacity: 0.65; }
   to { transform: translate(-50%, -50%) scale(1.04) translateZ(0); opacity: 1; }
 }
 
@@ -10176,25 +10176,25 @@ a {
 .live-brand-pill {
   padding: 6px 18px;
   border-radius: 9999px;
-  background: rgba(11, 22, 52, 0.72);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(10, 14, 18, 0.12);
+  box-shadow: 0 2px 10px rgba(10, 14, 18, 0.05);
   transition: transform 0.15s ease, background 0.15s ease;
 }
 
 .live-brand-pill .wordmark-main {
-  color: #f8fafc;
+  color: #0a0e12;
 }
 
 .live-brand-pill .wordmark-badge {
-  background: rgba(37, 99, 235, 0.85);
+  background: #0a0e12;
   color: #ffffff;
 }
 
 .live-brand-pill:hover {
-  background: rgba(15, 31, 70, 0.88);
+  background: #ffffff;
   transform: translateY(-1px);
 }
 
@@ -10202,10 +10202,10 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(11, 22, 52, 0.72);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(96, 165, 250, 0.24);
+  border: 1px solid rgba(10, 14, 18, 0.12);
   border-radius: 9999px;
   padding: 6px 16px;
   font-family: "Plus Jakarta Sans", sans-serif;
@@ -10213,34 +10213,34 @@ a {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #f8fafc;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  color: #0a0e12;
+  box-shadow: 0 2px 10px rgba(10, 14, 18, 0.05);
 }
 
 .indica-agent-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+  background: #0a0e12;
+  box-shadow: 0 0 8px rgba(10, 14, 18, 0.35);
   animation: livePingDot 2s infinite;
 }
 
 .indica-agent-name {
   font-size: 12px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #0a0e12;
 }
 
 .indica-agent-sep {
-  color: rgba(148, 163, 184, 0.45);
+  color: #c8bca8;
   font-size: 12px;
 }
 
 .indica-agent-lang {
   font-size: 11.5px;
   font-weight: 600;
-  color: #93c5fd;
+  color: #4b5563;
 }
 
 /* Top-Right Header Actions */
@@ -10260,21 +10260,21 @@ a {
   gap: 8px;
   padding: 7px 16px;
   border-radius: 9999px;
-  background: rgba(11, 22, 52, 0.72);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(10, 14, 18, 0.12);
+  box-shadow: 0 2px 10px rgba(10, 14, 18, 0.05);
   font-size: 12.5px;
   font-weight: 600;
-  color: #f8fafc;
+  color: #0a0e12;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .indica-live-aesthetic-lang-btn:hover {
-  background: rgba(30, 58, 138, 0.65);
-  border-color: rgba(147, 197, 253, 0.55);
+  background: #f6efe0;
+  border-color: #0a0e12;
 }
 
 .indica-live-aesthetic-lang-popover {
@@ -10333,12 +10333,12 @@ a {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: rgba(11, 22, 52, 0.72);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
-  color: #f8fafc;
+  border: 1px solid rgba(10, 14, 18, 0.12);
+  box-shadow: 0 2px 10px rgba(10, 14, 18, 0.05);
+  color: #0a0e12;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10347,8 +10347,8 @@ a {
 }
 
 .indica-live-aesthetic-close-btn:hover {
-  background: rgba(37, 99, 235, 0.85);
-  border-color: rgba(147, 197, 253, 0.7);
+  background: #0a0e12;
+  border-color: #0a0e12;
   color: #ffffff;
   transform: rotate(90deg);
 }
@@ -10394,9 +10394,9 @@ a {
   width: 4px;
   height: 74px;
   border-radius: 9999px;
-  /* Luminous Neural Sapphire-Cyan Acoustic Spectrum */
-  background: linear-gradient(180deg, #1e3a8a 0%, #2563eb 42%, #38bdf8 78%, #a78bfa 100%);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.42), 0 0 3px rgba(167, 139, 250, 0.35);
+  /* Pure Indica Obsidian Black + Subtle Warm Terracotta & Mud-Gold Spectrum */
+  background: linear-gradient(180deg, #0a0e12 0%, #1c242b 48%, #b87a2e 82%, #d35b37 100%);
+  box-shadow: 0 2px 8px rgba(10, 14, 18, 0.16);
   transform-origin: center;
   transform: scaleY(0.14) translateZ(0);
   will-change: transform, opacity;
@@ -10450,17 +10450,17 @@ a {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
 }
 
-/* Feathered Circular Electric Sapphire / Cyan Ambient Halo */
+/* Feathered Light Mud-Yellow & Sandstone Ambient Halo */
 .indica-orb-ambient-halo {
   position: absolute;
   inset: -34px;
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(37, 99, 235, 0.42) 0%,
-    rgba(56, 189, 248, 0.24) 36%,
-    rgba(139, 92, 246, 0.1) 58%,
-    rgba(250, 249, 246, 0) 74%
+    rgba(214, 178, 102, 0.28) 0%,
+    rgba(226, 198, 140, 0.16) 40%,
+    rgba(211, 91, 55, 0.05) 62%,
+    rgba(255, 255, 255, 0) 76%
   );
   filter: blur(12px);
   pointer-events: none;
@@ -10471,19 +10471,18 @@ a {
 .indica-live-orb-button-wrap.state-thinking .indica-orb-ambient-halo {
   background: radial-gradient(
     circle,
-    rgba(99, 102, 241, 0.45) 0%,
-    rgba(56, 189, 248, 0.26) 40%,
-    rgba(250, 249, 246, 0) 74%
+    rgba(196, 146, 62, 0.34) 0%,
+    rgba(10, 14, 18, 0.08) 44%,
+    rgba(255, 255, 255, 0) 74%
   );
 }
 
 .indica-live-orb-button-wrap.state-speaking .indica-orb-ambient-halo {
   background: radial-gradient(
     circle,
-    rgba(37, 99, 235, 0.55) 0%,
-    rgba(56, 189, 248, 0.34) 38%,
-    rgba(167, 139, 250, 0.16) 58%,
-    rgba(250, 249, 246, 0) 74%
+    rgba(214, 168, 86, 0.38) 0%,
+    rgba(211, 91, 55, 0.14) 42%,
+    rgba(255, 255, 255, 0) 76%
   );
 }
 
@@ -10589,11 +10588,11 @@ a {
   gap: 8px;
   padding: 5px 16px;
   border-radius: 9999px;
-  background: rgba(11, 22, 52, 0.75);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(96, 165, 250, 0.28);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(10, 14, 18, 0.12);
+  box-shadow: 0 2px 10px rgba(10, 14, 18, 0.05);
   margin-bottom: 12px;
   user-select: none;
 }
@@ -10602,12 +10601,12 @@ a {
   font-family: var(--ed-sans);
   font-size: 12px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #0a0e12;
   letter-spacing: 0.02em;
 }
 
 .status-badge-sep {
-  color: rgba(148, 163, 184, 0.45);
+  color: #c8bca8;
   font-size: 12px;
 }
 
@@ -10615,12 +10614,12 @@ a {
   font-family: var(--ed-sans);
   font-size: 11px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #d35b37;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
-/* Typography Headings (Didone Editorial Luxury on Cosmic Stage) */
+/* Typography Headings (Pure Indica Dark Black & Warm White Luxury) */
 .indica-live-text-stack {
   text-align: center;
   flex-shrink: 0;
@@ -10630,29 +10629,29 @@ a {
   font-family: "Playfair Display", Georgia, serif;
   font-size: clamp(26px, 3.4vw, 40px);
   font-weight: 500;
-  color: #f8fafc;
+  color: #0a0e12;
   letter-spacing: -0.035em;
   margin: 0 0 4px;
-  text-shadow: 0 2px 18px rgba(15, 23, 42, 0.65);
+  text-shadow: none;
 }
 
 .editorial-serif-italic {
   font-family: "Playfair Display", Georgia, serif;
   font-style: italic;
   font-weight: 500;
-  color: #60a5fa;
+  color: #0a0e12;
 }
 
 .indica-live-hero-subtitle {
   font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 13.5px;
-  color: #94a3b8;
+  color: #4b5563;
   margin: 0 auto;
   max-width: 560px;
   line-height: 1.45;
 }
 
-/* Live Dynamic Conversation Stream in Cosmic Frosted Glass Card */
+/* Live Dynamic Conversation Stream in Warm White Frosted Glass Card */
 .indica-live-dialogue-wrapper {
   width: 100%;
   max-width: 680px;
@@ -10672,12 +10671,12 @@ a {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(8, 17, 44, 0.68);
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(22px) saturate(160%);
   -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(96, 165, 250, 0.22);
+  border: 1px solid rgba(10, 14, 18, 0.1);
   border-radius: 22px;
-  box-shadow: 0 16px 42px -10px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 34px -10px rgba(10, 14, 18, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   padding: 12px 14px;
 }
 
@@ -10737,11 +10736,11 @@ a {
 }
 
 .turn-user .turn-header {
-  color: #93c5fd;
+  color: #9a4729;
 }
 
 .turn-assistant .turn-header {
-  color: #38bdf8;
+  color: #0a0e12;
 }
 
 .turn-bubble {
@@ -10754,22 +10753,22 @@ a {
 }
 
 .turn-user .turn-bubble {
-  background: rgba(37, 99, 235, 0.28);
-  border: 1px solid rgba(96, 165, 250, 0.36);
-  color: #f8fafc;
+  background: #f6efe0;
+  border: 1px solid #e6d8be;
+  color: #0a0e12;
   border-radius: 18px 18px 4px 18px;
 }
 
 .turn-assistant .turn-bubble {
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  color: #e2e8f0;
+  background: #ffffff;
+  border: 1px solid rgba(10, 14, 18, 0.1);
+  color: #0a0e12;
   border-radius: 18px 18px 18px 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 3px 10px rgba(10, 14, 18, 0.04);
 }
 
 .is-active-turn .turn-bubble {
-  border-color: rgba(56, 189, 248, 0.45);
+  border-color: rgba(10, 14, 18, 0.28);
 }
 
 .live-instant-send-btn {
@@ -10778,7 +10777,7 @@ a {
   gap: 4px;
   padding: 2px 9px;
   border-radius: 9999px;
-  background: #2563eb;
+  background: #0a0e12;
   border: none;
   color: #ffffff;
   font-size: 10px;
@@ -10790,7 +10789,7 @@ a {
 }
 
 .live-instant-send-btn:hover {
-  background: #3b82f6;
+  background: #1f2937;
   transform: translateY(-0.5px);
 }
 
@@ -10805,8 +10804,8 @@ a {
   width: 6.5px;
   height: 6.5px;
   border-radius: 50%;
-  background: #38bdf8;
-  opacity: 0.45;
+  background: #0a0e12;
+  opacity: 0.38;
   animation: thinkingPulse 1.2s ease-in-out infinite;
 }
 
@@ -10847,16 +10846,16 @@ a {
   gap: 8px;
   padding: 10px 14px;
   border-radius: 14px;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px dashed rgba(96, 165, 250, 0.25);
+  background: rgba(250, 245, 232, 0.85);
+  border: 1px dashed rgba(10, 14, 18, 0.14);
   font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 12.5px;
-  color: #cbd5e1;
+  color: #4b5563;
   text-align: center;
 }
 
 .hint-icon {
-  color: #38bdf8;
+  color: #d35b37;
   flex-shrink: 0;
 }
 
@@ -10867,10 +10866,10 @@ a {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 14px;
-  background: rgba(11, 22, 52, 0.72);
-  border: 1px solid rgba(96, 165, 250, 0.24);
+  background: #ffffff;
+  border: 1px solid rgba(10, 14, 18, 0.12);
   border-radius: 9999px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 2px 8px rgba(10, 14, 18, 0.04);
   flex-wrap: wrap;
 }
 
@@ -10880,7 +10879,7 @@ a {
   gap: 6px;
   font-size: 11.5px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: #0a0e12;
 }
 
 .indica-live-workspace-jump-btn {
@@ -10889,8 +10888,8 @@ a {
   gap: 6px;
   padding: 5px 14px;
   border-radius: 9999px;
-  background: #2563eb;
-  border: 1px solid #3b82f6;
+  background: #0a0e12;
+  border: 1px solid #0a0e12;
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
@@ -10899,9 +10898,9 @@ a {
 }
 
 .indica-live-workspace-jump-btn:hover {
-  background: #3b82f6;
+  background: #1f2937;
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.45);
+  box-shadow: 0 4px 12px rgba(10, 14, 18, 0.2);
 }
 
 /* Bottom Controls Dock */
@@ -10948,11 +10947,11 @@ a {
   gap: 16px;
   padding: 8px 18px;
   border-radius: 9999px;
-  background: rgba(8, 17, 44, 0.84);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(10, 14, 18, 0.12);
+  box-shadow: 0 10px 32px rgba(10, 14, 18, 0.1);
 }
 
 .indica-live-dock-btn {
@@ -10962,48 +10961,47 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(30, 41, 59, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  color: #e2e8f0;
+  background: #f6f4ef;
+  border: 1px solid rgba(10, 14, 18, 0.1);
+  color: #0a0e12;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .indica-live-dock-btn:hover {
-  background: rgba(37, 99, 235, 0.35);
-  color: #ffffff;
+  background: #ebe4d5;
   transform: scale(1.05);
 }
 
 .indica-live-dock-btn.active {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.55);
+  color: #0a0e12;
+  border-color: #0a0e12;
 }
 
 .indica-live-dock-btn.mic-action {
   width: 52px;
   height: 52px;
-  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+  background: #0a0e12;
   border: none;
   color: #ffffff;
-  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.48);
+  box-shadow: 0 6px 18px rgba(10, 14, 18, 0.28);
 }
 
 .indica-live-dock-btn.mic-action:hover {
-  background: linear-gradient(135deg, #3b82f6 0%, #38bdf8 100%);
+  background: #1c242b;
   transform: scale(1.06);
 }
 
 .indica-live-dock-btn.mic-action.muted {
-  background: rgba(71, 85, 105, 0.75);
+  background: #9ca3af;
   box-shadow: none;
-  color: #cbd5e1;
+  color: #ffffff;
 }
 
 .indica-live-dock-btn.end-call {
-  background: rgba(220, 38, 38, 0.16);
-  border: 1px solid rgba(248, 113, 113, 0.45);
-  color: #fca5a5;
+  background: #fdf2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
 }
 
 .indica-live-dock-btn.end-call:hover {

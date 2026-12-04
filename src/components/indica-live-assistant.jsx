@@ -209,31 +209,32 @@ function IndicaAcousticVisualizer({
                         : 0.82 + smoothLevel * 0.27 + breath;
                     const sphereR = maxBaseR * dynamicScale;
 
-                    // Seamless Bioluminescent Sapphire Bloom (blends into cosmic midnight backdrop)
+                    // Soft Warm Mud-Yellow & Sandstone Atmospheric Aura (blends into warm white backdrop)
                     const coreGrad = ctx.createRadialGradient(
-                        cx - sphereR * 0.18,
-                        cy - sphereR * 0.18,
-                        sphereR * 0.05,
+                        cx - sphereR * 0.14,
+                        cy - sphereR * 0.14,
+                        sphereR * 0.08,
                         cx,
                         cy,
-                        sphereR * 1.45
+                        sphereR * 1.48
                     );
                     if (isMuted) {
-                        coreGrad.addColorStop(0, "rgba(15, 23, 42, 0.35)");
-                        coreGrad.addColorStop(0.65, "rgba(30, 58, 138, 0.18)");
-                        coreGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
+                        coreGrad.addColorStop(0, "rgba(214, 188, 132, 0.12)");
+                        coreGrad.addColorStop(0.65, "rgba(232, 214, 176, 0.06)");
+                        coreGrad.addColorStop(1, "rgba(250, 249, 246, 0)");
                     } else {
-                        coreGrad.addColorStop(0, "rgba(12, 42, 138, 0.44)");
-                        coreGrad.addColorStop(0.45, `rgba(29, 78, 216, ${(0.24 + smoothLevel * 0.22).toFixed(2)})`);
-                        coreGrad.addColorStop(0.75, `rgba(56, 189, 248, ${(0.1 + smoothLevel * 0.14).toFixed(2)})`);
-                        coreGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
+                        coreGrad.addColorStop(0, `rgba(218, 178, 102, ${(0.18 + smoothLevel * 0.12).toFixed(2)})`);
+                        coreGrad.addColorStop(0.48, `rgba(211, 138, 68, ${(0.10 + smoothLevel * 0.09).toFixed(2)})`);
+                        coreGrad.addColorStop(0.8, "rgba(236, 224, 198, 0.06)");
+                        coreGrad.addColorStop(1, "rgba(250, 249, 246, 0)");
                     }
                     ctx.fillStyle = coreGrad;
                     ctx.beginPath();
-                    ctx.arc(cx, cy, sphereR * 1.45, 0, Math.PI * 2);
+                    ctx.arc(cx, cy, sphereR * 1.48, 0, Math.PI * 2);
                     ctx.fill();
 
-                    ctx.globalCompositeOperation = "lighter";
+                    // Normal alpha compositing so dark obsidian-black mini-particles render crisply on light white/mud backdrop
+                    ctx.globalCompositeOperation = "source-over";
 
                     const cosY = Math.cos(rotY);
                     const sinY = Math.sin(rotY);
@@ -242,7 +243,7 @@ function IndicaAcousticVisualizer({
                     const fov = sphereR * 3.1;
                     const waveSpeed = state === "speaking" ? 3.2 : state === "thinking" ? 4.1 : 1.5;
 
-                    // Draw 6 delicate flowing wave mesh ribbons across sphere surface
+                    // Draw 6 delicate flowing 3D wave mesh contours across sphere surface
                     const ribbonCount = 6;
                     for (let rIdx = 0; rIdx < ribbonCount; rIdx++) {
                         ctx.beginPath();
@@ -268,15 +269,15 @@ function IndicaAcousticVisualizer({
                             if (s === 0) ctx.moveTo(sx, sy);
                             else ctx.lineTo(sx, sy);
                         }
-                        const ribbonAlpha = isMuted ? 0.08 : 0.14 + smoothLevel * 0.22;
-                        ctx.strokeStyle = rIdx % 2 === 0
-                            ? `rgba(56, 189, 248, ${ribbonAlpha.toFixed(2)})`
-                            : `rgba(167, 139, 250, ${(ribbonAlpha * 0.85).toFixed(2)})`;
-                        ctx.lineWidth = 1.2 + smoothLevel * 0.9;
+                        const ribbonAlpha = isMuted ? 0.05 : 0.09 + smoothLevel * 0.13;
+                        ctx.strokeStyle = rIdx % 3 === 0
+                            ? `rgba(180, 118, 42, ${(ribbonAlpha * 0.9).toFixed(2)})`
+                            : `rgba(10, 14, 18, ${ribbonAlpha.toFixed(2)})`;
+                        ctx.lineWidth = 0.95 + smoothLevel * 0.65;
                         ctx.stroke();
                     }
 
-                    // Draw 1,100 3D Fibonacci + Nebula Particles
+                    // Draw 1,740 3D Obsidian-Black Mini Particles & Warm Mud-Gold Crest Sparkles
                     for (let i = 0; i < ORB_PARTICLES.length; i++) {
                         const p = ORB_PARTICLES[i];
                         const wave1 = Math.sin(p.lat * 4.2 + p.lon * 2.5 + time * waveSpeed + p.phase * 0.4);
@@ -300,34 +301,34 @@ function IndicaAcousticVisualizer({
                         const sx = cx + rx1 * sphereR * persp;
                         const sy = cy + ry2 * sphereR * persp;
 
-                        const depthNorm = (rz2 + 1.15) * 0.44;
-                        const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.1) * 0.35;
-                        const crestBoost = Math.max(0, crest) * (0.45 + smoothLevel * 0.55);
-                        let alpha = Math.max(0.08, Math.min(0.98, (0.22 + depthNorm * 0.55 + rimBoost + crestBoost) * (isMuted ? 0.35 : 1)));
+                        const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
+                        const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.15) * 0.34;
+                        const crestBoost = Math.max(0, crest) * (0.35 + smoothLevel * 0.45);
+                        let alpha = Math.max(0.10, Math.min(0.95, (0.16 + depthNorm * 0.62 + rimBoost + crestBoost) * (isMuted ? 0.35 : 1)));
                         if (p.isHalo) {
-                            alpha *= 0.45 + smoothLevel * 0.45;
+                            alpha *= 0.38 + smoothLevel * 0.42;
                         }
 
-                        const dotR = Math.max(0.55, p.size * persp * (0.72 + Math.max(0, crest) * 0.42 + smoothLevel * 0.25));
+                        const dotR = Math.max(0.5, p.size * persp * (0.68 + Math.max(0, crest) * 0.38 + smoothLevel * 0.22));
 
-                        // Color blend: deep sapphire -> electric cyan -> glowing violet-lavender highlight on crests
-                        let rCol = 37;
-                        let gCol = 130;
-                        let bCol = 246;
-                        if (crest > 0.35 && p.hueMix > 0.55) {
-                            // Subtle lavender / magenta-rose sheen along bright wave crests (matches reference)
-                            rCol = 186;
-                            gCol = 148;
-                            bCol = 255;
-                        } else if (depthNorm > 0.52 || rimBoost > 0.18) {
-                            rCol = 56;
-                            gCol = 189;
-                            bCol = 248;
-                        }
-                        if (state === "thinking" && crest > 0.15) {
-                            rCol = 129;
-                            gCol = 140;
-                            bCol = 248;
+                        // Palette: Pure Obsidian Dark Black core/front particles + subtle Indica warm terracotta/mud-gold wave highlights
+                        let rCol = 10;
+                        let gCol = 14;
+                        let bCol = 18;
+                        if (crest > 0.42 && p.hueMix > 0.66) {
+                            // Subtle warm Indica terracotta / burnished ochre accent on high wave crests
+                            rCol = 198;
+                            gCol = 98;
+                            bCol = 42;
+                        } else if (depthNorm < 0.38) {
+                            // Softer charcoal-slate on back hemisphere for authentic 3D volume
+                            rCol = 38;
+                            gCol = 46;
+                            bCol = 54;
+                        } else if (state === "thinking" && crest > 0.25) {
+                            rCol = 166;
+                            gCol = 112;
+                            bCol = 32;
                         }
 
                         ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(2)})`;
@@ -336,10 +337,10 @@ function IndicaAcousticVisualizer({
                         ctx.fill();
                     }
 
-                    // Subtle rim brilliance ring
-                    const rimAlpha = isMuted ? 0.12 : 0.24 + smoothLevel * 0.34;
-                    ctx.strokeStyle = `rgba(96, 165, 250, ${rimAlpha.toFixed(2)})`;
-                    ctx.lineWidth = 1.25;
+                    // Delicate crisp dark-ink outer orbital ring
+                    const rimAlpha = isMuted ? 0.08 : 0.14 + smoothLevel * 0.18;
+                    ctx.strokeStyle = `rgba(11, 18, 22, ${rimAlpha.toFixed(2)})`;
+                    ctx.lineWidth = 1.0;
                     ctx.beginPath();
                     ctx.arc(cx, cy, sphereR * 1.01, 0, Math.PI * 2);
                     ctx.stroke();
