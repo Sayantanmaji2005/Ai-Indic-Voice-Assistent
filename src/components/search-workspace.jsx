@@ -130,7 +130,7 @@ const modes = [
     { id: "news", label: "Live News", desc: "Latest regional and national reports", icon: Newspaper },
     { id: "deep", label: "Deep Research", desc: "Comprehensive fact analysis", icon: Compass },
 ];
-export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuery = "", initialLanguage = "auto", onReturnHome, onLaunchLiveAssistant, } = {}) {
+export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuery = "", initialLanguage = "auto", onReturnHome, onLaunchLiveAssistant, onMicStateChange, } = {}) {
     const [query, setQuery] = useState(initialQuery);
     const [language, setLanguage] = useState(initialLanguage);
     const [mode, setMode] = useState("ai");
@@ -409,6 +409,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             setError(errMsg);
         },
     });
+    useEffect(() => {
+        onMicStateChange?.(Boolean(isListening || isTranscribing));
+        return () => onMicStateChange?.(false);
+    }, [isListening, isTranscribing, onMicStateChange]);
     function handleModeChange(nextMode) {
         setMode(nextMode);
         setMobileNavOpen(false);

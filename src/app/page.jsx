@@ -18,6 +18,7 @@ export default function HomePage() {
     const [splashKey, setSplashKey] = useState(0);
     const [currentView, setCurrentView] = useState("workspace");
     const [isLiveOpen, setIsLiveOpen] = useState(false);
+    const [isWorkspaceMicActive, setIsWorkspaceMicActive] = useState(false);
     const prevAuthRef = useRef(null);
 
     // Trigger exact 4-second splash loading animation on Login and Logout
@@ -52,7 +53,7 @@ export default function HomePage() {
         lastHeardSnippet,
         toggleWakeWordListener,
     } = useWakeWord({
-        enabled: !isLiveOpen, // Pause wake-word listening while live mode is active
+        enabled: !isLiveOpen && !isWorkspaceMicActive, // Prevent Android/iOS single-mic hardware conflicts
         onWakeWord: handleWakeWordTrigger,
     });
 
@@ -122,6 +123,7 @@ export default function HomePage() {
                     initialLanguage={initialLaunchLang}
                     onReturnHome={handleReturnHome}
                     onLaunchLiveAssistant={handleLaunchLiveAssistant}
+                    onMicStateChange={setIsWorkspaceMicActive}
                 />
             ) : (
                 /* 2. Unauthenticated landing page OR user clicked Home */

@@ -6,6 +6,32 @@ import { languages, languageByCode } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
 
+function isMobileLiveBrowser() {
+    if (typeof navigator === "undefined") return false;
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || "") ||
+        (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent || ""));
+}
+
+function pickSupportedLiveMimeType() {
+    if (typeof MediaRecorder === "undefined") return "";
+    const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+    ];
+    for (const type of candidates) {
+        try {
+            if (typeof MediaRecorder.isTypeSupported !== "function" || MediaRecorder.isTypeSupported(type)) {
+                return type;
+            }
+        } catch {
+            // continue
+        }
+    }
+    return "";
+}
+
 // Precompute 3D Fibonacci Sphere + Ambient Sparkle Dust once for true 120 FPS GPU-sprite Canvas rendering
 const ORB_PARTICLES = (() => {
     const pts = [];
@@ -490,6 +516,7 @@ export function IndicaLiveAssistant({
     const speechSafetyTimerRef = useRef(null);
     const vadIntervalRef = useRef(null);
     const amplifiedDestRef = useRef(null);
+    const activeMimeTypeRef = useRef("audio/webm");
     const stateRef = useRef(state);
     const selectedLanguageRef = useRef(selectedLanguage);
     const conversationHistoryRef = useRef(conversationHistory);
@@ -554,7 +581,7 @@ export function IndicaLiveAssistant({
             if (AudioCtx) {
                 const ctx = new AudioCtx();
                 const analyser = ctx.createAnalyser();
-                analyser.fftSize = 64;
+                analyser.fftSize = 256;
                 analyser.smoothingTimeConstant = 0.7;
                 audioContextRef.current = ctx;
                 analyserRef.current = analyser;
@@ -570,8 +597,12 @@ export function IndicaLiveAssistant({
             if (!ctx || !analyser) return null;
 
             if (ctx.state === "suspended") {
-                await ctx.resume();
+                await Promise.race([
+                    ctx.resume().catch(() => {}),
+                    new Promise((resolve) => setTimeout(resolve, 350)),
+                ]);
             }
+            if (ctx.state !== "running") return null;
             if (micSourceNodeRef.current) {
                 try {
                     micSourceNodeRef.current.disconnect();
@@ -932,11 +963,13 @@ export function IndicaLiveAssistant({
         if (!audioChunksRef.current.length || isProcessingTurnRef.current) return;
         try {
             setState("thinking");
-            const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+            const mime = activeMimeTypeRef.current || "audio/webm";
+            const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : "webm";
+            const audioBlob = new Blob(audioChunksRef.current, { type: mime });
             audioChunksRef.current = [];
 
             const formData = new FormData();
-            formData.append("file", audioBlob, "speech.webm");
+            formData.append("file", audioBlob, `speech.${ext}`);
             if (selectedLanguageRef.current && selectedLanguageRef.current !== "auto") {
                 formData.append("language", selectedLanguageRef.current);
             }
@@ -985,6 +1018,21 @@ export function IndicaLiveAssistant({
             return;
         }
         try {
+            // Re-acquire stream if mobile OS / phone call / background mode ended the mic track
+            if (
+                micStreamRef.current &&
+                micStreamRef.current.getAudioTracks().every((t) => t.readyState !== "live")
+            ) {
+                micStreamRef.current.getTracks().forEach((t) => {
+                    try {
+                        t.stop();
+                    } catch {
+                        // ignore
+                    }
+                });
+                micStreamRef.current = null;
+            }
+
             if (!micStreamRef.current) {
                 micStreamRef.current = await navigator.mediaDevices.getUserMedia({
                     audio: {
@@ -1003,29 +1051,55 @@ export function IndicaLiveAssistant({
 
             audioChunksRef.current = [];
             if (typeof MediaRecorder !== "undefined") {
-                const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-                    ? "audio/webm;codecs=opus"
-                    : "audio/webm";
-                const recorder = new MediaRecorder(boostedStream, { mimeType, audioBitsPerSecond: 128000 });
+                const preferredMime = pickSupportedLiveMimeType();
+                let recorder = null;
+                if (preferredMime) {
+                    try {
+                        recorder = new MediaRecorder(boostedStream, {
+                            mimeType: preferredMime,
+                            audioBitsPerSecond: 128000,
+                        });
+                    } catch {
+                        recorder = null;
+                    }
+                }
+                if (!recorder) {
+                    recorder = new MediaRecorder(boostedStream);
+                }
+                activeMimeTypeRef.current = recorder.mimeType || preferredMime || "audio/webm";
                 recorder.ondataavailable = (e) => {
                     if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
                 };
-                recorder.start(200);
+                recorder.start(220);
                 mediaRecorderRef.current = recorder;
             }
 
             setState("listening");
 
-            // RMS Voice Activity Detection loop: responds 950ms after speech pause
+            // Adaptive RMS Voice Activity Detection loop: stays rock-solid on mobile & PC
             if (vadIntervalRef.current) clearInterval(vadIntervalRef.current);
             const analyser = analyserRef.current;
             const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
             let hasDetectedSpeech = false;
+            let noiseFloor = 0.008;
             let lastSpeechTs = Date.now();
+            const captureStartTs = Date.now();
 
             vadIntervalRef.current = setInterval(() => {
-                if (token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current || !analyser || !timeDomain) {
+                if (token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current) {
                     stopVadCapture();
+                    return;
+                }
+                if (!analyser || !timeDomain || !audioContextRef.current || audioContextRef.current.state !== "running") {
+                    // Fallback time-window flush if mobile browser hasn't unlocked AudioContext analyser yet
+                    if (Date.now() - captureStartTs > 4200 && audioChunksRef.current.length > 0) {
+                        stopVadCapture();
+                        setTimeout(() => {
+                            if (token === sessionTokenRef.current && audioChunksRef.current.length > 0) {
+                                void transcribeWithServerWhisper();
+                            }
+                        }, 220);
+                    }
                     return;
                 }
 
@@ -1036,21 +1110,27 @@ export function IndicaLiveAssistant({
                     sumSquares += centered * centered;
                 }
                 const rms = Math.sqrt(sumSquares / timeDomain.length);
+                if (!hasDetectedSpeech) {
+                    noiseFloor = noiseFloor * 0.9 + Math.min(rms, 0.035) * 0.1;
+                }
+                const threshold = Math.max(0.018, noiseFloor * 2.15);
 
-                if (rms > 0.022) {
+                if (rms > threshold) {
                     hasDetectedSpeech = true;
                     userSpokeRef.current = true;
                     lastSpeechTs = Date.now();
                     setIsHearingAudio(true);
                 } else {
                     setIsHearingAudio(false);
-                    if (hasDetectedSpeech && Date.now() - lastSpeechTs > 950) {
+                    const silentFor = Date.now() - lastSpeechTs;
+                    const captureElapsed = Date.now() - captureStartTs;
+                    if (hasDetectedSpeech && (silentFor > 950 || captureElapsed > 10500)) {
                         stopVadCapture();
                         setTimeout(() => {
                             if (token === sessionTokenRef.current && audioChunksRef.current.length > 0) {
                                 void transcribeWithServerWhisper();
                             }
-                        }, 140);
+                        }, 220);
                     }
                 }
             }, 90);
@@ -1089,7 +1169,9 @@ export function IndicaLiveAssistant({
         setIsHearingAudio(false);
 
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!Recognition) {
+        // Mobile browsers terminate Web Speech `continuous = true` prematurely and lock the mic;
+        // route mobile directly through persistent getUserMedia + adaptive VAD + Whisper STT.
+        if (!Recognition || isMobileLiveBrowser()) {
             await startAmplifiedWhisperCapture(token);
             isStartingRef.current = false;
             return;
@@ -1181,7 +1263,7 @@ export function IndicaLiveAssistant({
                 console.warn("Speech recognition notice:", event.error);
                 consecutiveErrorsRef.current += 1;
 
-                if (event.error === "network" || event.error === "service-not-allowed") {
+                if (event.error === "network" || event.error === "service-not-allowed" || event.error === "audio-capture") {
                     // Seamlessly fall back to 2.4x Pre-Amp + Groq Whisper if browser Speech API is unavailable
                     recognitionRef.current = null;
                     void startAmplifiedWhisperCapture(token);
@@ -1326,6 +1408,10 @@ export function IndicaLiveAssistant({
     };
 
     const handleOrbClick = () => {
+        initAudioContext();
+        if (audioContextRef.current?.state === "suspended") {
+            void audioContextRef.current.resume().catch(() => {});
+        }
         consecutiveErrorsRef.current = 0;
         if (state === "speaking") {
             stopAiSpeech();
@@ -1353,6 +1439,10 @@ export function IndicaLiveAssistant({
     };
 
     const handleToggleMute = () => {
+        initAudioContext();
+        if (audioContextRef.current?.state === "suspended") {
+            void audioContextRef.current.resume().catch(() => {});
+        }
         if (isMuted) {
             setIsMuted(false);
             isProcessingTurnRef.current = false;

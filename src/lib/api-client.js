@@ -83,7 +83,8 @@ export class IndicaApiClient {
     static async transcribeAudio(audioBlob, preferredLanguage = "auto", signal) {
         try {
             const formData = new FormData();
-            formData.append("file", audioBlob, "speech.webm");
+            const ext = String(audioBlob?.type || "").includes("mp4") ? "mp4" : String(audioBlob?.type || "").includes("ogg") ? "ogg" : "webm";
+            formData.append("file", audioBlob, `speech.${ext}`);
             formData.append("language", preferredLanguage);
             const response = await fetch("/api/stt", {
                 method: "POST",

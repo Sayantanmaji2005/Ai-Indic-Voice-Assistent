@@ -133,7 +133,7 @@ export async function POST(request) {
             for (const model of groqWhisperModels) {
                 try {
                     const groqForm = new FormData();
-                    groqForm.append("file", file, "audio.webm");
+                    groqForm.append("file", file, file.name || "audio.webm");
                     groqForm.append("model", model);
                     groqForm.append("response_format", "verbose_json");
                     groqForm.append("prompt", activePrompt);
@@ -160,7 +160,7 @@ export async function POST(request) {
                         if (indicInfo && !indicInfo.regex.test(rawText) && file) {
                             try {
                                 const refineForm = new FormData();
-                                refineForm.append("file", file, "audio.webm");
+                                refineForm.append("file", file, file.name || "audio.webm");
                                 refineForm.append("model", model);
                                 refineForm.append("response_format", "verbose_json");
                                 refineForm.append("language", finalLanguage);
@@ -207,7 +207,7 @@ export async function POST(request) {
         if (openAiKey) {
             try {
                 const openAiForm = new FormData();
-                openAiForm.append("file", file, "audio.webm");
+                openAiForm.append("file", file, file.name || "audio.webm");
                 openAiForm.append("model", "whisper-1");
                 openAiForm.append("response_format", "verbose_json");
                 openAiForm.append("prompt", WHISPER_INDIAN_PROMPT);
