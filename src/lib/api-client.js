@@ -16,6 +16,22 @@ export class IndicaApiClient {
         return payload.data;
     }
     /**
+     * Generates a custom AI image via backend (/api/generate-image)
+     */
+    static async generateImage({ prompt, language = "auto", style = "photorealistic", aspectRatio = "square" }, signal) {
+        const response = await fetch("/api/generate-image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, language, style, aspectRatio }),
+            signal,
+        });
+        const payload = (await response.json());
+        if (!response.ok || !payload.success || !payload.data) {
+            throw new Error(payload.message || "Failed to generate image");
+        }
+        return payload.data;
+    }
+    /**
      * Requests audio stream from backend TTS API (/api/tts)
      * Supports custom cloned voice IDs and acoustic matching
      */

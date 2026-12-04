@@ -70,6 +70,24 @@ function compactResultSnapshot(resultData) {
             images: Array.isArray(resultData.images) ? resultData.images.slice(0, 6) : [],
             ...(compactedFile ? { attachedFile: compactedFile } : {}),
             ...(resultData.documentCategory ? { documentCategory: resultData.documentCategory } : {}),
+            ...(resultData.documentTitle ? { documentTitle: String(resultData.documentTitle).slice(0, 180) } : {}),
+            ...(resultData.isGeneratedDocument ? { isGeneratedDocument: true } : {}),
+            ...(resultData.generatedImage && resultData.generatedImage.dataUrl
+                ? {
+                    generatedImage: {
+                        dataUrl: String(resultData.generatedImage.dataUrl).length <= 180000
+                            ? resultData.generatedImage.dataUrl
+                            : undefined,
+                        prompt: String(resultData.generatedImage.prompt || "").slice(0, 300),
+                        enhancedPrompt: String(resultData.generatedImage.enhancedPrompt || "").slice(0, 400),
+                        provider: resultData.generatedImage.provider || "Indica AI Studio",
+                        width: resultData.generatedImage.width,
+                        height: resultData.generatedImage.height,
+                        style: resultData.generatedImage.style,
+                        aspectRatio: resultData.generatedImage.aspectRatio,
+                    },
+                }
+                : {}),
             ...(typeof resultData.extractedOcrText === "string" && resultData.extractedOcrText.trim()
                 ? { extractedOcrText: resultData.extractedOcrText.slice(0, 8000) }
                 : {}),

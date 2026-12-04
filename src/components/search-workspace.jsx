@@ -14,7 +14,9 @@ import {
     Compass,
     Copy,
     Cpu,
+    Download,
     ExternalLink,
+    FileDown,
     FileText,
     Globe2,
     Home,
@@ -30,6 +32,7 @@ import {
     Play,
     Plus,
     Radio,
+    RefreshCw,
     Search,
     Send,
     ShieldCheck,
@@ -37,6 +40,7 @@ import {
     Sparkles,
     Square,
     Volume2,
+    Wand2,
     X,
     Zap,
     ScanLine,
@@ -49,6 +53,7 @@ import {
 } from "lucide-react";
 import { IndicaApiClient } from "@/lib/api-client";
 import { detectLanguage, languageByCode } from "@/lib/languages";
+import { exportToPdf, exportToDocx, downloadImageDataUrl } from "@/lib/doc-generator";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 import { useSpeechRecognition } from "@/hooks/use-speech-recognition";
 import { useAuth } from "@/lib/auth-context";
@@ -98,6 +103,27 @@ function formatReadableFileSize(bytes) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function isImageGenerationPrompt(raw = "") {
+    const q = (raw || "").toLowerCase();
+    return /\b(?:generate|create|make|draw|paint|design|render|imagine)\b.{0,28}\b(?:image|photo|picture|pic|artwork|illustration|portrait|poster|wallpaper|logo|sketch)\b/i.test(q)
+        || /\b(?:image|photo|picture|tasveer|tasbir|chobi)\s+(?:banao|banaye|banana|create|generate|koro|dao)\b/i.test(q)
+        || /(?:तस्वीर|फोटो|चित्र)\s*(?:बनाओ|बनाएं|तैयार)|(?:ছবি|ফটো)\s*(?:বানাও|তৈরি কর|আঁকো)/i.test(raw || "");
+}
+
+const IMAGE_STYLES = [
+    { id: "photorealistic", label: "Realistic" },
+    { id: "cinematic", label: "Cinematic" },
+    { id: "illustration", label: "Illustration" },
+    { id: "artistic", label: "Fine Art" },
+    { id: "minimal", label: "Minimal" },
+];
+
+const IMAGE_RATIOS = [
+    { id: "square", label: "1:1" },
+    { id: "landscape", label: "16:9" },
+    { id: "portrait", label: "3:4" },
+];
+
 const modes = [
     { id: "ai", label: "AI Super Search", desc: "Synthesized multi-source answer", icon: Sparkles },
     { id: "web", label: "Web Evidence", desc: "Real-time live internet sources", icon: Globe2 },
@@ -128,6 +154,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
     const [isCloningVoice, setIsCloningVoice] = useState(false);
     // Multimodal File & Photo Attachment State
     const [attachedFile, setAttachedFile] = useState(null);
+    // AI Studio Image Generator Controls
+    const [imageStyle, setImageStyle] = useState("photorealistic");
+    const [imageAspectRatio, setImageAspectRatio] = useState("square");
+    const [exportToast, setExportToast] = useState("");
     const searchInputRef = useRef(null);
     const contentRef = useRef(null);
     const fileInputRef = useRef(null);
@@ -240,16 +270,27 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
         setUnarchivedLegacyItem(null);
         setIsLoading(true);
         try {
-            const data = await IndicaApiClient.search({
-                query: trimmed || (fileToAnalyze ? "Please analyze and describe this uploaded image or document in thorough detail." : ""),
-                mode: nextMode,
-                language: nextLang,
-                file: fileToAnalyze ? {
-                    name: fileToAnalyze.name,
-                    type: fileToAnalyze.type,
-                    data: fileToAnalyze.data,
-                } : undefined,
-            });
+            const shouldGenerateImage = nextMode === "generate_image" || (!fileToAnalyze && nextMode === "ai" && isImageGenerationPrompt(trimmed));
+            const effectiveMode = shouldGenerateImage ? "generate_image" : nextMode;
+
+            const data = shouldGenerateImage
+                ? await IndicaApiClient.generateImage({
+                    prompt: trimmed,
+                    language: nextLang,
+                    style: imageStyle,
+                    aspectRatio: imageAspectRatio,
+                })
+                : await IndicaApiClient.search({
+                    query: trimmed || (fileToAnalyze ? "Please analyze and describe this uploaded image or document in thorough detail." : ""),
+                    mode: nextMode,
+                    language: nextLang,
+                    file: fileToAnalyze ? {
+                        name: fileToAnalyze.name,
+                        type: fileToAnalyze.type,
+                        data: fileToAnalyze.data,
+                    } : undefined,
+                });
+
             // Prepare compact attachment snapshot (compressed photo thumbnail or PDF/doc metadata) for safe history
             let attachmentSnapshot = null;
             if (fileToAnalyze) {
@@ -263,13 +304,24 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                 };
             }
 
-            const archivedResult = attachmentSnapshot
+            let archivedResult = attachmentSnapshot
                 ? { ...data, attachedFile: { ...(data.attachedFile || {}), ...attachmentSnapshot } }
                 : data;
 
+            if (data?.generatedImage?.dataUrl) {
+                const compactGenThumb = await compressImageThumbnail(data.generatedImage.dataUrl, 640, 0.78);
+                archivedResult = {
+                    ...archivedResult,
+                    generatedImage: {
+                        ...data.generatedImage,
+                        dataUrl: compactGenThumb || data.generatedImage.dataUrl,
+                    },
+                };
+            }
+
             const historyTitle = trimmed || `${fileToAnalyze?.name || "Uploaded document"}`;
             const targetChatId = overrideChatId || activeChatId;
-            const savedChatId = addToHistory(historyTitle, data.language, nextMode, archivedResult, targetChatId, attachmentSnapshot);
+            const savedChatId = addToHistory(historyTitle, data.language, effectiveMode, archivedResult, targetChatId, attachmentSnapshot);
             if (savedChatId) setActiveChatId(savedChatId);
 
             // Clear pending file from search input bar after sending
@@ -369,6 +421,25 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             void navigator.clipboard.writeText(text);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
+        }
+    }
+    async function handleExportDoc(format, docPayload) {
+        if (!docPayload?.content) return;
+        try {
+            setExportToast(`Preparing ${format.toUpperCase()}...`);
+            if (format === "pdf") {
+                exportToPdf(docPayload);
+                setExportToast("PDF downloaded!");
+            } else {
+                await exportToDocx(docPayload);
+                setExportToast("Word (.docx) downloaded!");
+            }
+        } catch (err) {
+            console.error("Export error:", err);
+            setError("Unable to export document right now. Please try again.");
+            setExportToast("");
+        } finally {
+            setTimeout(() => setExportToast(""), 2600);
         }
     }
     function newConversation() {
@@ -576,6 +647,14 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     <Sparkles size={14} strokeWidth={1.75}/>
                     <span>AI Synthesis</span>
                   </button>
+                  <button type="button" className={`search-mode-pill ${mode === "generate_image" ? "active" : ""}`} onClick={() => handleModeChange("generate_image")}>
+                    <Wand2 size={14} strokeWidth={1.75}/>
+                    <span>Generate Photo</span>
+                  </button>
+                  <button type="button" className={`search-mode-pill ${mode === "document" ? "active" : ""}`} onClick={() => handleModeChange("document")}>
+                    <FileDown size={14} strokeWidth={1.75}/>
+                    <span>Create PDF / Doc</span>
+                  </button>
                   <button type="button" className={`search-mode-pill ${mode === "deep" ? "active" : ""}`} onClick={() => handleModeChange("deep")}>
                     <Globe2 size={14} strokeWidth={1.75}/>
                     <span>Deep Web</span>
@@ -586,13 +665,44 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                   </button>
                   <button type="button" className={`search-mode-pill ${mode === "images" ? "active" : ""}`} onClick={() => handleModeChange("images")}>
                     <ImageIcon size={14} strokeWidth={1.75}/>
-                    <span>Images</span>
+                    <span>Web Images</span>
                   </button>
                   <button type="button" className={`search-mode-pill voice-clone-mode-btn ${voiceCloneActive ? "active" : ""}`} onClick={() => setVoiceCloneActive(!voiceCloneActive)} title="Enable AI Voice Cloning & Regional Accent Matching">
                     <Radio size={14} strokeWidth={1.75}/>
                     <span>Voice Clone {voiceCloneActive ? "ON" : "OFF"}</span>
                   </button>
                 </div>
+
+                {mode === "generate_image" && (
+                  <div className="image-studio-controls">
+                    <div className="studio-chip-group">
+                      <span className="studio-group-label">Style:</span>
+                      {IMAGE_STYLES.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className={`studio-chip-btn ${imageStyle === st.id ? "active" : ""}`}
+                          onClick={() => setImageStyle(st.id)}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="studio-chip-group">
+                      <span className="studio-group-label">Ratio:</span>
+                      {IMAGE_RATIOS.map((rt) => (
+                        <button
+                          key={rt.id}
+                          type="button"
+                          className={`studio-chip-btn ${imageAspectRatio === rt.id ? "active" : ""}`}
+                          onClick={() => setImageAspectRatio(rt.id)}
+                        >
+                          {rt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Hidden File Upload Input */}
                 <input ref={fileInputRef} type="file" accept="image/*,.pdf,.txt,.csv,.md,.json,.doc,.docx" style={{ display: "none" }} onChange={handleFileSelect} tabIndex={-1} aria-hidden="true"/>
@@ -617,11 +727,15 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
                     <input ref={searchInputRef} value={query} onChange={(e) => handleQueryChange(e.target.value)} placeholder={attachedFile
                   ? "Ask anything about this photo/file or press Enter to describe..."
-                  : hasConversationView && activeChatId
-                      ? "Ask a follow-up in this conversation..."
-                      : selectedLanguage.code === "auto"
-                          ? "Ask anything or speak in any Indian language..."
-                          : `Search or ask in ${selectedLanguage.nativeLabel} (${selectedLanguage.label})...`} aria-label="Search query"/>
+                  : mode === "generate_image"
+                      ? "Describe the custom photo or artwork you want to generate in any language..."
+                      : mode === "document"
+                          ? "Describe the PDF or Word document to generate (e.g. Resume, Leave Letter, Notes, Invoice)..."
+                          : hasConversationView && activeChatId
+                              ? "Ask a follow-up in this conversation..."
+                              : selectedLanguage.code === "auto"
+                                  ? "Ask anything or speak in any Indian language..."
+                                  : `Search or ask in ${selectedLanguage.nativeLabel} (${selectedLanguage.label})...`} aria-label="Search query"/>
 
                 {query.length > 0 && !isLoading && (<button type="button" className="clear-query-btn" onClick={() => setQuery("")} aria-label="Clear input">
                     <X size={15} strokeWidth={2}/>
@@ -682,18 +796,18 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                   type="button"
                   className="pro-suggestion-card pastel-mist-mint"
                   onClick={() => {
-                    const q = "आज 24 कैरेट सोने का भाव और बाजार की स्थिति क्या है?";
-                    setLanguage("hi");
-                    setQuery(q);
-                    void submitSearch(q, mode, false, "hi");
+                    setMode("generate_image");
+                    const samplePrompt = "Serene Himalayan mountain lake at golden sunrise, photorealistic editorial landscape";
+                    setQuery(samplePrompt);
+                    setTimeout(() => searchInputRef.current?.focus(), 60);
                   }}
                 >
                   <div className="suggestion-icon-wrap icon-mist-mint">
-                    <TrendingUp size={16} strokeWidth={2} />
+                    <Wand2 size={16} strokeWidth={2} />
                   </div>
                   <div className="suggestion-text">
-                    <span className="suggestion-title">Gold & Market Rates (हिन्दी)</span>
-                    <span className="suggestion-desc">Live 24K gold rates and Sensex market updates</span>
+                    <span className="suggestion-title">AI Studio Photo Generator</span>
+                    <span className="suggestion-desc">Create custom photos &amp; artwork in Hindi, Bengali or English</span>
                   </div>
                 </button>
 
@@ -701,18 +815,18 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                   type="button"
                   className="pro-suggestion-card pastel-wisteria"
                   onClick={() => {
-                    const q = "কলকাতার বর্তমান প্রধান খবর এবং আবহাওয়া বলো";
-                    setLanguage("bn");
-                    setQuery(q);
-                    void submitSearch(q, mode, false, "bn");
+                    setMode("document");
+                    const sampleDocPrompt = "Create a professional full-stack developer resume template with skills table and project highlights";
+                    setQuery(sampleDocPrompt);
+                    setTimeout(() => searchInputRef.current?.focus(), 60);
                   }}
                 >
                   <div className="suggestion-icon-wrap icon-wisteria">
-                    <Languages size={16} strokeWidth={2} />
+                    <FileDown size={16} strokeWidth={2} />
                   </div>
                   <div className="suggestion-text">
-                    <span className="suggestion-title">Regional News (বাংলা)</span>
-                    <span className="suggestion-desc">কলকাতার বর্তমান প্রধান খবর ও ট্রাফিক বিশ্লেষণ</span>
+                    <span className="suggestion-title">PDF &amp; Word Doc Maker</span>
+                    <span className="suggestion-desc">Draft &amp; export resumes, letters, invoices &amp; notes as PDF/DOCX</span>
                   </div>
                 </button>
 
@@ -791,7 +905,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                     const targetVoiceId = voiceCloneActive && matchedVoiceProfile ? matchedVoiceProfile.id : undefined;
                     void speak(textToSpeak, result.language, targetVoiceId, audioSpeed);
                 }
-            }} submitSearch={submitSearch} copied={copied} onCopy={handleCopy} audioSpeed={audioSpeed} setAudioSpeed={(spd) => {
+            }} submitSearch={submitSearch} copied={copied} onCopy={handleCopy} onExportDoc={handleExportDoc} exportToast={exportToast} audioSpeed={audioSpeed} setAudioSpeed={(spd) => {
                 setAudioSpeed(spd);
                 setSpeed(spd);
             }}/>)}
@@ -856,6 +970,38 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                               <button
                                 type="button"
                                 className="saved-mini-btn"
+                                onClick={() => void handleExportDoc("pdf", {
+                                  title: msg.result?.documentTitle || activeSessionMeta?.title || "Indica Document",
+                                  subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
+                                  content: msg.content,
+                                  executiveSummary: msg.result?.executiveSummary || "",
+                                  sources: msgSources,
+                                  category: msg.result?.documentCategory || "",
+                                })}
+                                title="Download as PDF"
+                              >
+                                <FileDown size={13} />
+                                <span>PDF</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="saved-mini-btn"
+                                onClick={() => void handleExportDoc("docx", {
+                                  title: msg.result?.documentTitle || activeSessionMeta?.title || "Indica Document",
+                                  subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
+                                  content: msg.content,
+                                  executiveSummary: msg.result?.executiveSummary || "",
+                                  sources: msgSources,
+                                  category: msg.result?.documentCategory || "",
+                                })}
+                                title="Download as Word (.docx)"
+                              >
+                                <FileText size={13} />
+                                <span>Word</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="saved-mini-btn"
                                 onClick={() => {
                                   if (isSpeaking) {
                                     stopAudio();
@@ -879,6 +1025,28 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                               </button>
                             </div>
                           </div>
+                          {msg.result?.generatedImage?.dataUrl && (
+                            <div className="generated-image-card" style={{ marginBottom: 14 }}>
+                              <div className="generated-image-frame">
+                                <img
+                                  src={msg.result.generatedImage.dataUrl}
+                                  alt={msg.result.generatedImage.prompt || "Generated artwork"}
+                                  className="generated-image-el"
+                                />
+                              </div>
+                              <div className="generated-image-footer">
+                                <span className="generated-provider-pill">{msg.result.generatedImage.provider || "Indica AI Studio"}</span>
+                                <button
+                                  type="button"
+                                  className="studio-action-btn"
+                                  onClick={() => downloadImageDataUrl(msg.result.generatedImage.dataUrl, msg.result.generatedImage.prompt || "indica-image")}
+                                >
+                                  <Download size={13} />
+                                  <span>Download Image</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           <FormattedAnswer text={msg.content} />
                           {msgSources.length > 0 && (
                             <div className="citation-row" style={{ marginTop: 12 }}>
@@ -1445,7 +1613,7 @@ const VisualGallery = React.memo(function VisualGallery({ images, query }) {
         </div>)}
     </section>);
 });
-const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSourceOpen, whyOpen, setWhyOpen, isSpeaking, speakAnswer, submitSearch, copied, onCopy, audioSpeed, setAudioSpeed, }) {
+const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSourceOpen, whyOpen, setWhyOpen, isSpeaking, speakAnswer, submitSearch, copied, onCopy, onExportDoc, exportToast, audioSpeed, setAudioSpeed, }) {
     const [reasoningOpen, setReasoningOpen] = useState(true);
     const [showOcrText, setShowOcrText] = useState(false);
 
@@ -1487,6 +1655,104 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
             </div>
           </div>
         </div>
+
+        {/* AI Generated Studio Photo Card */}
+        {result?.generatedImage?.dataUrl && (
+          <div className="generated-image-card">
+            <div className="generated-image-header">
+              <div className="generated-image-title-wrap">
+                <Wand2 size={15} className="text-[#d35b37]" />
+                <span>AI Studio Artwork</span>
+                {result.generatedImage.style && (
+                  <span className="saved-doc-category-pill">{result.generatedImage.style.replace(/_/g, " ")}</span>
+                )}
+              </div>
+              <span className="generated-provider-pill">{result.generatedImage.provider || "Indica AI Studio"}</span>
+            </div>
+            <div className="generated-image-frame">
+              <img
+                src={result.generatedImage.dataUrl}
+                alt={result.generatedImage.prompt || result?.query || "Generated artwork"}
+                className="generated-image-el"
+              />
+            </div>
+            <div className="generated-image-footer">
+              <div className="generated-prompt-meta">
+                <strong>{result.generatedImage.width} × {result.generatedImage.height}</strong>
+                {result.generatedImage.enhancedPrompt && (
+                  <span title={result.generatedImage.enhancedPrompt}>
+                    {result.generatedImage.enhancedPrompt}
+                  </span>
+                )}
+              </div>
+              <div className="generated-image-actions">
+                <button
+                  type="button"
+                  className="studio-action-btn"
+                  onClick={() => void submitSearch(result.generatedImage.prompt || result.query, "generate_image", false, result.language)}
+                >
+                  <RefreshCw size={13} />
+                  <span>Regenerate</span>
+                </button>
+                <button
+                  type="button"
+                  className="studio-action-btn primary"
+                  onClick={() => downloadImageDataUrl(result.generatedImage.dataUrl, result.generatedImage.prompt || "indica-artwork")}
+                >
+                  <Download size={13} />
+                  <span>Download Image</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Custom Generated Document Banner */}
+        {result?.isGeneratedDocument && (
+          <div className="doc-export-banner">
+            <div className="doc-export-banner-left">
+              <div className="doc-export-icon-wrap">
+                <FileDown size={18} />
+              </div>
+              <div>
+                <strong>{result.documentTitle || result.query || "Ready-to-Export Document"}</strong>
+                <small>Formatted for A4 PDF &amp; Editable Word (.docx) • Supports English &amp; Indic Scripts</small>
+              </div>
+            </div>
+            <div className="doc-export-banner-actions">
+              <button
+                type="button"
+                className="export-pdf-btn"
+                onClick={() => void onExportDoc?.("pdf", {
+                  title: result.documentTitle || result.query || "Indica Document",
+                  subtitle: `Language: ${languageByCode(result.language || "auto").label} • ${new Date().toLocaleDateString()}`,
+                  content: result.answer || "",
+                  executiveSummary: result.executiveSummary || "",
+                  sources: safeSources,
+                  category: result.documentCategory || "generated_document",
+                })}
+              >
+                <FileDown size={14} />
+                <span>Download PDF</span>
+              </button>
+              <button
+                type="button"
+                className="export-docx-btn"
+                onClick={() => void onExportDoc?.("docx", {
+                  title: result.documentTitle || result.query || "Indica Document",
+                  subtitle: `Language: ${languageByCode(result.language || "auto").label} • ${new Date().toLocaleDateString()}`,
+                  content: result.answer || "",
+                  executiveSummary: result.executiveSummary || "",
+                  sources: safeSources,
+                  category: result.documentCategory || "generated_document",
+                })}
+              >
+                <FileText size={14} />
+                <span>Download Word (.docx)</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Supporting Visual Reference Gallery (Multi-image) */}
         {safeImages.length > 0 && <VisualGallery images={safeImages} query={result?.query || ""}/>}
@@ -1701,10 +1967,48 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
               <span>{copied ? "Copied!" : "Copy Answer"}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => void onExportDoc?.("pdf", {
+                title: result?.documentTitle || result?.query || "Indica Document",
+                subtitle: `Language: ${languageByCode(result?.language || "auto").label} • ${new Date().toLocaleDateString()}`,
+                content: result?.answer || "",
+                executiveSummary: result?.executiveSummary || "",
+                sources: safeSources,
+                category: result?.documentCategory || "",
+              })}
+              className="action-btn"
+              title="Export formatted A4 PDF"
+            >
+              <FileDown size={15} strokeWidth={1.8} />
+              <span>Export PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void onExportDoc?.("docx", {
+                title: result?.documentTitle || result?.query || "Indica Document",
+                subtitle: `Language: ${languageByCode(result?.language || "auto").label} • ${new Date().toLocaleDateString()}`,
+                content: result?.answer || "",
+                executiveSummary: result?.executiveSummary || "",
+                sources: safeSources,
+                category: result?.documentCategory || "",
+              })}
+              className="action-btn"
+              title="Export editable Word (.docx) document"
+            >
+              <FileText size={15} strokeWidth={1.8} />
+              <span>Word (.docx)</span>
+            </button>
+
             <button onClick={() => setWhyOpen(!whyOpen)} className="action-btn">
               <CircleHelp size={15} strokeWidth={1.8} />
               <span>Why this answer?</span>
             </button>
+
+            {exportToast && (
+              <span className="export-toast-pill">{exportToast}</span>
+            )}
           </div>
 
           {whyOpen && (<div className="why-answer">

@@ -201,7 +201,8 @@ export class TavilySearchProvider {
     }
 }
 export class RetrievalFirstAiProvider {
-    async summarize({ query, language, preferredLanguage = "auto", sources, file }) {
+    async summarize({ query, language, preferredLanguage = "auto", sources, file, mode = "ai" }) {
+        const isDocComposer = mode === "document";
         const groqKey = process.env.GROQ_API_KEY;
         const openAiKey = process.env.OPENAI_API_KEY;
         const isAuto = !preferredLanguage || preferredLanguage === "auto" || language === "auto";
@@ -401,6 +402,13 @@ FORMATTING & PRESENTATION:
 - LANGUAGE DIRECTIVE:
 ${targetLangDirective}
 ${fileDirective}
+${isDocComposer ? `\n\n📝 PROFESSIONAL PDF & WORD DOCUMENT COMPOSER MODE:
+The user wants you to draft/generate a clean, ready-to-export professional document (PDF / Word .docx) tailored to their exact instructions: "${query}".
+- Write the 'answer' as the COMPLETE, finished, publication-grade document body itself (not meta-commentary like "Here is your document:").
+- Use structured Markdown headings (##, ###), clean bullet lists, horizontal dividers (---), and compact Markdown tables where appropriate (for invoices, schedules, study notes, comparisons, skill matrices).
+- Include clear placeholders like [Your Name], [Date], [Company Name] only when personal details were not provided by the user.
+- Set a concise, clean document title in "documentTitle" (max 8 words) and a fitting "documentCategory" (e.g. "formal_letter", "resume_cv", "study_notes", "business_proposal", "invoice_bill", "structured_report").
+- Keep "spokenExplanation" warm and short (1-2 sentences telling the user the custom PDF/Word document is ready to review and download).` : ""}
 
 JSON SCHEMA (Respond ONLY with valid JSON):
 {
@@ -443,53 +451,58 @@ JSON SCHEMA (Respond ONLY with valid JSON):
         // 0. Try Google Gemini Flash if GEMINI_API_KEY is available (Generous Free Multimodal Vision & OCR)
         const geminiKey = process.env.GEMINI_API_KEY;
         if (geminiKey) {
-            try {
-                const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`;
-                const parts = [{ text: systemPrompt + "\n\n" + finalUserPrompt }];
-                if (file && file.data) {
-                    const base64Part = file.data.includes(",") ? file.data.split(",")[1] : file.data;
-                    parts.push({
-                        inline_data: {
-                            mime_type: file.type || "image/jpeg",
-                            data: base64Part
-                        }
-                    });
-                }
-                const gRes = await fetch(geminiUrl, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        contents: [{ parts }],
-                        generationConfig: {
-                            response_mime_type: "application/json",
-                            temperature: 0.25,
-                        }
-                    })
-                });
-                if (gRes.ok) {
-                    const gData = await gRes.json();
-                    const textContent = gData.candidates?.[0]?.content?.parts?.[0]?.text;
-                    if (textContent) {
-                        const parsed = JSON.parse(textContent);
-                        return {
-                            answer: parsed.answer,
-                            spokenExplanation: parsed.spokenExplanation || parsed.executiveSummary || cleanSnippetForVoice(parsed.answer),
-                            executiveSummary: parsed.executiveSummary,
-                            reasoningSummary: parsed.reasoningSummary,
-                            reasoningSteps: Array.isArray(parsed.reasoningSteps) ? parsed.reasoningSteps : [],
-                            detectedLanguage: parsed.detectedLanguage || (isAuto ? detectLanguage(query) : langInfo.code),
-                            keyFacts: Array.isArray(parsed.keyFacts) ? parsed.keyFacts : [],
-                            related: Array.isArray(parsed.related) ? parsed.related : [],
-                            confidence: "high",
-                            whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence via Gemini Flash in ${langInfo.label}.`,
-                            extractedOcrText: ocrResult.extractedText,
-                            documentCategory: ocrResult.detectedType,
-                            ocrSource: ocrResult.source || "gemini_multimodal_vision",
-                        };
+            const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"];
+            for (const gModel of geminiModels) {
+                try {
+                    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${gModel}:generateContent?key=${geminiKey}`;
+                    const parts = [{ text: systemPrompt + "\n\n" + finalUserPrompt }];
+                    if (file && file.data) {
+                        const base64Part = file.data.includes(",") ? file.data.split(",")[1] : file.data;
+                        parts.push({
+                            inline_data: {
+                                mime_type: file.type || "image/jpeg",
+                                data: base64Part
+                            }
+                        });
                     }
+                    const gRes = await fetch(geminiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{ parts }],
+                            generationConfig: {
+                                response_mime_type: "application/json",
+                                temperature: 0.25,
+                            }
+                        })
+                    });
+                    if (gRes.ok) {
+                        const gData = await gRes.json();
+                        const textContent = gData.candidates?.[0]?.content?.parts?.[0]?.text;
+                        if (textContent) {
+                            const parsed = JSON.parse(textContent);
+                            return {
+                                answer: parsed.answer,
+                                spokenExplanation: parsed.spokenExplanation || parsed.executiveSummary || cleanSnippetForVoice(parsed.answer),
+                                executiveSummary: parsed.executiveSummary,
+                                reasoningSummary: parsed.reasoningSummary,
+                                reasoningSteps: Array.isArray(parsed.reasoningSteps) ? parsed.reasoningSteps : [],
+                                detectedLanguage: parsed.detectedLanguage || (isAuto ? detectLanguage(query) : langInfo.code),
+                                keyFacts: Array.isArray(parsed.keyFacts) ? parsed.keyFacts : [],
+                                related: Array.isArray(parsed.related) ? parsed.related : [],
+                                confidence: "high",
+                                whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence via Gemini Flash in ${langInfo.label}.`,
+                                extractedOcrText: ocrResult.extractedText,
+                                documentCategory: parsed.documentCategory || ocrResult.detectedType,
+                                documentTitle: parsed.documentTitle || query,
+                                isGeneratedDocument: isDocComposer,
+                                ocrSource: ocrResult.source || "gemini_multimodal_vision",
+                            };
+                        }
+                    }
+                } catch (gemErr) {
+                    console.warn(`Gemini model ${gModel} notice:`, gemErr);
                 }
-            } catch (gemErr) {
-                console.warn("Gemini Flash provider notice:", gemErr);
             }
         }
 
@@ -536,7 +549,9 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                 confidence: "high",
                                 whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence in ${langInfo.label}.`,
                                 extractedOcrText: ocrResult.extractedText,
-                                documentCategory: ocrResult.detectedType,
+                                documentCategory: parsed.documentCategory || ocrResult.detectedType,
+                                documentTitle: parsed.documentTitle || query,
+                                isGeneratedDocument: isDocComposer,
                                 ocrSource: ocrResult.source,
                             };
                         }
@@ -583,7 +598,9 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                             confidence: "high",
                             whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence via OpenAI in ${langInfo.label}.`,
                             extractedOcrText: ocrResult.extractedText,
-                            documentCategory: ocrResult.detectedType,
+                            documentCategory: parsed.documentCategory || ocrResult.detectedType,
+                            documentTitle: parsed.documentTitle || query,
+                            isGeneratedDocument: isDocComposer,
                             ocrSource: ocrResult.source,
                         };
                     }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { performSearch } from "@/lib/search/service";
-const validModes = ["ai", "web", "images", "news", "deep"];
+const validModes = ["ai", "web", "images", "news", "deep", "document"];
 export async function POST(request) {
     try {
         const body = await request.json();

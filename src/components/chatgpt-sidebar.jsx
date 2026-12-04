@@ -162,8 +162,10 @@ export const ChatGptSidebar = React.memo(function ChatGptSidebar({
                                 const isMenuActive = menuState.item?.id === item.id;
                                 const isLiveThread = item.type === "live" || String(item.id || "").startsWith("live_");
                                 const itemAttachment = item.result?.attachedFile || item.messages?.find((m) => m.attachment)?.attachment;
-                                const isPhotoThread = Boolean(itemAttachment && String(itemAttachment.type || "").startsWith("image/"));
-                                const isDocThread = Boolean(itemAttachment && !isPhotoThread);
+                                const isGeneratedImgThread = item.mode === "generate_image" || Boolean(item.result?.generatedImage);
+                                const isGeneratedDocThread = item.mode === "document" || Boolean(item.result?.isGeneratedDocument);
+                                const isPhotoThread = isGeneratedImgThread || Boolean(itemAttachment && String(itemAttachment.type || "").startsWith("image/"));
+                                const isDocThread = isGeneratedDocThread || Boolean(itemAttachment && !isPhotoThread);
 
                                 return (
                                     <div

@@ -38,19 +38,27 @@ export function shouldIncludeVisualPhotos(query = "", file = null, documentCateg
     return false;
 }
 
+export function isDocumentCreationIntent(query = "", mode = "ai") {
+    if (mode === "document") return true;
+    const q = (query || "").toLowerCase();
+    return /\b(?:create|generate|make|draft|write|prepare|export|build)\b.{0,35}\b(?:pdf|document|doc|docx|resume|cv|biodata|letter|application|invoice|report|proposal|contract|agreement|notes|certificate|summary)\b/i.test(q)
+        || /\b(?:pdf|document|doc|resume|application|invoice|letter)\s+(?:banao|banaye|banana|taiyar|likho|create|generate)\b/i.test(q);
+}
+
 export async function performSearch(query, mode, preferredLanguage = "auto", file) {
     const language = detectLanguage(query, preferredLanguage);
     const searchProvider = new TavilySearchProvider();
+    const isDocBuild = isDocumentCreationIntent(query, mode);
 
-    // Check if query is generic file analyze prompt
+    // Check if query is generic file analyze prompt or pure document authoring
     const isGenericImagePrompt = file && (!query || query.includes("analyze and describe this uploaded image"));
 
-    const { sources, images } = isGenericImagePrompt
+    const { sources, images } = (isGenericImagePrompt || isDocBuild)
         ? { sources: [], images: [] }
         : await searchProvider.searchWithImages(query, mode);
 
     const aiProvider = new RetrievalFirstAiProvider();
-    const summary = await aiProvider.summarize({ query, language, preferredLanguage, sources, file });
+    const summary = await aiProvider.summarize({ query, language, preferredLanguage, sources, file, mode: isDocBuild ? "document" : mode });
     const detectedLang = summary.detectedLanguage;
 
     // Prioritize LLM-detected native language when in auto mode
@@ -65,17 +73,18 @@ export async function performSearch(query, mode, preferredLanguage = "auto", fil
 
     // Intelligent Visual Need Determination:
     // Automatically decide whether reference photos should be presented or withheld
-    const shouldShowImages = mode === "images" || shouldIncludeVisualPhotos(query, file, summary.documentCategory);
+    const shouldShowImages = !isDocBuild && (mode === "images" || shouldIncludeVisualPhotos(query, file, summary.documentCategory));
     const finalImages = shouldShowImages ? (images || []).slice(0, 6) : [];
 
     return {
         ...summary,
         query,
         language: resolvedLanguage,
-        mode,
+        mode: isDocBuild ? "document" : mode,
+        isGeneratedDocument: isDocBuild || Boolean(summary.isGeneratedDocument),
         sources,
         images: finalImages,
-        usedLiveSources: Boolean(process.env.TAVILY_API_KEY) && sources.length > 0,
+        usedLiveSources: !isDocBuild && Boolean(process.env.TAVILY_API_KEY) && sources.length > 0,
         attachedFile: file ? { name: file.name, type: file.type, data: file.data } : undefined,
     };
 }
