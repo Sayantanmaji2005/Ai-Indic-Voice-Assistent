@@ -6,13 +6,13 @@ import { languages, languageByCode } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
 
-// Precompute 3D Fibonacci Sphere + Ambient Sparkle Dust once for 60/120fps Canvas rendering
+// Precompute 3D Fibonacci Sphere + Ambient Sparkle Dust once for true 120 FPS GPU-sprite Canvas rendering
 const ORB_PARTICLES = (() => {
     const pts = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-    // Core & flowing holographic shell particles (1,500 fine points)
-    const shellCount = 1500;
+    // Core & flowing holographic shell particles (840 crisp points — ultra fast 120fps)
+    const shellCount = 840;
     for (let i = 0; i < shellCount; i++) {
         const y = 1 - (i / (shellCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
@@ -25,27 +25,27 @@ const ORB_PARTICLES = (() => {
             z,
             lat: Math.asin(y),
             lon: theta % (Math.PI * 2),
-            size: i % 13 === 0 ? 1.55 : i % 3 === 0 ? 1.05 : 0.72,
+            size: i % 11 === 0 ? 3.2 : i % 3 === 0 ? 2.3 : 1.7,
             phase: (i * 0.37) % (Math.PI * 2),
             isHalo: false,
             hueMix: (i % 7) / 6,
         });
     }
 
-    // Outer ambient nebula stardust around rim (240 points)
-    const haloCount = 240;
+    // Outer ambient stardust around rim (140 points)
+    const haloCount = 140;
     for (let j = 0; j < haloCount; j++) {
         const y = 1 - (j / (haloCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = goldenAngle * (j + 313);
-        const spread = 1.02 + ((j * 19) % 100) / 360;
+        const spread = 1.03 + ((j * 19) % 100) / 360;
         pts.push({
             x: Math.cos(theta) * r * spread,
             y: y * spread,
             z: Math.sin(theta) * r * spread,
             lat: Math.asin(Math.max(-1, Math.min(1, y))),
             lon: theta % (Math.PI * 2),
-            size: 0.6 + ((j % 5) * 0.18),
+            size: 1.45 + ((j % 5) * 0.32),
             phase: (j * 0.73) % (Math.PI * 2),
             isHalo: true,
             hueMix: (j % 5) / 4,
@@ -54,18 +54,81 @@ const ORB_PARTICLES = (() => {
     return pts;
 })();
 
-// 120 FPS High-Precision 3D Obsidian Particle Sphere + Expanding Circular Wave Ripples
-function IndicaAcousticVisualizer({
+function createParticleSprite(rgbStr) {
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.width = 24;
+    c.height = 24;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    const grad = g.createRadialGradient(12, 12, 1, 12, 12, 11);
+    grad.addColorStop(0, `rgba(${rgbStr}, 1)`);
+    grad.addColorStop(0.55, `rgba(${rgbStr}, 0.85)`);
+    grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(12, 12, 11, 0, Math.PI * 2);
+    g.fill();
+    return c;
+}
+
+// 120 FPS Full-Viewport Canvas: Fixed-Position 3D Obsidian Particle Sphere + Expanding Circular Waves
+function IndicaFullStageOrbCanvas({
     state,
     isMuted = false,
     isUserSpeaking = false,
-    onOrbClick,
     analyserRef,
     ttsAnalyserRef,
     ttsWordPulseRef,
+    anchorRef,
 }) {
     const canvasRef = useRef(null);
+    const cachedLayoutRef = useRef({ w: 1200, h: 800, cx: 600, cy: 205, baseR: 112 });
     const animationFrameRef = useRef(null);
+
+    useEffect(() => {
+        const updateLayoutMetrics = () => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth || canvas.clientWidth || 1200;
+            const h = window.innerHeight || canvas.clientHeight || 800;
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+                canvas.width = Math.round(w * dpr);
+                canvas.height = Math.round(h * dpr);
+            }
+
+            let cx = w / 2;
+            let cy = h < 700 ? 175 : 210;
+            let baseR = Math.min(w, h) * (w <= 640 ? 0.22 : 0.148);
+            baseR = Math.max(88, Math.min(132, baseR));
+
+            if (anchorRef?.current) {
+                const rect = anchorRef.current.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    cx = rect.left + rect.width / 2;
+                    cy = rect.top + rect.height / 2;
+                    baseR = Math.min(rect.width, rect.height) * 0.44;
+                }
+            }
+
+            cachedLayoutRef.current = { w, h, cx, cy, baseR, dpr };
+        };
+
+        updateLayoutMetrics();
+        const rafSync = requestAnimationFrame(updateLayoutMetrics);
+        window.addEventListener("resize", updateLayoutMetrics, { passive: true });
+        let ro = null;
+        if (typeof ResizeObserver !== "undefined" && anchorRef?.current) {
+            ro = new ResizeObserver(() => updateLayoutMetrics());
+            ro.observe(anchorRef.current);
+        }
+        return () => {
+            cancelAnimationFrame(rafSync);
+            window.removeEventListener("resize", updateLayoutMetrics);
+            if (ro) ro.disconnect();
+        };
+    }, [anchorRef]);
 
     useEffect(() => {
         let isRunning = true;
@@ -77,6 +140,10 @@ function IndicaAcousticVisualizer({
         const ripples = [];
         const micFreqData = new Uint8Array(64);
         const ttsFreqData = new Uint8Array(64);
+
+        const obsidianSprite = createParticleSprite("10, 14, 18");
+        const charcoalSprite = createParticleSprite("42, 50, 58");
+        const warmGoldSprite = createParticleSprite("198, 98, 42");
 
         const readAnalyserLevel = (analyser, buf) => {
             if (!analyser) return 0;
@@ -93,7 +160,7 @@ function IndicaAcousticVisualizer({
             }
         };
 
-        const animateWaveform = (now) => {
+        const animateFrame = (now) => {
             if (!isRunning) return;
 
             const dt = Math.min((now - prevTime) / 1000, 0.05);
@@ -133,59 +200,44 @@ function IndicaAcousticVisualizer({
             smoothLevel += (targetLevel - smoothLevel) * lerpFactor;
 
             const time = now * 0.0024;
-
-            // Render Full-Stage 3D Obsidian Particle Sphere + Spreading Circular Particle Waves
             const canvas = canvasRef.current;
             if (canvas) {
-                const dpr = Math.min(window.devicePixelRatio || 1, 2);
-                const rect = canvas.getBoundingClientRect();
-                const w = Math.max(320, Math.round(rect.width || 680));
-                const h = Math.max(320, Math.round(rect.height || 680));
-                if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-                    canvas.width = w * dpr;
-                    canvas.height = h * dpr;
-                }
-
-                const ctx = canvas.getContext("2d");
+                const ctx = canvas.getContext("2d", { alpha: true });
                 if (ctx) {
+                    const { w, h, cx, cy, baseR, dpr = 1 } = cachedLayoutRef.current;
                     ctx.save();
                     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                     ctx.clearRect(0, 0, w, h);
 
-                    const cx = w / 2;
-                    const cy = h / 2;
-                    // Larger, commanding sphere that expands & ripples generously behind UI
-                    const maxBaseR = Math.min(w, h) * 0.235;
                     const spinSpeed = state === "thinking" ? 1.55 : state === "speaking" ? 0.92 : isMuted ? 0.14 : 0.44;
                     rotY += dt * spinSpeed;
                     rotX = 0.26 + Math.sin(time * 0.45) * 0.16;
 
-                    // Dynamic "Bada-Chhota" voice breathing radius
-                    const breath = Math.sin(time * (state === "speaking" ? 4.2 : 1.7)) * (state === "speaking" ? 0.042 : 0.025);
+                    const breath = Math.sin(time * (state === "speaking" ? 4.2 : 1.7)) * (state === "speaking" ? 0.04 : 0.022);
                     const dynamicScale = isMuted
                         ? 0.78
                         : state === "thinking"
-                        ? 0.86 + smoothLevel * 0.18 + breath
-                        : 0.84 + smoothLevel * 0.30 + breath;
-                    const sphereR = maxBaseR * dynamicScale;
+                        ? 0.86 + smoothLevel * 0.17 + breath
+                        : 0.85 + smoothLevel * 0.28 + breath;
+                    const sphereR = baseR * dynamicScale;
 
-                    // Emit circular wave ripples from sphere perimeter synced with voice activity
-                    const rippleIntervalMs = state === "speaking" ? 260 : state === "thinking" ? 360 : smoothLevel > 0.22 ? 290 : 880;
+                    // Emit full-stage spreading circular particle waves radiating far behind conversation card
+                    const rippleIntervalMs = state === "speaking" ? 260 : state === "thinking" ? 360 : smoothLevel > 0.22 ? 290 : 900;
                     if (!isMuted && now - lastRippleTime >= rippleIntervalMs && ripples.length < 7) {
                         lastRippleTime = now;
                         ripples.push({
                             r: sphereR * 0.96,
-                            maxR: Math.min(w, h) * (0.44 + smoothLevel * 0.07),
-                            speed: 68 + smoothLevel * 130,
+                            maxR: Math.max(w, h) * (0.42 + smoothLevel * 0.14),
+                            speed: 110 + smoothLevel * 185,
                             strength: smoothLevel,
                             seed: now * 0.001,
                         });
                     }
 
-                    // Single seamless soft mud-yellow / warm ivory glow strictly centered under orb (no stepped rings)
-                    const coreGrad = ctx.createRadialGradient(cx, cy, sphereR * 0.1, cx, cy, sphereR * 1.45);
-                    coreGrad.addColorStop(0, `rgba(218, 178, 102, ${(isMuted ? 0.07 : 0.16 + smoothLevel * 0.10).toFixed(2)})`);
-                    coreGrad.addColorStop(0.55, `rgba(226, 198, 140, ${(isMuted ? 0.03 : 0.07 + smoothLevel * 0.06).toFixed(2)})`);
+                    // Single seamless soft mud-yellow / warm ivory glow strictly under sphere
+                    const coreGrad = ctx.createRadialGradient(cx, cy, sphereR * 0.08, cx, cy, sphereR * 1.45);
+                    coreGrad.addColorStop(0, `rgba(218, 178, 102, ${(isMuted ? 0.06 : 0.15 + smoothLevel * 0.09).toFixed(2)})`);
+                    coreGrad.addColorStop(0.55, `rgba(226, 198, 140, ${(isMuted ? 0.02 : 0.06 + smoothLevel * 0.05).toFixed(2)})`);
                     coreGrad.addColorStop(1, "rgba(253, 250, 240, 0)");
                     ctx.fillStyle = coreGrad;
                     ctx.beginPath();
@@ -194,7 +246,7 @@ function IndicaAcousticVisualizer({
 
                     ctx.globalCompositeOperation = "source-over";
 
-                    // Update & draw expanding circular particle-wave ripples spreading behind conversation
+                    // Update & draw expanding circular wave ripples spreading cleanly behind dialogue card
                     for (let ri = ripples.length - 1; ri >= 0; ri--) {
                         const rp = ripples[ri];
                         rp.r += rp.speed * dt;
@@ -204,39 +256,38 @@ function IndicaAcousticVisualizer({
                             continue;
                         }
                         const fade = Math.pow(1 - progress, 1.35);
-                        const baseAlpha = fade * (0.28 + rp.strength * 0.36);
+                        const baseAlpha = fade * (0.24 + rp.strength * 0.34);
 
-                        // Silky wavy circular contour
-                        const segs = 72;
+                        const segs = 64;
+                        ctx.globalAlpha = baseAlpha * 0.42;
+                        ctx.strokeStyle = "#0a0e12";
+                        ctx.lineWidth = 0.85 + rp.strength * 0.55;
                         ctx.beginPath();
                         for (let s = 0; s <= segs; s++) {
                             const ang = (s / segs) * Math.PI * 2;
-                            const wobble = Math.sin(ang * 7 + time * 2.6 + rp.seed) * (2.5 + rp.strength * 7.5) * (1 - progress * 0.4);
+                            const wobble = Math.sin(ang * 7 + time * 2.6 + rp.seed) * (2.5 + rp.strength * 8.0) * (1 - progress * 0.35);
                             const rr = rp.r + wobble;
                             const px = cx + Math.cos(ang) * rr;
                             const py = cy + Math.sin(ang) * rr;
                             if (s === 0) ctx.moveTo(px, py);
                             else ctx.lineTo(px, py);
                         }
-                        ctx.strokeStyle = `rgba(10, 14, 18, ${(baseAlpha * 0.42).toFixed(3)})`;
-                        ctx.lineWidth = 0.85 + rp.strength * 0.6;
                         ctx.stroke();
 
-                        // Particle beads riding along the spreading circle wave
-                        const beadCount = 56;
-                        for (let b = 0; b < beadCount; b++) {
-                            const ang = (b / beadCount) * Math.PI * 2 + rp.seed * 0.5 + progress * 0.35;
-                            const wobble = Math.sin(ang * 7 + time * 2.6 + rp.seed) * (2.5 + rp.strength * 7.5) * (1 - progress * 0.4);
-                            const rr = rp.r + wobble;
-                            const bx = cx + Math.cos(ang) * rr;
-                            const by = cy + Math.sin(ang) * rr;
-                            const isWarmBead = b % 5 === 0;
-                            ctx.fillStyle = isWarmBead
-                                ? `rgba(198, 118, 46, ${(baseAlpha * 0.85).toFixed(3)})`
-                                : `rgba(10, 14, 18, ${(baseAlpha * 0.9).toFixed(3)})`;
-                            ctx.beginPath();
-                            ctx.arc(bx, by, (isWarmBead ? 1.55 : 1.15) * (1 - progress * 0.45), 0, Math.PI * 2);
-                            ctx.fill();
+                        if (obsidianSprite && warmGoldSprite) {
+                            const beadCount = 48;
+                            for (let b = 0; b < beadCount; b++) {
+                                const ang = (b / beadCount) * Math.PI * 2 + rp.seed * 0.5 + progress * 0.35;
+                                const wobble = Math.sin(ang * 7 + time * 2.6 + rp.seed) * (2.5 + rp.strength * 8.0) * (1 - progress * 0.35);
+                                const rr = rp.r + wobble;
+                                const bx = cx + Math.cos(ang) * rr;
+                                const by = cy + Math.sin(ang) * rr;
+                                const isWarmBead = b % 5 === 0;
+                                const sprite = isWarmBead ? warmGoldSprite : obsidianSprite;
+                                const sz = (isWarmBead ? 3.8 : 2.8) * (1 - progress * 0.4);
+                                ctx.globalAlpha = baseAlpha * (isWarmBead ? 0.85 : 0.9);
+                                ctx.drawImage(sprite, bx - sz * 0.5, by - sz * 0.5, sz, sz);
+                            }
                         }
                     }
 
@@ -247,12 +298,12 @@ function IndicaAcousticVisualizer({
                     const fov = sphereR * 3.1;
                     const waveSpeed = state === "speaking" ? 3.2 : state === "thinking" ? 4.1 : 1.5;
 
-                    // Draw 6 delicate flowing 3D wave mesh contours across sphere surface
-                    const ribbonCount = 6;
+                    // 5 flowing 3D silk mesh contours
+                    const ribbonCount = 5;
                     for (let rIdx = 0; rIdx < ribbonCount; rIdx++) {
                         ctx.beginPath();
                         const tiltOffset = (rIdx / ribbonCount) * Math.PI;
-                        const steps = 48;
+                        const steps = 40;
                         for (let s = 0; s <= steps; s++) {
                             const ang = (s / steps) * Math.PI * 2;
                             const ripple = Math.sin(ang * 3 + time * waveSpeed + rIdx * 1.4) * (0.06 + smoothLevel * 0.14);
@@ -273,74 +324,62 @@ function IndicaAcousticVisualizer({
                             if (s === 0) ctx.moveTo(sx, sy);
                             else ctx.lineTo(sx, sy);
                         }
-                        const ribbonAlpha = isMuted ? 0.05 : 0.10 + smoothLevel * 0.14;
-                        ctx.strokeStyle = rIdx % 3 === 0
-                            ? `rgba(180, 118, 42, ${(ribbonAlpha * 0.9).toFixed(2)})`
-                            : `rgba(10, 14, 18, ${ribbonAlpha.toFixed(2)})`;
-                        ctx.lineWidth = 1.0 + smoothLevel * 0.65;
+                        const ribbonAlpha = isMuted ? 0.05 : 0.09 + smoothLevel * 0.13;
+                        ctx.globalAlpha = rIdx % 3 === 0 ? ribbonAlpha * 0.9 : ribbonAlpha;
+                        ctx.strokeStyle = rIdx % 3 === 0 ? "#b4762a" : "#0a0e12";
+                        ctx.lineWidth = 0.95 + smoothLevel * 0.6;
                         ctx.stroke();
                     }
 
-                    // Draw 1,740 3D Obsidian-Black Mini Particles & Warm Mud-Gold Crest Sparkles
-                    for (let i = 0; i < ORB_PARTICLES.length; i++) {
-                        const p = ORB_PARTICLES[i];
-                        const wave1 = Math.sin(p.lat * 4.2 + p.lon * 2.5 + time * waveSpeed + p.phase * 0.4);
-                        const wave2 = Math.cos(p.lon * 3.8 - p.lat * 2.8 + time * (waveSpeed * 0.78));
-                        const crest = wave1 * wave2;
-                        const displace = p.isHalo
-                            ? smoothLevel * 0.18 * Math.sin(time * 2.4 + p.phase)
-                            : crest * (0.045 + smoothLevel * 0.18);
+                    // Draw 980 3D Obsidian Particles using cached GPU texture blits (true 120fps)
+                    if (obsidianSprite && charcoalSprite && warmGoldSprite) {
+                        for (let i = 0; i < ORB_PARTICLES.length; i++) {
+                            const p = ORB_PARTICLES[i];
+                            const wave1 = Math.sin(p.lat * 4.2 + p.lon * 2.5 + time * waveSpeed + p.phase * 0.4);
+                            const wave2 = Math.cos(p.lon * 3.8 - p.lat * 2.8 + time * (waveSpeed * 0.78));
+                            const crest = wave1 * wave2;
+                            const displace = p.isHalo
+                                ? smoothLevel * 0.18 * Math.sin(time * 2.4 + p.phase)
+                                : crest * (0.045 + smoothLevel * 0.18);
 
-                        const radialFactor = 1 + displace;
-                        const px = p.x * radialFactor;
-                        const py = p.y * radialFactor;
-                        const pz = p.z * radialFactor;
+                            const radialFactor = 1 + displace;
+                            const px = p.x * radialFactor;
+                            const py = p.y * radialFactor;
+                            const pz = p.z * radialFactor;
 
-                        const rx1 = px * cosY - pz * sinY;
-                        const rz1 = px * sinY + pz * cosY;
-                        const ry2 = py * cosX - rz1 * sinX;
-                        const rz2 = py * sinX + rz1 * cosX;
+                            const rx1 = px * cosY - pz * sinY;
+                            const rz1 = px * sinY + pz * cosY;
+                            const ry2 = py * cosX - rz1 * sinX;
+                            const rz2 = py * sinX + rz1 * cosX;
 
-                        const persp = fov / Math.max(40, fov - rz2 * sphereR);
-                        const sx = cx + rx1 * sphereR * persp;
-                        const sy = cy + ry2 * sphereR * persp;
+                            const persp = fov / Math.max(40, fov - rz2 * sphereR);
+                            const sx = cx + rx1 * sphereR * persp;
+                            const sy = cy + ry2 * sphereR * persp;
 
-                        const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
-                        const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.15) * 0.34;
-                        const crestBoost = Math.max(0, crest) * (0.35 + smoothLevel * 0.45);
-                        let alpha = Math.max(0.10, Math.min(0.96, (0.18 + depthNorm * 0.62 + rimBoost + crestBoost) * (isMuted ? 0.35 : 1)));
-                        if (p.isHalo) {
-                            alpha *= 0.42 + smoothLevel * 0.45;
+                            const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
+                            const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.15) * 0.34;
+                            const crestBoost = Math.max(0, crest) * (0.35 + smoothLevel * 0.45);
+                            let alpha = Math.max(0.12, Math.min(0.96, (0.18 + depthNorm * 0.62 + rimBoost + crestBoost) * (isMuted ? 0.35 : 1)));
+                            if (p.isHalo) {
+                                alpha *= 0.42 + smoothLevel * 0.45;
+                            }
+
+                            const drawSz = Math.max(1.6, p.size * persp * (0.72 + Math.max(0, crest) * 0.38 + smoothLevel * 0.22));
+                            const sprite =
+                                (crest > 0.42 && p.hueMix > 0.65) || (state === "thinking" && crest > 0.28)
+                                    ? warmGoldSprite
+                                    : depthNorm < 0.38
+                                    ? charcoalSprite
+                                    : obsidianSprite;
+
+                            ctx.globalAlpha = alpha;
+                            ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
                         }
-
-                        const dotR = Math.max(0.55, p.size * persp * (0.72 + Math.max(0, crest) * 0.4 + smoothLevel * 0.24));
-
-                        let rCol = 10;
-                        let gCol = 14;
-                        let bCol = 18;
-                        if (crest > 0.42 && p.hueMix > 0.66) {
-                            rCol = 198;
-                            gCol = 98;
-                            bCol = 42;
-                        } else if (depthNorm < 0.38) {
-                            rCol = 38;
-                            gCol = 46;
-                            bCol = 54;
-                        } else if (state === "thinking" && crest > 0.25) {
-                            rCol = 166;
-                            gCol = 112;
-                            bCol = 32;
-                        }
-
-                        ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(2)})`;
-                        ctx.beginPath();
-                        ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
-                        ctx.fill();
                     }
 
-                    // Delicate crisp dark-ink outer orbital ring
-                    const rimAlpha = isMuted ? 0.08 : 0.16 + smoothLevel * 0.20;
-                    ctx.strokeStyle = `rgba(11, 18, 22, ${rimAlpha.toFixed(2)})`;
+                    // Crisp subtle dark-ink outer orbital ring
+                    ctx.globalAlpha = isMuted ? 0.08 : 0.15 + smoothLevel * 0.18;
+                    ctx.strokeStyle = "#0b1216";
                     ctx.lineWidth = 1.05;
                     ctx.beginPath();
                     ctx.arc(cx, cy, sphereR * 1.01, 0, Math.PI * 2);
@@ -350,10 +389,10 @@ function IndicaAcousticVisualizer({
                 }
             }
 
-            animationFrameRef.current = requestAnimationFrame(animateWaveform);
+            animationFrameRef.current = requestAnimationFrame(animateFrame);
         };
 
-        animationFrameRef.current = requestAnimationFrame(animateWaveform);
+        animationFrameRef.current = requestAnimationFrame(animateFrame);
 
         return () => {
             isRunning = false;
@@ -361,10 +400,20 @@ function IndicaAcousticVisualizer({
         };
     }, [state, isMuted, isUserSpeaking, analyserRef, ttsAnalyserRef, ttsWordPulseRef]);
 
+    return <canvas ref={canvasRef} className="indica-neural-orb-canvas" />;
+}
+
+// Fixed Stable Clickable Orb Anchor (never shifts vertically when conversation grows!)
+function IndicaAcousticVisualizer({
+    state,
+    isMuted = false,
+    onOrbClick,
+    orbAnchorRef,
+}) {
     return (
         <div className="indica-live-soundstage-row">
-            {/* CENTRAL LIVING 3D NEURAL PARTICLE SPHERE + SPREADING CIRCULAR WAVES */}
             <div
+                ref={orbAnchorRef}
                 className={`indica-live-orb-button-wrap state-${isMuted ? "muted" : state}`}
                 onClick={onOrbClick}
                 role="button"
@@ -378,13 +427,6 @@ function IndicaAcousticVisualizer({
                 title={state === "speaking" ? "Tap sphere to interrupt" : "Tap sphere to speak or send"}
                 aria-label={isMuted ? "Microphone muted - tap to unmute" : "Indica Live Intelligence Sphere"}
             >
-                {/* Full-Stage Overflowing Particle & Circular Wave Ripple Canvas */}
-                <canvas
-                    ref={canvasRef}
-                    className="indica-neural-orb-canvas"
-                />
-
-                {/* Subtle Muted Indicator Badge when Mic is Paused */}
                 {isMuted && (
                     <div className="indica-orb-muted-badge">
                         <MicOff size={18} strokeWidth={2.1} />
@@ -437,6 +479,7 @@ export function IndicaLiveAssistant({
     const ttsAudioCtxRef = useRef(null);
     const ttsAnalyserRef = useRef(null);
     const ttsWordPulseRef = useRef(0);
+    const orbAnchorRef = useRef(null);
     const micStreamRef = useRef(null);
     const micSourceNodeRef = useRef(null);
     const mediaRecorderRef = useRef(null);
@@ -1381,6 +1424,17 @@ export function IndicaLiveAssistant({
             {/* Single Smooth Seamless Warm White + Light Mud-Yellow Backdrop */}
             <div className="indica-live-ambient-backdrop" />
 
+            {/* Full-Viewport Unclipped 120 FPS Particle Sphere & Spreading Circular Ripples */}
+            <IndicaFullStageOrbCanvas
+                state={state}
+                isMuted={isMuted}
+                isUserSpeaking={state === "listening" && (isHearingAudio || Boolean(currentUserText && currentUserText.trim()))}
+                analyserRef={analyserRef}
+                ttsAnalyserRef={ttsAnalyserRef}
+                ttsWordPulseRef={ttsWordPulseRef}
+                anchorRef={orbAnchorRef}
+            />
+
             {/* TOP BAR */}
             <header className="indica-live-aesthetic-header">
                 {/* Designer Wordmark */}
@@ -1469,11 +1523,8 @@ export function IndicaLiveAssistant({
                 <IndicaAcousticVisualizer
                     state={state}
                     isMuted={isMuted}
-                    isUserSpeaking={state === "listening" && (isHearingAudio || Boolean(currentUserText && currentUserText.trim()))}
                     onOrbClick={handleOrbClick}
-                    analyserRef={analyserRef}
-                    ttsAnalyserRef={ttsAnalyserRef}
-                    ttsWordPulseRef={ttsWordPulseRef}
+                    orbAnchorRef={orbAnchorRef}
                 />
 
                 {/* Mobile-only Status Badge (Never duplicates the desktop header pill!) */}

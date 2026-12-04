@@ -155,9 +155,8 @@ export async function POST(request) {
                         const rawLang = (data.language || "").toLowerCase().trim();
                         const whisperMapped = whisperLanguageMap[rawLang] || rawLang;
                         let finalLanguage = refineSpokenLanguage(rawText, whisperMapped, preferredLanguage);
-                        // Universal Indic Refinement: If an Indic language was detected but transcribed
-                        // into Devanagari or Latin characters, re-run Whisper with its native language code and prompt
-                        const indicInfo = NATIVE_INDIC_PROMPTS[finalLanguage];
+                        // Universal Indic Refinement: Skip second pass in ultra-low-latency wake-word mode
+                        const indicInfo = mode === "wake" ? null : NATIVE_INDIC_PROMPTS[finalLanguage];
                         if (indicInfo && !indicInfo.regex.test(rawText) && file) {
                             try {
                                 const refineForm = new FormData();

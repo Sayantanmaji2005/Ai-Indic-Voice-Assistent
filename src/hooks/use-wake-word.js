@@ -4,11 +4,11 @@ import { useEffect, useRef, useState, useCallback } from "react";
 
 // Expanded multi-lingual & phonetic wake patterns for Indica (handles soft voices & Indian accents)
 const WAKE_PATTERNS = [
-    /(?:^|\b)(?:hey|hay|he|hi|hai|hello|hallo|ok|okay|aye|eh|oi|ei|eye|say|play|open|ask|start|wake|listen|sun|suno|shun|shuno|bolo|bolun|namaste|nomoshkar|oye|ay|ai|are|a|the|my)?\s*(?:indica|indika|endica|endika|indico|indiga|indeca|endeca|intica|entica|undica|idika|hindika|indic|ndka|nd\s*ka|india|indira|indigo|indicate|indicates|indicated|indicator|in\s*the\s*car|hindi\s*ka|hindi\s*car|hindi\s*call|integra)(?:\b|$)/i,
+    /(?:^|\b)(?:hey|hay|he|hi|hai|hello|hallo|ok|okay|aye|eh|oi|ei|eye|say|play|open|ask|start|wake|listen|sun|suno|shun|shuno|bolo|bolun|namaste|nomoshkar|oye|ay|ai|are|a|the|my)?\s*(?:indica|indika|endica|endika|indico|indiga|indeca|endeca|intica|entica|undica|idika|hindika|handica|andika|andica|indeeka|indeeca|indyka|indic|ndka|nd\s*ka|in\s*dika|india|indian|indira|indigo|indicate|indicates|indicated|indicator|in\s*the\s*car|indie\s*car|indie\s*ka|indy\s*car|handy\s*car|hindi\s*ka|hindi\s*car|hindi\s*call|integra)(?:\b|$)/i,
     // Bengali (বাংলা)
     /(?:^|\b)(?:হে|হাই|হ্যালো|এই|শোনো|শুনুন|বলো|বলুন|নমস্কার)?\s*(?:ইন্ডিকা|ইন্দিকা|ইনডিকা|ইন্ডিয়া|ইন্দিয়া)(?:\b|$)/i,
     // Hindi & Marathi (हिन्दी / मराठी)
-    /(?:^|\b)(?:हे|हाय|हेलो|अरे|सुनो|सुनिए|बोलो|बोलिए|नमस्ते|नमस्कार)?\s*(?:इंडिका|इन्डिका|इंडिया|इन्डिया)(?:\b|$)/i,
+    /(?:^|\b)(?:हे|हाय|हेलो|अरे|सुनो|सुनिए|बोलो|बोलिए|नमस्ते|नमस्कार)?\s*(?:इंडिका|इन्डिका|इंदिका|इंडिया|इन्डिया)(?:\b|$)/i,
     // Telugu & Tamil
     /(?:^|\b)(?:హే|నమస్కారం)?\s*ఇండికా(?:\b|$)/i,
     /(?:^|\b)(?:ஹே|வணக்கம்)?\s*இண்டிகா(?:\b|$)/i,
@@ -26,9 +26,20 @@ const DIRECT_WAKE_WORDS = [
     "intica",
     "entica",
     "hindika",
+    "handica",
+    "andika",
+    "andica",
+    "indeeka",
+    "indeeca",
+    "indyka",
     "ndka",
     "nd ka",
+    "in dika",
     "in the car",
+    "indie car",
+    "indie ka",
+    "indy car",
+    "handy car",
     "hindi ka",
     "hindi car",
     "hindi call",
@@ -36,6 +47,8 @@ const DIRECT_WAKE_WORDS = [
     "hay india",
     "hi india",
     "he india",
+    "hey indian",
+    "hay indian",
     "a india",
     "ok india",
     "okay india",
@@ -56,6 +69,7 @@ const DIRECT_WAKE_WORDS = [
     "ইনডিকা",
     "इंडिका",
     "इन्डिका",
+    "इंदिका",
     "ఇండికా",
     "இண்டிகா",
 ];
@@ -384,9 +398,11 @@ export function useWakeWord({
             const timeData = new Uint8Array(analyser.fftSize);
             let speechStartedAt = 0;
             let lastLoudAt = 0;
+            let ambientNoiseFloor = 0.012;
+            let inFlightStt = 0;
 
             const beginPhraseRecording = () => {
-                if (vadRecorderRef.current || vadBusyRef.current) return;
+                if (vadRecorderRef.current || inFlightStt >= 2) return;
                 vadChunksRef.current = [];
                 const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
                     ? "audio/webm;codecs=opus"
@@ -401,7 +417,8 @@ export function useWakeWord({
                     vadRecorderRef.current = null;
                     if (!chunks.length || token !== sessionTokenRef.current) return;
 
-                    vadBusyRef.current = true;
+                    inFlightStt += 1;
+                    vadBusyRef.current = inFlightStt >= 2;
                     try {
                         const blob = new Blob(chunks, { type: mimeType });
                         if (blob.size < 1400) return;
@@ -411,7 +428,7 @@ export function useWakeWord({
                         const res = await fetch("/api/stt", {
                             method: "POST",
                             body: formData,
-                            signal: AbortSignal.timeout(7000),
+                            signal: AbortSignal.timeout(5500),
                         });
                         if (res.ok) {
                             const data = await res.json();
@@ -426,11 +443,12 @@ export function useWakeWord({
                     } catch {
                         // ignore transient STT errors
                     } finally {
-                        vadBusyRef.current = false;
+                        inFlightStt = Math.max(0, inFlightStt - 1);
+                        vadBusyRef.current = inFlightStt >= 2;
                     }
                 };
                 vadRecorderRef.current = recorder;
-                recorder.start(150);
+                recorder.start(140);
             };
 
             vadIntervalRef.current = setInterval(() => {
@@ -448,7 +466,13 @@ export function useWakeWord({
                 const rms = Math.sqrt(sum / timeData.length);
                 const now = Date.now();
 
-                if (rms > 0.015) {
+                // Adaptive ambient noise floor so room fan/AC hum never falsely triggers "Hearing..."
+                if (!speechStartedAt) {
+                    ambientNoiseFloor = ambientNoiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
+                }
+                const speechThreshold = Math.max(0.022, ambientNoiseFloor * 2.1);
+
+                if (rms > speechThreshold) {
                     setIsHearingAudio(true);
                     if (!speechStartedAt) {
                         speechStartedAt = now;
@@ -459,8 +483,8 @@ export function useWakeWord({
                     setIsHearingAudio(false);
                 }
 
-                // Finish snippet after 450ms silence OR max 2.5s phrase capture
-                if (speechStartedAt && ((now - lastLoudAt > 450) || (now - speechStartedAt > 2500))) {
+                // Finish snippet after 420ms silence OR max 2.2s phrase capture
+                if (speechStartedAt && ((now - lastLoudAt > 420) || (now - speechStartedAt > 2200))) {
                     speechStartedAt = 0;
                     if (vadRecorderRef.current && vadRecorderRef.current.state !== "inactive") {
                         try {
@@ -534,6 +558,18 @@ export function useWakeWord({
                 hasMicPermissionRef.current = true;
                 setIsListeningForWakeWord(true);
                 setHasMicPermission(true);
+
+                // Proactively refresh Chrome WebSpeech if idle > 45s so continuous wake recognition never stalls silently
+                if (soundWatchdogRef.current) clearTimeout(soundWatchdogRef.current);
+                soundWatchdogRef.current = setTimeout(() => {
+                    if (token === sessionTokenRef.current && recognitionRef.current === recognition && !soundHeardThisSessionRef.current) {
+                        try {
+                            recognition.stop();
+                        } catch {
+                            // ignore
+                        }
+                    }
+                }, 45000);
             };
 
             const armSoundWatchdog = () => {
@@ -643,10 +679,21 @@ export function useWakeWord({
                     return;
                 }
 
+                if (event.error === "audio-capture") {
+                    recognitionRef.current = null;
+                    if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+                    restartTimeoutRef.current = setTimeout(() => {
+                        if (enabledRef.current && !isExplicitlyStoppedRef.current) {
+                            initSpeechRecognition(userArmedRef.current || forceAllowOnMobile);
+                        }
+                    }, 550);
+                    return;
+                }
+
                 // If Web Speech API cannot connect (network / service-not-allowed / Brave), switch cleanly to Amplified Whisper VAD!
                 if (event.error === "network" || event.error === "service-not-allowed") {
                     recognitionRef.current = null;
-                    if (userArmedRef.current || forceAllowOnMobile || hasMicPermissionRef.current) {
+                    if (userArmedRef.current || forceAllowOnMobile || hasMicPermissionRef.current || !isMobileDevice()) {
                         void startWhisperVadFallback();
                     } else {
                         setNeedsTapToArm(true);
@@ -796,7 +843,7 @@ export function useWakeWord({
             if (enabledRef.current && !isExplicitlyStoppedRef.current) {
                 void attemptAutoStart();
             }
-        }, 420);
+        }, 620);
 
         return () => {
             cancelled = true;
