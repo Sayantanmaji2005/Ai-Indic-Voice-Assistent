@@ -9,25 +9,93 @@ import { useAuth } from "@/lib/auth-context";
 // 12-bar natural acoustic wave graduated envelope (mirrored left & right for balanced mobile & desktop presentation)
 const ACOUSTIC_WAVE_WEIGHTS = [0.16, 0.24, 0.38, 0.56, 0.8, 1.0, 0.86, 0.64, 0.48, 0.7, 0.5, 0.28];
 
-// 120 FPS High-Precision Living Acoustic Stage - GPU Composited
+// Precompute 3D Fibonacci Sphere + Ambient Sparkle Dust once for 60/120fps Canvas rendering
+const ORB_PARTICLES = (() => {
+    const pts = [];
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+    // Core & flowing holographic shell particles (960 points)
+    const shellCount = 960;
+    for (let i = 0; i < shellCount; i++) {
+        const y = 1 - (i / (shellCount - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i;
+        const x = Math.cos(theta) * r;
+        const z = Math.sin(theta) * r;
+        pts.push({
+            x,
+            y,
+            z,
+            lat: Math.asin(y),
+            lon: theta % (Math.PI * 2),
+            size: i % 11 === 0 ? 1.85 : i % 3 === 0 ? 1.35 : 0.95,
+            phase: (i * 0.37) % (Math.PI * 2),
+            isHalo: false,
+            hueMix: (i % 7) / 6,
+        });
+    }
+
+    // Outer ambient nebula stardust around rim (140 points)
+    const haloCount = 140;
+    for (let j = 0; j < haloCount; j++) {
+        const y = 1 - (j / (haloCount - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * (j + 313);
+        const spread = 1.03 + ((j * 19) % 100) / 420;
+        pts.push({
+            x: Math.cos(theta) * r * spread,
+            y: y * spread,
+            z: Math.sin(theta) * r * spread,
+            lat: Math.asin(Math.max(-1, Math.min(1, y))),
+            lon: theta % (Math.PI * 2),
+            size: 0.75 + ((j % 5) * 0.22),
+            phase: (j * 0.73) % (Math.PI * 2),
+            isHalo: true,
+            hueMix: (j % 5) / 4,
+        });
+    }
+    return pts;
+})();
+
+// 120 FPS High-Precision 3D Neural Particle Intelligence Orb + Wave Equalizer
 function IndicaAcousticVisualizer({
     state,
     isMuted = false,
     isUserSpeaking = false,
     onOrbClick,
     analyserRef,
+    ttsAnalyserRef,
+    ttsWordPulseRef,
 }) {
     const leftBarsRef = useRef([]);
     const rightBarsRef = useRef([]);
     const haloRef = useRef(null);
-    const coreRef = useRef(null);
+    const canvasRef = useRef(null);
     const animationFrameRef = useRef(null);
 
     useEffect(() => {
         let isRunning = true;
         let prevTime = performance.now();
         let smoothLevel = 0.08;
-        const freqData = analyserRef?.current ? new Uint8Array(analyserRef.current.frequencyBinCount) : null;
+        let rotY = 0;
+        let rotX = 0.22;
+        const micFreqData = new Uint8Array(64);
+        const ttsFreqData = new Uint8Array(64);
+
+        const readAnalyserLevel = (analyser, buf) => {
+            if (!analyser) return 0;
+            try {
+                const needed = Math.min(buf.length, analyser.frequencyBinCount || buf.length);
+                analyser.getByteFrequencyData(buf);
+                let sum = 0;
+                for (let i = 0; i < needed; i++) {
+                    sum += buf[i] || 0;
+                }
+                return sum / (Math.max(1, needed) * 255);
+            } catch {
+                return 0;
+            }
+        };
 
         const animateWaveform = (now) => {
             if (!isRunning) return;
@@ -37,38 +105,36 @@ function IndicaAcousticVisualizer({
 
             let targetLevel = 0.08;
             if (isMuted || state === "idle") {
-                targetLevel = 0.06;
+                targetLevel = 0.04;
             } else if (state === "listening") {
-                if (analyserRef?.current && isUserSpeaking && freqData) {
-                    try {
-                        analyserRef.current.getByteFrequencyData(freqData);
-                        let sum = 0;
-                        const count = Math.min(12, freqData.length);
-                        for (let i = 0; i < count; i++) {
-                            sum += freqData[i * 2] || 0;
-                        }
-                        const avg = sum / (count * 255);
-                        targetLevel = Math.max(0.16, Math.min(1.0, avg * 2.5));
-                    } catch {
-                        const t = now * 0.004;
-                        targetLevel = 0.58 + 0.3 * Math.sin(t);
-                    }
+                const liveMicLevel = readAnalyserLevel(analyserRef?.current, micFreqData);
+                if (liveMicLevel > 0.015) {
+                    targetLevel = Math.max(0.14, Math.min(1.0, liveMicLevel * 3.1));
                 } else if (isUserSpeaking) {
-                    const t = now * 0.0042;
-                    targetLevel = 0.62 + 0.28 * Math.sin(t);
+                    const t = now * 0.0045;
+                    targetLevel = 0.56 + 0.32 * Math.sin(t) + 0.1 * Math.cos(t * 2.3);
                 } else {
-                    const t = now * 0.0017;
+                    const t = now * 0.0018;
                     targetLevel = 0.14 + 0.07 * Math.sin(t);
                 }
             } else if (state === "speaking") {
-                const t = now * 0.0032;
-                targetLevel = 0.56 + 0.3 * Math.sin(t);
+                const liveTtsLevel = readAnalyserLevel(ttsAnalyserRef?.current, ttsFreqData);
+                if (liveTtsLevel > 0.015) {
+                    targetLevel = Math.max(0.24, Math.min(1.0, liveTtsLevel * 2.75));
+                } else {
+                    // Expressive multi-syllable speech cadence + word boundary pulse for SpeechSynthesis fallback
+                    const t = now * 0.0065;
+                    const pulseAge = ttsWordPulseRef?.current ? (now - ttsWordPulseRef.current) / 1000 : 99;
+                    const wordBoost = pulseAge < 0.25 ? Math.cos((pulseAge / 0.25) * (Math.PI / 2)) * 0.32 : 0;
+                    const cadence = 0.52 + 0.24 * Math.sin(t) + 0.14 * Math.sin(t * 2.35) + 0.08 * Math.cos(t * 3.7);
+                    targetLevel = Math.max(0.22, Math.min(1.0, cadence + wordBoost));
+                }
             } else if (state === "thinking") {
-                const t = now * 0.0022;
-                targetLevel = 0.34 + 0.16 * Math.sin(t);
+                const t = now * 0.0038;
+                targetLevel = 0.36 + 0.2 * Math.sin(t);
             }
 
-            const lerpFactor = 1 - Math.exp(-dt * 14);
+            const lerpFactor = 1 - Math.exp(-dt * 15);
             smoothLevel += (targetLevel - smoothLevel) * lerpFactor;
 
             const time = now * 0.0024;
@@ -82,7 +148,7 @@ function IndicaAcousticVisualizer({
                 const rhythmWaveLeft = Math.sin(time * 3.1 + i * 0.42) * waveAmp + Math.cos(time * 1.8 - i * 0.3) * (waveAmp * 0.55);
                 const voiceSurgeLeft = smoothLevel * 0.68 * Math.sin((i / 11) * Math.PI);
                 const scaleLeft = Math.max(0.1, Math.min(1.0, weight * (0.3 + smoothLevel * 0.7) + rhythmWaveLeft * (0.2 + smoothLevel * 0.8) + voiceSurgeLeft));
-                const opacityLeft = isMuted ? 0.32 : Math.max(0.42, 0.36 + scaleLeft * 0.64);
+                const opacityLeft = isMuted ? 0.28 : Math.max(0.42, 0.36 + scaleLeft * 0.64);
 
                 const elL = leftBars[i];
                 if (elL) {
@@ -93,7 +159,7 @@ function IndicaAcousticVisualizer({
                 const rhythmWaveRight = Math.sin(time * 3.1 - i * 0.42) * waveAmp + Math.cos(time * 1.8 + i * 0.3) * (waveAmp * 0.55);
                 const voiceSurgeRight = smoothLevel * 0.68 * Math.sin((i / 11) * Math.PI);
                 const scaleRight = Math.max(0.1, Math.min(1.0, weight * (0.3 + smoothLevel * 0.7) + rhythmWaveRight * (0.2 + smoothLevel * 0.8) + voiceSurgeRight));
-                const opacityRight = isMuted ? 0.32 : Math.max(0.42, 0.36 + scaleRight * 0.64);
+                const opacityRight = isMuted ? 0.28 : Math.max(0.42, 0.36 + scaleRight * 0.64);
 
                 const elR = rightBars[i];
                 if (elR) {
@@ -103,15 +169,183 @@ function IndicaAcousticVisualizer({
             }
 
             if (haloRef.current) {
-                const haloScale = (1 + smoothLevel * 0.24 + Math.sin(time * 2.1) * 0.025).toFixed(3);
-                const haloOpacity = isMuted ? "0.25" : (0.72 + smoothLevel * 0.28).toFixed(2);
+                const haloScale = (0.94 + smoothLevel * 0.28 + Math.sin(time * 2.1) * 0.025).toFixed(3);
+                const haloOpacity = isMuted ? "0.22" : (0.72 + smoothLevel * 0.28).toFixed(2);
                 haloRef.current.style.transform = `scale(${haloScale}) translateZ(0)`;
                 haloRef.current.style.opacity = haloOpacity;
             }
 
-            if (coreRef.current) {
-                const coreScale = (1 + smoothLevel * 0.08 + Math.sin(time * 2.1) * 0.012).toFixed(3);
-                coreRef.current.style.transform = `scale(${coreScale}) translateZ(0)`;
+            // Render 3D Luminous Neural Particle Sphere on Canvas
+            const canvas = canvasRef.current;
+            if (canvas) {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const rect = canvas.getBoundingClientRect();
+                const w = Math.max(160, Math.round(rect.width || 216));
+                const h = Math.max(160, Math.round(rect.height || 216));
+                if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+                    canvas.width = w * dpr;
+                    canvas.height = h * dpr;
+                }
+
+                const ctx = canvas.getContext("2d");
+                if (ctx) {
+                    ctx.save();
+                    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                    ctx.clearRect(0, 0, w, h);
+
+                    const cx = w / 2;
+                    const cy = h / 2;
+                    const maxBaseR = Math.min(w, h) * 0.345;
+                    const spinSpeed = state === "thinking" ? 1.55 : state === "speaking" ? 0.88 : isMuted ? 0.14 : 0.42;
+                    rotY += dt * spinSpeed;
+                    rotX = 0.26 + Math.sin(time * 0.45) * 0.16;
+
+                    // Dynamic "Bada-Chhota" voice breathing radius
+                    const breath = Math.sin(time * (state === "speaking" ? 4.2 : 1.7)) * (state === "speaking" ? 0.035 : 0.022);
+                    const dynamicScale = isMuted
+                        ? 0.78
+                        : state === "thinking"
+                        ? 0.82 + smoothLevel * 0.16 + breath
+                        : 0.80 + smoothLevel * 0.29 + breath;
+                    const sphereR = maxBaseR * dynamicScale;
+
+                    // Deep Sapphire Core Atmospheric Glow (feathered to pure transparent edge)
+                    const coreGrad = ctx.createRadialGradient(
+                        cx - sphereR * 0.15,
+                        cy - sphereR * 0.15,
+                        sphereR * 0.08,
+                        cx,
+                        cy,
+                        sphereR * 1.38
+                    );
+                    if (isMuted) {
+                        coreGrad.addColorStop(0, "rgba(15, 23, 42, 0.82)");
+                        coreGrad.addColorStop(0.65, "rgba(30, 58, 138, 0.42)");
+                        coreGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+                    } else {
+                        coreGrad.addColorStop(0, "rgba(3, 12, 54, 0.92)");
+                        coreGrad.addColorStop(0.55, "rgba(15, 48, 158, 0.72)");
+                        coreGrad.addColorStop(0.82, `rgba(37, 99, 235, ${(0.28 + smoothLevel * 0.26).toFixed(2)})`);
+                        coreGrad.addColorStop(1, "rgba(29, 78, 216, 0)");
+                    }
+                    ctx.fillStyle = coreGrad;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, sphereR * 1.38, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.globalCompositeOperation = "lighter";
+
+                    const cosY = Math.cos(rotY);
+                    const sinY = Math.sin(rotY);
+                    const cosX = Math.cos(rotX);
+                    const sinX = Math.sin(rotX);
+                    const fov = sphereR * 3.1;
+                    const waveSpeed = state === "speaking" ? 3.2 : state === "thinking" ? 4.1 : 1.5;
+
+                    // Draw 4 flowing glowing wave ribbons across sphere surface
+                    const ribbonCount = 4;
+                    for (let rIdx = 0; rIdx < ribbonCount; rIdx++) {
+                        ctx.beginPath();
+                        const tiltOffset = (rIdx / ribbonCount) * Math.PI;
+                        const steps = 48;
+                        for (let s = 0; s <= steps; s++) {
+                            const ang = (s / steps) * Math.PI * 2;
+                            const ripple = Math.sin(ang * 3 + time * waveSpeed + rIdx * 1.4) * (0.06 + smoothLevel * 0.14);
+                            const lat = Math.sin(ang * 2 + tiltOffset + time * 0.7) * 0.85;
+                            const rr = 1 + ripple;
+                            const px0 = Math.cos(ang) * Math.cos(lat) * rr;
+                            const py0 = Math.sin(lat) * rr;
+                            const pz0 = Math.sin(ang) * Math.cos(lat) * rr;
+
+                            const rx1 = px0 * cosY - pz0 * sinY;
+                            const rz1 = px0 * sinY + pz0 * cosY;
+                            const ry2 = py0 * cosX - rz1 * sinX;
+                            const rz2 = py0 * sinX + rz1 * cosX;
+
+                            const persp = fov / Math.max(40, fov - rz2 * sphereR);
+                            const sx = cx + rx1 * sphereR * persp;
+                            const sy = cy + ry2 * sphereR * persp;
+                            if (s === 0) ctx.moveTo(sx, sy);
+                            else ctx.lineTo(sx, sy);
+                        }
+                        const ribbonAlpha = isMuted ? 0.08 : 0.14 + smoothLevel * 0.22;
+                        ctx.strokeStyle = rIdx % 2 === 0
+                            ? `rgba(56, 189, 248, ${ribbonAlpha.toFixed(2)})`
+                            : `rgba(167, 139, 250, ${(ribbonAlpha * 0.85).toFixed(2)})`;
+                        ctx.lineWidth = 1.2 + smoothLevel * 0.9;
+                        ctx.stroke();
+                    }
+
+                    // Draw 1,100 3D Fibonacci + Nebula Particles
+                    for (let i = 0; i < ORB_PARTICLES.length; i++) {
+                        const p = ORB_PARTICLES[i];
+                        const wave1 = Math.sin(p.lat * 4.2 + p.lon * 2.5 + time * waveSpeed + p.phase * 0.4);
+                        const wave2 = Math.cos(p.lon * 3.8 - p.lat * 2.8 + time * (waveSpeed * 0.78));
+                        const crest = wave1 * wave2;
+                        const displace = p.isHalo
+                            ? smoothLevel * 0.16 * Math.sin(time * 2.4 + p.phase)
+                            : crest * (0.045 + smoothLevel * 0.17);
+
+                        const radialFactor = 1 + displace;
+                        const px = p.x * radialFactor;
+                        const py = p.y * radialFactor;
+                        const pz = p.z * radialFactor;
+
+                        const rx1 = px * cosY - pz * sinY;
+                        const rz1 = px * sinY + pz * cosY;
+                        const ry2 = py * cosX - rz1 * sinX;
+                        const rz2 = py * sinX + rz1 * cosX;
+
+                        const persp = fov / Math.max(40, fov - rz2 * sphereR);
+                        const sx = cx + rx1 * sphereR * persp;
+                        const sy = cy + ry2 * sphereR * persp;
+
+                        const depthNorm = (rz2 + 1.15) * 0.44;
+                        const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.1) * 0.35;
+                        const crestBoost = Math.max(0, crest) * (0.45 + smoothLevel * 0.55);
+                        let alpha = Math.max(0.08, Math.min(0.98, (0.22 + depthNorm * 0.55 + rimBoost + crestBoost) * (isMuted ? 0.35 : 1)));
+                        if (p.isHalo) {
+                            alpha *= 0.45 + smoothLevel * 0.45;
+                        }
+
+                        const dotR = Math.max(0.55, p.size * persp * (0.72 + Math.max(0, crest) * 0.42 + smoothLevel * 0.25));
+
+                        // Color blend: deep sapphire -> electric cyan -> glowing violet-lavender highlight on crests
+                        let rCol = 37;
+                        let gCol = 130;
+                        let bCol = 246;
+                        if (crest > 0.35 && p.hueMix > 0.55) {
+                            // Subtle lavender / magenta-rose sheen along bright wave crests (matches reference)
+                            rCol = 186;
+                            gCol = 148;
+                            bCol = 255;
+                        } else if (depthNorm > 0.52 || rimBoost > 0.18) {
+                            rCol = 56;
+                            gCol = 189;
+                            bCol = 248;
+                        }
+                        if (state === "thinking" && crest > 0.15) {
+                            rCol = 129;
+                            gCol = 140;
+                            bCol = 248;
+                        }
+
+                        ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(2)})`;
+                        ctx.beginPath();
+                        ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+
+                    // Subtle rim brilliance ring
+                    const rimAlpha = isMuted ? 0.12 : 0.24 + smoothLevel * 0.34;
+                    ctx.strokeStyle = `rgba(96, 165, 250, ${rimAlpha.toFixed(2)})`;
+                    ctx.lineWidth = 1.25;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, sphereR * 1.01, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    ctx.restore();
+                }
             }
 
             animationFrameRef.current = requestAnimationFrame(animateWaveform);
@@ -123,7 +357,7 @@ function IndicaAcousticVisualizer({
             isRunning = false;
             if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
         };
-    }, [state, isMuted, isUserSpeaking, analyserRef]);
+    }, [state, isMuted, isUserSpeaking, analyserRef, ttsAnalyserRef, ttsWordPulseRef]);
 
     return (
         <div className="indica-live-soundstage-row">
@@ -138,40 +372,39 @@ function IndicaAcousticVisualizer({
                 ))}
             </div>
 
-            {/* CENTRAL LIVING ACOUSTIC ORB */}
+            {/* CENTRAL LIVING 3D NEURAL PARTICLE ORB */}
             <div
                 className={`indica-live-orb-button-wrap state-${isMuted ? "muted" : state}`}
                 onClick={onOrbClick}
                 role="button"
                 tabIndex={0}
-                title={state === "speaking" ? "Tap to interrupt" : "Tap to speak or send"}
+                onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOrbClick?.();
+                    }
+                }}
+                title={state === "speaking" ? "Tap sphere to interrupt" : "Tap sphere to speak or send"}
+                aria-label={isMuted ? "Microphone muted - tap to unmute" : "Indica Live Intelligence Sphere"}
             >
-                {/* Soft Feathered Circular Glow Halo (No rectangular paint boundary clipping) */}
+                {/* Feathered Electric Sapphire Ambient Glow */}
                 <div
                     ref={haloRef}
                     className="indica-orb-ambient-halo"
                 />
 
-                {/* Animated Listening Pulse Halo */}
-                {!isMuted && state === "listening" && (
-                    <div className="indica-orb-pulse-ring" />
-                )}
+                {/* 3D Animated Particle Sphere Canvas */}
+                <canvas
+                    ref={canvasRef}
+                    className="indica-neural-orb-canvas"
+                />
 
-                {/* Beveled Liquid-Glass Outer Ring */}
-                <div className="indica-orb-bevel-ring">
-                    <div className="indica-orb-neon-ring">
-                        <div
-                            ref={coreRef}
-                            className="indica-orb-navy-core"
-                        >
-                            {isMuted ? (
-                                <MicOff size={34} strokeWidth={2.1} className="indica-core-mic-icon muted-icon" />
-                            ) : (
-                                <Mic size={36} strokeWidth={2.1} className="indica-core-mic-icon" />
-                            )}
-                        </div>
+                {/* Subtle Muted Indicator Badge when Mic is Paused */}
+                {isMuted && (
+                    <div className="indica-orb-muted-badge">
+                        <MicOff size={18} strokeWidth={2.1} />
                     </div>
-                </div>
+                )}
             </div>
 
             {/* RIGHT FLOWING AUDIO WAVE RHYTHM */}
@@ -227,6 +460,9 @@ export function IndicaLiveAssistant({
     const recognitionRef = useRef(null);
     const audioContextRef = useRef(null);
     const analyserRef = useRef(null);
+    const ttsAudioCtxRef = useRef(null);
+    const ttsAnalyserRef = useRef(null);
+    const ttsWordPulseRef = useRef(0);
     const micStreamRef = useRef(null);
     const micSourceNodeRef = useRef(null);
     const mediaRecorderRef = useRef(null);
@@ -385,6 +621,8 @@ export function IndicaLiveAssistant({
             }
             currentAudioRef.current = null;
         }
+        ttsAnalyserRef.current = null;
+        ttsWordPulseRef.current = 0;
         if (typeof window !== "undefined" && window.speechSynthesis) {
             window.speechSynthesis.cancel();
         }
@@ -433,6 +671,9 @@ export function IndicaLiveAssistant({
             );
             if (matchingVoice) utterance.voice = matchingVoice;
 
+            utterance.onboundary = () => {
+                ttsWordPulseRef.current = performance.now();
+            };
             utterance.onend = () => finishSpeakingAndListen();
             utterance.onerror = () => finishSpeakingAndListen();
 
@@ -492,9 +733,32 @@ export function IndicaLiveAssistant({
                     const audio = new Audio(audioUrl);
                     currentAudioRef.current = audio;
 
+                    // Connect TTS Audio element to AnalyserNode for real-time speech-reactive sphere pulsing
+                    try {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (AudioCtx) {
+                            if (!ttsAudioCtxRef.current || ttsAudioCtxRef.current.state === "closed") {
+                                ttsAudioCtxRef.current = new AudioCtx();
+                            }
+                            if (ttsAudioCtxRef.current.state === "suspended") {
+                                await ttsAudioCtxRef.current.resume().catch(() => {});
+                            }
+                            const source = ttsAudioCtxRef.current.createMediaElementSource(audio);
+                            const analyser = ttsAudioCtxRef.current.createAnalyser();
+                            analyser.fftSize = 128;
+                            analyser.smoothingTimeConstant = 0.72;
+                            source.connect(analyser);
+                            analyser.connect(ttsAudioCtxRef.current.destination);
+                            ttsAnalyserRef.current = analyser;
+                        }
+                    } catch {
+                        ttsAnalyserRef.current = null;
+                    }
+
                     audio.onended = () => {
                         URL.revokeObjectURL(audioUrl);
                         currentAudioRef.current = null;
+                        ttsAnalyserRef.current = null;
                         finishSpeakingAndListen();
                     };
 
@@ -1235,6 +1499,8 @@ export function IndicaLiveAssistant({
                     isUserSpeaking={state === "listening" && (isHearingAudio || Boolean(currentUserText && currentUserText.trim()))}
                     onOrbClick={handleOrbClick}
                     analyserRef={analyserRef}
+                    ttsAnalyserRef={ttsAnalyserRef}
+                    ttsWordPulseRef={ttsWordPulseRef}
                 />
 
                 {/* Mobile-only Status Badge (Never duplicates the desktop header pill!) */}
