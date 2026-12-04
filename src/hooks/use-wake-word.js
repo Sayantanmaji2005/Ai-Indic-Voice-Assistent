@@ -171,6 +171,11 @@ export function useWakeWord({
     const lastTriggeredAtRef = useRef(0);
     const sessionTokenRef = useRef(0);
     const heardClearTimerRef = useRef(null);
+    const hasMicPermissionRef = useRef(false);
+    const soundHeardThisSessionRef = useRef(false);
+    const receivedResultThisSessionRef = useRef(false);
+    const silentMissCountRef = useRef(0);
+    const soundWatchdogRef = useRef(null);
 
     // Whisper VAD fallback refs (used when Web Speech API is unavailable or blocked by network/privacy browser)
     const vadStreamRef = useRef(null);
@@ -263,6 +268,10 @@ export function useWakeWord({
         if (restartTimeoutRef.current) {
             clearTimeout(restartTimeoutRef.current);
             restartTimeoutRef.current = null;
+        }
+        if (soundWatchdogRef.current) {
+            clearTimeout(soundWatchdogRef.current);
+            soundWatchdogRef.current = null;
         }
         if (recognitionRef.current) {
             try {
@@ -395,9 +404,10 @@ export function useWakeWord({
                     vadBusyRef.current = true;
                     try {
                         const blob = new Blob(chunks, { type: mimeType });
-                        if (blob.size < 1800) return;
+                        if (blob.size < 1400) return;
                         const formData = new FormData();
                         formData.append("file", blob, "wake.webm");
+                        formData.append("mode", "wake");
                         const res = await fetch("/api/stt", {
                             method: "POST",
                             body: formData,
@@ -438,7 +448,7 @@ export function useWakeWord({
                 const rms = Math.sqrt(sum / timeData.length);
                 const now = Date.now();
 
-                if (rms > 0.025) {
+                if (rms > 0.015) {
                     setIsHearingAudio(true);
                     if (!speechStartedAt) {
                         speechStartedAt = now;
@@ -449,8 +459,8 @@ export function useWakeWord({
                     setIsHearingAudio(false);
                 }
 
-                // Finish snippet after 550ms silence OR max 2.8s phrase capture
-                if (speechStartedAt && ((now - lastLoudAt > 550) || (now - speechStartedAt > 2800))) {
+                // Finish snippet after 450ms silence OR max 2.5s phrase capture
+                if (speechStartedAt && ((now - lastLoudAt > 450) || (now - speechStartedAt > 2500))) {
                     speechStartedAt = 0;
                     if (vadRecorderRef.current && vadRecorderRef.current.state !== "inactive") {
                         try {
@@ -516,19 +526,45 @@ export function useWakeWord({
                 if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
                 needsUserGestureRef.current = false;
+                soundHeardThisSessionRef.current = false;
+                receivedResultThisSessionRef.current = false;
                 setPermissionDenied(false);
                 setNeedsTapToArm(false);
                 consecutiveErrorsRef.current = 0;
+                hasMicPermissionRef.current = true;
                 setIsListeningForWakeWord(true);
                 setHasMicPermission(true);
             };
 
+            const armSoundWatchdog = () => {
+                if (soundWatchdogRef.current) clearTimeout(soundWatchdogRef.current);
+                soundWatchdogRef.current = setTimeout(() => {
+                    if (
+                        token === sessionTokenRef.current &&
+                        soundHeardThisSessionRef.current &&
+                        !receivedResultThisSessionRef.current &&
+                        enabledRef.current &&
+                        !isExplicitlyStoppedRef.current
+                    ) {
+                        // Web Speech heard sound ('Hearing...') but hung without transcribing — escalate to Amplified Whisper!
+                        teardownRecognition();
+                        void startWhisperVadFallback();
+                    }
+                }, 3200);
+            };
+
             recognition.onsoundstart = () => {
-                if (token === sessionTokenRef.current) setIsHearingAudio(true);
+                if (token !== sessionTokenRef.current) return;
+                soundHeardThisSessionRef.current = true;
+                setIsHearingAudio(true);
+                armSoundWatchdog();
             };
 
             recognition.onspeechstart = () => {
-                if (token === sessionTokenRef.current) setIsHearingAudio(true);
+                if (token !== sessionTokenRef.current) return;
+                soundHeardThisSessionRef.current = true;
+                setIsHearingAudio(true);
+                armSoundWatchdog();
             };
 
             recognition.onspeechend = () => {
@@ -537,6 +573,12 @@ export function useWakeWord({
 
             recognition.onresult = (event) => {
                 if (token !== sessionTokenRef.current) return;
+                if (soundWatchdogRef.current) {
+                    clearTimeout(soundWatchdogRef.current);
+                    soundWatchdogRef.current = null;
+                }
+                receivedResultThisSessionRef.current = true;
+                silentMissCountRef.current = 0;
                 setIsHearingAudio(true);
                 consecutiveErrorsRef.current = 0;
 
@@ -576,7 +618,18 @@ export function useWakeWord({
                 if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
                 setIsHearingAudio(false);
-                if (event.error === "aborted" || event.error === "no-speech") {
+                if (soundWatchdogRef.current) {
+                    clearTimeout(soundWatchdogRef.current);
+                    soundWatchdogRef.current = null;
+                }
+                if (event.error === "aborted") {
+                    return;
+                }
+                if (event.error === "no-speech") {
+                    // If sound WAS heard before 'no-speech', count as a miss and escalate to Whisper VAD
+                    if (soundHeardThisSessionRef.current && !receivedResultThisSessionRef.current) {
+                        silentMissCountRef.current += 1;
+                    }
                     return;
                 }
                 consecutiveErrorsRef.current += 1;
@@ -593,7 +646,7 @@ export function useWakeWord({
                 // If Web Speech API cannot connect (network / service-not-allowed / Brave), switch cleanly to Amplified Whisper VAD!
                 if (event.error === "network" || event.error === "service-not-allowed") {
                     recognitionRef.current = null;
-                    if (userArmedRef.current || forceAllowOnMobile) {
+                    if (userArmedRef.current || forceAllowOnMobile || hasMicPermissionRef.current) {
                         void startWhisperVadFallback();
                     } else {
                         setNeedsTapToArm(true);
@@ -606,7 +659,15 @@ export function useWakeWord({
                 if (token !== sessionTokenRef.current) return;
                 isStartingRef.current = false;
                 setIsHearingAudio(false);
+                if (soundWatchdogRef.current) {
+                    clearTimeout(soundWatchdogRef.current);
+                    soundWatchdogRef.current = null;
+                }
                 recognitionRef.current = null;
+
+                if (soundHeardThisSessionRef.current && !receivedResultThisSessionRef.current) {
+                    silentMissCountRef.current += 1;
+                }
 
                 if (isMobileDevice() && !userArmedRef.current && !forceAllowOnMobile) {
                     setIsListeningForWakeWord(false);
@@ -614,8 +675,13 @@ export function useWakeWord({
                 }
 
                 if (enabledRef.current && !isExplicitlyStoppedRef.current && !needsUserGestureRef.current && !userMutedWakeRef.current) {
-                    if (consecutiveErrorsRef.current >= 2) {
-                        if (userArmedRef.current || forceAllowOnMobile) {
+                    const shouldEscalateToWhisper =
+                        consecutiveErrorsRef.current >= 2 ||
+                        silentMissCountRef.current >= 1;
+
+                    if (shouldEscalateToWhisper) {
+                        if (userArmedRef.current || forceAllowOnMobile || hasMicPermissionRef.current) {
+                            silentMissCountRef.current = 0;
                             void startWhisperVadFallback();
                         } else {
                             setNeedsTapToArm(true);
@@ -629,7 +695,7 @@ export function useWakeWord({
                         if (enabledRef.current && !isExplicitlyStoppedRef.current && !needsUserGestureRef.current) {
                             initSpeechRecognition(userArmedRef.current || forceAllowOnMobile);
                         }
-                    }, 200);
+                    }, 180);
                 } else {
                     setIsListeningForWakeWord(false);
                 }
@@ -641,14 +707,14 @@ export function useWakeWord({
         } catch {
             isStartingRef.current = false;
             recognitionRef.current = null;
-            if (userArmedRef.current || forceAllowOnMobile) {
+            if (userArmedRef.current || forceAllowOnMobile || hasMicPermissionRef.current) {
                 void startWhisperVadFallback();
             } else {
                 needsUserGestureRef.current = true;
                 setNeedsTapToArm(true);
             }
         }
-    }, [checkTranscriptForWakeWord, fireWakeTrigger, language, showHeardFlash, startWhisperVadFallback]);
+    }, [checkTranscriptForWakeWord, fireWakeTrigger, language, showHeardFlash, startWhisperVadFallback, teardownRecognition]);
 
     // Synchronous user-gesture arming! Works 100% cleanly on Chrome, Edge, Safari, Android!
     const startWakeWordListener = useCallback(() => {
@@ -704,6 +770,7 @@ export function useWakeWord({
                     const perm = await navigator.permissions.query({ name: "microphone" });
                     if (cancelled) return;
                     if (perm.state === "granted") {
+                        hasMicPermissionRef.current = true;
                         setHasMicPermission(true);
                         setPermissionDenied(false);
                         initSpeechRecognition(userArmedRef.current);

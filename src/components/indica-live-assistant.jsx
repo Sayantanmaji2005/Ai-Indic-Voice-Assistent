@@ -563,6 +563,14 @@ export function IndicaLiveAssistant({
         setConversationHistory(newHistory);
 
         try {
+            const clientTimezone = typeof Intl !== "undefined"
+                ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"
+                : "Asia/Kolkata";
+            const clientTime = new Date().toLocaleString("en-IN", {
+                dateStyle: "full",
+                timeStyle: "short",
+            });
+
             const res = await fetch("/api/live-chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -570,6 +578,8 @@ export function IndicaLiveAssistant({
                     message: text,
                     history: prevHistory,
                     language: selectedLanguageRef.current,
+                    clientTime,
+                    clientTimezone,
                 }),
                 signal: AbortSignal.timeout(15000),
             });

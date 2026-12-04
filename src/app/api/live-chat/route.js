@@ -11,7 +11,7 @@ const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|m
 
 export async function POST(request) {
     try {
-        const { message, history = [], language = "auto" } = await request.json();
+        const { message, history = [], language = "auto", clientTime = "", clientTimezone = "" } = await request.json();
 
         if (!message || !message.trim()) {
             return NextResponse.json(
@@ -53,9 +53,17 @@ export async function POST(request) {
             }
         }
 
+        const serverIstTime = new Intl.DateTimeFormat("en-IN", {
+            timeZone: clientTimezone || "Asia/Kolkata",
+            dateStyle: "full",
+            timeStyle: "short",
+        }).format(new Date());
+        const resolvedNowStr = clientTime ? `${clientTime} (${clientTimezone || "Local"})` : `${serverIstTime} (IST)`;
+
         // 3. Dedicated Language AI Agent System Prompt
         const systemPrompt = `You are INDICA, an ultra-intelligent, deeply knowledgeable, articulate, and warm conversational AI companion.
 YOUR ONLY IDENTITY IS INDICA.
+CURRENT LOCAL DATE & TIME: ${resolvedNowStr}. If the user asks for the current time, date, or day, state this directly and naturally.
 
 ========================================================================
 DIRECT, INTELLIGENT & CONVERSATIONAL ANSWER DIRECTIVE (CRITICAL)

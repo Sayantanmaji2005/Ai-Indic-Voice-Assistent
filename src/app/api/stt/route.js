@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { detectLanguage, isBengaliPhoneticsInDevanagari, isMarathiPhoneticsInDevanagari } from "@/lib/languages";
-const WHISPER_INDIAN_PROMPT = "বাংলা, हिन्दी, English, தமிழ், తెలుగు, मराठी, ગુજરાતી, ಕನ್ನಡ, മലയാളം, ਪੰਜਾਬੀ, ଓଡ଼ିଆ, اردو. Everyday Indian conversational speech, weather, news, recipes, trains, gold price, technology, health, daily questions, Hinglish, Banglish, Tanglish. High accuracy multilingual transcription.";
+const WHISPER_INDIAN_PROMPT = "Hey Indica, Hay Indica, ইন্ডিকা, इंडिका. বাংলা, हिन्दी, English, தமிழ், తెలుగు, मराठी, ગુજરાતી, ಕನ್ನಡ, മലയാളം, ਪੰਜਾਬੀ, ଓଡ଼ିଆ, اردو. Everyday Indian conversational speech, weather, news, recipes, trains, gold price, technology, health, daily questions, Hinglish, Banglish, Tanglish.";
+const WAKE_WORD_PROMPT = "Hey Indica, Hay Indica, Hi Indica, Indica, Hey Indica what is, হে ইন্ডিকা, हे इंडिका.";
 const NATIVE_INDIC_PROMPTS = {
     bn: {
         regex: /[\u0980-\u09FF]/,
@@ -117,21 +118,25 @@ export async function POST(request) {
         const formData = await request.formData();
         const file = formData.get("file");
         const preferredLanguage = formData.get("language") || "auto";
+        const mode = formData.get("mode") || "speech";
         if (!file || file.size === 0) {
             return NextResponse.json({ success: false, message: "No audio file provided" }, { status: 400 });
         }
         const groqKey = process.env.GROQ_API_KEY;
         const openAiKey = process.env.OPENAI_API_KEY;
-        // 1. Try Groq Whisper Large v3 (Free, ultra-fast 300ms neural transcription + auto-language detection)
+        // 1. Try Groq Whisper Large v3 (Turbo first in low-latency wake mode, Large v3 first for full dictation)
         if (groqKey) {
-            const groqWhisperModels = ["whisper-large-v3", "whisper-large-v3-turbo"];
+            const groqWhisperModels = mode === "wake"
+                ? ["whisper-large-v3-turbo", "whisper-large-v3"]
+                : ["whisper-large-v3", "whisper-large-v3-turbo"];
+            const activePrompt = mode === "wake" ? WAKE_WORD_PROMPT : WHISPER_INDIAN_PROMPT;
             for (const model of groqWhisperModels) {
                 try {
                     const groqForm = new FormData();
                     groqForm.append("file", file, "audio.webm");
                     groqForm.append("model", model);
                     groqForm.append("response_format", "verbose_json");
-                    groqForm.append("prompt", WHISPER_INDIAN_PROMPT);
+                    groqForm.append("prompt", activePrompt);
                     groqForm.append("temperature", "0");
                     if (preferredLanguage && preferredLanguage !== "auto" && preferredLanguage !== "en") {
                         groqForm.append("language", preferredLanguage);
@@ -142,6 +147,7 @@ export async function POST(request) {
                             Authorization: `Bearer ${groqKey}`,
                         },
                         body: groqForm,
+                        signal: AbortSignal.timeout(8000),
                     });
                     if (res.ok) {
                         const data = (await res.json());
