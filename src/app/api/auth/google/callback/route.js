@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { setSessionCookie } from "@/lib/server-auth";
 export async function GET(req) {
     const url = new URL(req.url);
     const code = url.searchParams.get("code");
@@ -45,11 +46,7 @@ export async function GET(req) {
         };
         // Redirect to home with user profile serialized in cookie or query hash
         const response = NextResponse.redirect(`${origin}/?auth_success=1#google_user=${encodeURIComponent(JSON.stringify(userData))}`);
-        response.cookies.set("indica_user", JSON.stringify(userData), {
-            path: "/",
-            maxAge: 60 * 60 * 24 * 30, // 30 days
-            sameSite: "lax",
-        });
+        setSessionCookie(response, userData);
         return response;
     }
     catch {

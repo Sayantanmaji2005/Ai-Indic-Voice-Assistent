@@ -561,6 +561,7 @@ export function AuthProvider({ children }) {
 
     const logout = () => {
         setUser(null);
+        fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
         try {
             localStorage.removeItem(STORAGE_KEY_USER);
         } catch {

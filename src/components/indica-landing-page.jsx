@@ -1168,11 +1168,6 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
         {/* Live 120 FPS Neural Acoustic Canvas & Concentric Mist Field */}
         <HeroAcousticHorizonCanvas />
 
-        <div className="hero-voice-source-label" aria-hidden="true">
-          <Mic size={11} strokeWidth={2.2} />
-          <span>Voice input</span>
-        </div>
-
         {/* Ambient Acoustic Soundwave Mesh */}
         <div className="hero-acoustic-mesh" aria-hidden="true">
           <div className="acoustic-wave-path" />

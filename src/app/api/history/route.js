@@ -7,17 +7,17 @@ import {
     deleteUserHistoryItem,
     clearUserHistory,
 } from "@/lib/server-history-store";
+import { getAuthenticatedUser } from "@/lib/server-auth";
+
+function unauthorized() {
+    return NextResponse.json({ success: false, error: "Sign in to access saved history." }, { status: 401 });
+}
 
 export async function GET(request) {
     try {
-        const { searchParams } = new URL(request.url);
-        const email = searchParams.get("email");
-
-        if (!email) {
-            return NextResponse.json({ success: false, error: "Email is required" }, { status: 400 });
-        }
-
-        const history = await getUserHistory(email);
+        const user = getAuthenticatedUser(request);
+        if (!user) return unauthorized();
+        const history = await getUserHistory(user.id, user.email);
         return NextResponse.json({ success: true, history });
     } catch (error) {
         console.error("[API /api/history GET error]:", error);
@@ -27,15 +27,13 @@ export async function GET(request) {
 
 export async function POST(request) {
     try {
+        const user = getAuthenticatedUser(request);
+        if (!user) return unauthorized();
         const body = await request.json();
-        const { email, item, items } = body;
-
-        if (!email) {
-            return NextResponse.json({ success: false, error: "Email is required" }, { status: 400 });
-        }
+        const { item, items } = body;
 
         if (Array.isArray(items)) {
-            const updatedHistory = await syncUserHistoryList(email, items);
+            const updatedHistory = await syncUserHistoryList(user.id, items, user.email);
             return NextResponse.json({ success: true, history: updatedHistory });
         }
 
@@ -43,7 +41,7 @@ export async function POST(request) {
             return NextResponse.json({ success: false, error: "Query item is required" }, { status: 400 });
         }
 
-        const updatedHistory = await addUserHistoryItem(email, item);
+        const updatedHistory = await addUserHistoryItem(user.id, item, user.email);
         return NextResponse.json({ success: true, history: updatedHistory });
     } catch (error) {
         console.error("[API /api/history POST error]:", error);
@@ -53,18 +51,16 @@ export async function POST(request) {
 
 export async function PATCH(request) {
     try {
+        const user = getAuthenticatedUser(request);
+        if (!user) return unauthorized();
         const body = await request.json();
-        const { email, id, query, pinned, title, timestamp } = body;
-
-        if (!email) {
-            return NextResponse.json({ success: false, error: "Email is required" }, { status: 400 });
-        }
+        const { id, query, pinned, title, timestamp } = body;
 
         if (!id && !query) {
             return NextResponse.json({ success: false, error: "Item id or query is required" }, { status: 400 });
         }
 
-        const updatedHistory = await updateUserHistoryItem(email, { id, query, pinned, title, timestamp });
+        const updatedHistory = await updateUserHistoryItem(user.id, { id, query, pinned, title, timestamp }, user.email);
         return NextResponse.json({ success: true, history: updatedHistory });
     } catch (error) {
         console.error("[API /api/history PATCH error]:", error);
@@ -74,15 +70,13 @@ export async function PATCH(request) {
 
 export async function DELETE(request) {
     try {
+        const user = getAuthenticatedUser(request);
+        if (!user) return unauthorized();
         const body = await request.json();
-        const { email, id, clearAll } = body;
-
-        if (!email) {
-            return NextResponse.json({ success: false, error: "Email is required" }, { status: 400 });
-        }
+        const { id, clearAll } = body;
 
         if (clearAll) {
-            const updatedHistory = await clearUserHistory(email);
+            const updatedHistory = await clearUserHistory(user.id, user.email);
             return NextResponse.json({ success: true, history: updatedHistory });
         }
 
@@ -90,7 +84,7 @@ export async function DELETE(request) {
             return NextResponse.json({ success: false, error: "Item id is required" }, { status: 400 });
         }
 
-        const updatedHistory = await deleteUserHistoryItem(email, id);
+        const updatedHistory = await deleteUserHistoryItem(user.id, id, user.email);
         return NextResponse.json({ success: true, history: updatedHistory });
     } catch (error) {
         console.error("[API /api/history DELETE error]:", error);

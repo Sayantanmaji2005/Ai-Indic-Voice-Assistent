@@ -78,10 +78,9 @@ export default function PrivacyPage() {
               <div className="pillar-icon-wrap">
                 <HardDrive size={20} className="text-emerald-700" />
               </div>
-              <h3>Local Browser Control</h3>
+              <h3>Account History Controls</h3>
               <p>
-                Conversation threads and language preferences are stored in your encrypted local browser storage 
-                and can be purged with a single click at any time.
+                Conversation history is cached in your browser and synced to Indica when you sign in. You can clear saved history from your profile menu.
               </p>
             </div>
           </div>
@@ -149,7 +148,7 @@ export default function PrivacyPage() {
                 <ul>
                   <li>We collect only your basic profile information (Full Name, Email Address, and Avatar URL).</li>
                   <li>We do not request access to your Google Drive, Gmail, Contacts, or Calendar.</li>
-                  <li>Tokens are stored securely and used solely to verify account identity.</li>
+                  <li>A signed, HTTP-only session cookie is used to verify your Indica account on the server.</li>
                 </ul>
               </div>
 
@@ -165,10 +164,11 @@ export default function PrivacyPage() {
               <div id="cookies" className="legal-block">
                 <h2>5. Cookies &amp; Local Storage</h2>
                 <p>
-                  Indica uses minimal, strictly essential cookies and browser LocalStorage:
+                  Indica uses a signed, HTTP-only session cookie and browser LocalStorage:
                 </p>
                 <ul>
-                  <li>LocalStorage is used to maintain your selected language (e.g. Hindi, Bengali, Tamil) and recent search history.</li>
+                  <li>LocalStorage keeps your signed-in profile, selected language, and a local cache of recent history.</li>
+                  <li>Signed-in conversation history is stored on Indica's server in MongoDB Atlas and associated with your verified Google account.</li>
                   <li>We do not employ third-party behavioral ad trackers or cross-site tracking beacons.</li>
                 </ul>
               </div>

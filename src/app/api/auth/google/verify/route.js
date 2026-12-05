@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { setSessionCookie } from "@/lib/server-auth";
 export async function POST(req) {
     try {
         const body = await req.json();
@@ -14,7 +15,7 @@ export async function POST(req) {
             if (googleRes.ok) {
                 const data = await googleRes.json();
                 userProfile = {
-                    id: data.sub || `google_${Date.now()}`,
+                    id: data.sub,
                     name: data.name || data.given_name || "Google User",
                     email: data.email,
                     avatar: data.picture || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&h=120&q=80",
@@ -24,31 +25,35 @@ export async function POST(req) {
                 };
             }
         }
-        // Option B: Google Credential (JWT ID Token) from Google Identity Services
+        // Option B: Verify the Google ID token with Google's tokeninfo endpoint.
         if (!userProfile && credential) {
-            // Decode JWT payload safely
-            const parts = credential.split(".");
-            if (parts.length === 3) {
-                const payloadBase64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-                const jsonPayload = Buffer.from(payloadBase64, "base64").toString("utf-8");
-                const data = JSON.parse(jsonPayload);
-                if (data.email) {
-                    userProfile = {
-                        id: data.sub || `google_${Date.now()}`,
-                        name: data.name || data.given_name || "Google User",
-                        email: data.email,
-                        avatar: data.picture || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&h=120&q=80",
-                        provider: "google",
-                        locale: data.locale || "en-IN",
-                        joinedAt: new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
-                    };
-                }
+            const tokenInfoUrl = new URL("https://oauth2.googleapis.com/tokeninfo");
+            tokenInfoUrl.searchParams.set("id_token", credential);
+            const googleRes = await fetch(tokenInfoUrl, { cache: "no-store" });
+            const data = googleRes.ok ? await googleRes.json() : null;
+            const expectedClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+            const validIssuer = data?.iss === "accounts.google.com" || data?.iss === "https://accounts.google.com";
+            const validAudience = expectedClientId && data?.aud === expectedClientId;
+            const validExpiry = Number(data?.exp) > Math.floor(Date.now() / 1000);
+
+            if (validIssuer && validAudience && validExpiry && data?.email_verified === "true" && data?.sub && data?.email) {
+                userProfile = {
+                    id: data.sub,
+                    name: data.name || data.given_name || "Google User",
+                    email: data.email,
+                    avatar: data.picture || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&h=120&q=80",
+                    provider: "google",
+                    locale: data.locale || "en-IN",
+                    joinedAt: new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+                };
             }
         }
         if (!userProfile) {
             return NextResponse.json({ error: "Invalid Google credential or access token" }, { status: 400 });
         }
-        return NextResponse.json({ success: true, user: userProfile });
+        const response = NextResponse.json({ success: true, user: userProfile });
+        setSessionCookie(response, userProfile);
+        return response;
     }
     catch (error) {
         return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to verify Google login" }, { status: 500 });
