@@ -14,16 +14,12 @@ import {
   Play,
   Plus,
   Minus,
-  Radio,
   ShieldCheck,
   Zap,
-  Sparkles,
   Globe2,
   FileText,
-  AudioWaveform,
   Cpu,
   Layers,
-  ScanLine,
   Workflow,
   Code2,
   Menu,
@@ -31,6 +27,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
+import { IndicaArcCarousel } from "@/components/indica-arc-carousel";
 
 // Precomputed Full-Sphere Particle Field with charcoal and warm color accents (ZERO lines)
 const HERO_AI_HEART_PARTICLES = (() => {
@@ -659,37 +656,6 @@ const METRICS_LIST = [
   { value: "99.4%", label: "Hinglish & Dialect Accuracy", hint: "Trained on authentic colloquial speech" },
 ];
 
-const INDIC_ARCHITECTURE_STAGES = [
-  {
-    step: "Stage 01",
-    metric: "< 20ms VAD",
-    title: "Sub-20ms Noise Shield",
-    desc: "Trained on real Indian acoustic spaces. Neutralizes street traffic, ceiling fans, ambient family voices, and pressure cooker whistles before speech reaches LLMs.",
-    icon: Radio,
-  },
-  {
-    step: "Stage 02",
-    metric: "99.4% Accuracy",
-    title: "Dual-Token Phonetic ASR",
-    desc: "Seamless code-switching decoder. Understands Hinglish, Benglish, Tanglish and 100+ colloquial dialects without Latin transliteration penalties.",
-    icon: AudioWaveform,
-  },
-  {
-    step: "Stage 03",
-    metric: "Live Grounding",
-    title: "Multi-Engine Evidence & OCR",
-    desc: "Autonomous web crawlers retrieve live commodity prices, cricket scores, and news, combined with 100% offline vision for prescriptions and bills.",
-    icon: ScanLine,
-  },
-  {
-    step: "Stage 04",
-    metric: "< 180ms Audio",
-    title: "Neural Expressive Speech",
-    desc: "Ultra-low latency audio synthesis with authentic human breathing, natural pauses, and cultural cadence instead of flat robotic speech.",
-    icon: Sparkles,
-  },
-];
-
 const INDIC_LANGUAGES_MATRIX = [
   {
     code: "hi",
@@ -989,7 +955,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
     const prevBodyHeight = document.body.style.height;
 
     document.documentElement.style.overflowY = "auto";
-    document.body.style.overflowY = "auto";
+    document.body.style.overflowY = "visible";
     document.documentElement.style.height = "auto";
     document.body.style.height = "auto";
 
@@ -1248,41 +1214,8 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
         </div>
       </section>
 
-      {/* =========================================================================
-          ARCHITECTURE: 4-STAGE ACOUSTIC NEURAL STACK
-          ========================================================================= */}
-      <section id="architecture" className="editorial-architecture-section">
-        <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
-            <span className="editorial-eyebrow">Acoustic Engineering</span>
-            <h2 className="editorial-heading-lg">
-              The 4-stage neural stack engineered for Bharat.
-            </h2>
-            <p className="editorial-body" style={{ maxWidth: "680px", color: "var(--ed-smoke)" }}>
-              From sub-20ms hardware noise filtering to authentic dialect synthesis, every stage is purpose-built to eliminate latency and accent penalties.
-            </p>
-          </div>
-
-          <div className="editorial-pipeline-grid">
-            {INDIC_ARCHITECTURE_STAGES.map((stage, idx) => {
-              const IconComponent = stage.icon;
-              return (
-                <div key={stage.step} className={`editorial-pipeline-card scroll-reveal scroll-delay-${idx + 1}`}>
-                  <div className="pipeline-card-top">
-                    <span className="pipeline-step-badge">{stage.step}</span>
-                    <span className="pipeline-metric-badge">{stage.metric}</span>
-                  </div>
-                  <div className="pipeline-icon-circle">
-                    <IconComponent size={22} />
-                  </div>
-                  <h3 className="pipeline-title">{stage.title}</h3>
-                  <p className="pipeline-desc">{stage.desc}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      {/* Full-screen pinned arc carousel: the voice-to-answer journey */}
+      <IndicaArcCarousel />
 
       {/* =========================================================================
           4. FEATURED DIGITAL WORKERS (PORTRAIT CARDS, 32PX RADIUS, LIVE STATUS)

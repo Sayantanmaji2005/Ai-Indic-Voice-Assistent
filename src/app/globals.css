@@ -51,13 +51,19 @@ body {
 
 /* Allow natural 120 FPS scrolling on Landing Page & Legal Pages */
 html:has(.editorial-page),
-body:has(.editorial-page),
 html:has(.legal-page),
-body:has(.legal-page),
-html:has(.aesthetic-landing-page),
-body:has(.aesthetic-landing-page) {
+html:has(.aesthetic-landing-page) {
   overflow-y: auto !important;
-  overflow-x: hidden !important;
+  overflow-x: clip !important;
+  height: auto !important;
+  min-height: 100% !important;
+}
+
+/* Keep the document element as the only page scroller so sticky sections work. */
+body:has(.editorial-page),
+body:has(.legal-page),
+body:has(.aesthetic-landing-page) {
+  overflow: visible !important;
   height: auto !important;
   min-height: 100% !important;
 }
@@ -2215,6 +2221,10 @@ a {
   white-space: nowrap;
   flex-shrink: 0;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.search-mode-label-mobile {
+  display: none;
 }
 
 .search-mode-pill:hover {
@@ -11927,6 +11937,11 @@ input {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Keep the document as the sticky scroll container for the pinned journey section. */
+.editorial-page:has(.indica-journey-section) {
+  overflow-x: clip;
+}
+
 .editorial-container {
   max-width: 1240px;
   margin: 0 auto;
@@ -14496,6 +14511,354 @@ body:has(.simple-landing-wrapper) {
   border-bottom: 1px solid var(--ed-iron);
 }
 
+/* Full-section pinned arc: a sketchbook-style journey through Indica's voice flow. */
+.indica-journey-section {
+  position: relative;
+  background: #fbf9f4;
+  color: #191b1f;
+  border-top: 1px solid rgba(25, 27, 31, 0.12);
+  border-bottom: 1px solid rgba(25, 27, 31, 0.12);
+}
+
+.indica-journey-pin-wrapper {
+  position: relative;
+  width: 100%;
+  height: 240vh;
+}
+
+.indica-journey-stage {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: max(100vh, 620px);
+  height: max(100dvh, 620px);
+  min-height: max(100vh, 620px);
+  overflow: hidden;
+  isolation: isolate;
+  background-color: #fbf9f4;
+  background-image:
+    linear-gradient(rgba(25, 27, 31, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(25, 27, 31, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.indica-journey-margin-line {
+  position: absolute;
+  top: 0;
+  right: clamp(24px, 8vw, 150px);
+  bottom: 0;
+  z-index: 1;
+  width: 1px;
+  pointer-events: none;
+  background: rgba(211, 91, 55, 0.2);
+}
+
+.indica-journey-intro {
+  position: absolute;
+  top: clamp(92px, 11vh, 112px);
+  left: 50%;
+  z-index: 3;
+  width: min(760px, calc(100% - 40px));
+  margin: 0;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.indica-journey-eyebrow {
+  display: inline-block;
+  margin-bottom: 10px;
+  color: #bd4d32;
+  font-family: var(--ed-sans, "Plus Jakarta Sans", sans-serif);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.indica-journey-intro h2 {
+  margin: 0;
+  color: #191b1f;
+  font-family: var(--ed-serif, Georgia, serif);
+  font-size: clamp(30px, 2.7vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.indica-journey-intro p {
+  max-width: 620px;
+  margin: 12px auto 0;
+  color: #5e6062;
+  font-family: var(--ed-sans, "Plus Jakarta Sans", sans-serif);
+  font-size: clamp(13px, 1.3vw, 16px);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+.indica-journey-system {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.indica-journey-svg {
+  position: absolute;
+  top: var(--indica-journey-axis, 48%);
+  left: 0;
+  width: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.indica-journey-path,
+.indica-journey-ticks {
+  fill: none;
+  stroke: #191b1f;
+  vector-effect: non-scaling-stroke;
+}
+
+.indica-journey-path {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 7;
+  opacity: 0.2;
+}
+
+.indica-journey-ticks {
+  stroke-width: 9;
+  stroke-dasharray: 2 120;
+  opacity: 0.22;
+}
+
+.indica-journey-cards {
+  position: absolute;
+  top: var(--indica-journey-axis, 48%);
+  left: 50%;
+  width: 0;
+  height: 0;
+  perspective: 1000px;
+}
+
+.indica-journey-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: clamp(280px, min(72vw, 68svh), 780px);
+  opacity: 0;
+  transition: none;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.indica-journey-card:first-child {
+  opacity: 1;
+}
+
+.indica-journey-card-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(12px, 1.7vw, 22px);
+  text-align: center;
+}
+
+.indica-journey-number {
+  margin: 0;
+  color: transparent;
+  font-family: var(--ed-sans, "Plus Jakarta Sans", sans-serif);
+  font-size: clamp(8rem, min(22vw, 28svh), 24rem);
+  font-weight: 900;
+  letter-spacing: -0.09em;
+  line-height: 1;
+  -webkit-text-stroke: clamp(1.5px, 0.18vw, 3px) #191b1f;
+}
+
+.indica-journey-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 8px clamp(14px, 2vw, 24px);
+  border: 1.5px solid #222428;
+  border-radius: 999px;
+  background: #fbf9f4;
+  color: #222428;
+  font-family: var(--ed-sans, "Plus Jakarta Sans", sans-serif);
+  font-size: clamp(10px, 0.9vw, 12px);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.indica-journey-pill::before,
+.indica-journey-pill::after {
+  content: "•";
+  margin: 0 7px;
+  color: #d35b37;
+}
+
+.indica-journey-card-content p {
+  max-width: 590px;
+  margin: 0;
+  color: #292b2f;
+  font-family: var(--ed-sans, "Plus Jakarta Sans", sans-serif);
+  font-size: clamp(15px, 1.55vw, 20px);
+  font-weight: 500;
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+.indica-journey-scroll-cue {
+  position: absolute;
+  bottom: 4.5%;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  transform: translateX(-50%);
+  color: #717276;
+  font-family: var(--ed-sans, "Plus Jakarta Sans", sans-serif);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.indica-journey-scroll-cue span {
+  width: 30px;
+  height: 1px;
+  background: #bd4d32;
+  transform-origin: left center;
+  animation: indicaJourneyCue 1.8s ease-in-out infinite;
+}
+
+@keyframes indicaJourneyCue {
+  0%, 100% { transform: scaleX(0.55); opacity: 0.55; }
+  50% { transform: scaleX(1); opacity: 1; }
+}
+
+@media (max-width: 640px) {
+  .indica-journey-intro {
+    width: calc(100% - 32px);
+    top: 74px;
+  }
+
+  .indica-journey-eyebrow {
+    margin-bottom: 8px;
+    font-size: 9px;
+  }
+
+  .indica-journey-intro h2 {
+    font-size: clamp(30px, 8vw, 40px);
+  }
+
+  .indica-journey-intro p {
+    max-width: 350px;
+    margin-top: 9px;
+    font-size: 13px;
+  }
+
+  .indica-journey-margin-line {
+    right: 18px;
+  }
+
+  .indica-journey-card {
+    width: min(86vw, 520px);
+  }
+
+  .indica-journey-card-content {
+    gap: 13px;
+  }
+
+  .indica-journey-number {
+    font-size: clamp(7rem, 26vw, 9rem);
+  }
+
+  .indica-journey-pill {
+    padding: 7px 12px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+
+  .indica-journey-pill::before,
+  .indica-journey-pill::after {
+    margin: 0 4px;
+  }
+
+  .indica-journey-card-content p {
+    max-width: 355px;
+    font-size: 15px;
+    line-height: 1.48;
+  }
+
+  .indica-journey-scroll-cue {
+    bottom: 5%;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indica-journey-pin-wrapper {
+    height: auto !important;
+  }
+
+  .indica-journey-stage {
+    position: relative;
+    height: auto;
+    min-height: 100svh;
+    overflow: visible;
+    padding: 0 0 42px;
+  }
+
+  .indica-journey-intro {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: min(760px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 32px 0 30px;
+    transform: none;
+  }
+
+  .indica-journey-system {
+    position: relative;
+    inset: auto;
+  }
+
+  .indica-journey-svg,
+  .indica-journey-scroll-cue {
+    display: none;
+  }
+
+  .indica-journey-cards {
+    position: relative;
+    top: auto;
+    left: auto;
+    display: grid;
+    width: 100%;
+    height: auto;
+    gap: 34px;
+    padding: 0 16px;
+  }
+
+  .indica-journey-card {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: min(100%, 600px);
+    margin: 0 auto;
+    opacity: 1 !important;
+    transition: none;
+    transform: none !important;
+  }
+
+  .indica-journey-number {
+    font-size: clamp(7rem, 22vw, 12rem);
+  }
+}
+
 .editorial-pipeline-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -14888,6 +15251,24 @@ body:has(.simple-landing-wrapper) {
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
+    justify-content: flex-start;
+    scroll-snap-type: x proximity;
+  }
+
+  .search-mode-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    scroll-snap-align: start;
+    gap: 5px;
+    padding: 6px 10px !important;
+  }
+
+  .search-mode-label-desktop {
+    display: none;
+  }
+
+  .search-mode-label-mobile {
+    display: inline;
   }
 
   .image-studio-controls {
@@ -15065,6 +15446,29 @@ body:has(.simple-landing-wrapper) {
 
   .legal-hero-section {
     padding: 36px 0 24px;
+  }
+
+  /* Keep the wake-word toggle reachable without covering the mobile helper text. */
+  .aesthetic-floating-corner-launcher {
+    gap: 0;
+  }
+
+  .floating-wake-arm-btn {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+    z-index: 2;
+  }
+
+  .floating-wake-arm-btn > span {
+    display: none;
   }
 }
 

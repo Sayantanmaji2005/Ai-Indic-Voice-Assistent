@@ -668,7 +668,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                   </button>
                   <button type="button" className={`search-mode-pill ${mode === "document" ? "active" : ""}`} onClick={() => handleModeChange("document")}>
                     <FileDown size={14} strokeWidth={1.75}/>
-                    <span>Create PDF / Doc</span>
+                    <span className="search-mode-label-desktop">Create PDF / Doc</span>
+                    <span className="search-mode-label-mobile">PDF / Doc</span>
                   </button>
                   <button type="button" className={`search-mode-pill ${mode === "deep" ? "active" : ""}`} onClick={() => handleModeChange("deep")}>
                     <Globe2 size={14} strokeWidth={1.75}/>
