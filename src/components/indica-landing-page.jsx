@@ -32,7 +32,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 
-// Precomputed Full-Sphere Pure-Black Molecular Particle Field (Dense + Lighter Side + Out-and-Back Flowing Particles — ZERO lines)
+// Precomputed Full-Sphere Particle Field with charcoal and warm color accents (ZERO lines)
 const HERO_AI_HEART_PARTICLES = (() => {
   const pts = [];
   let seed = 133791;
@@ -42,8 +42,8 @@ const HERO_AI_HEART_PARTICLES = (() => {
   };
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-  // 1. Complete Spherical Shell (~1,120 particles so the full circular sphere shape is 100% crisp & unmistakable)
-  const shellCount = 1120;
+  // 1. Complete Spherical Shell (~1,320 particles)
+  const shellCount = 1320;
   for (let i = 0; i < shellCount; i++) {
     const y = 1 - (i / (shellCount - 1)) * 2;
     const rBase = Math.sqrt(Math.max(0, 1 - y * y));
@@ -58,13 +58,14 @@ const HERO_AI_HEART_PARTICLES = (() => {
       lon: theta % (Math.PI * 2),
       phase: rand() * Math.PI * 2,
       size: 1.85 + rand() * 1.4,
+      accent: rand() < 0.09 ? (rand() < 0.62 ? "amber" : "warm") : null,
       isDense: false,
       isFlow: false,
     });
   }
 
-  // 2. Asymmetric Dense Crescent Cluster (~920 richer particles giving natural one-side weight & depth)
-  const denseCount = 920;
+  // 2. Asymmetric Dense Crescent Cluster (~1,100 particles)
+  const denseCount = 1100;
   for (let i = 0; i < denseCount; i++) {
     const angleBias = (rand() + rand() - 1) * 1.25;
     const theta = angleBias + (rand() - 0.5) * 0.5;
@@ -81,13 +82,14 @@ const HERO_AI_HEART_PARTICLES = (() => {
       lon: theta,
       phase: rand() * Math.PI * 2,
       size: 2.1 + rand() * 1.75,
+      accent: rand() < 0.09 ? (rand() < 0.62 ? "amber" : "warm") : null,
       isDense: true,
       isFlow: false,
     });
   }
 
-  // 3. Outward-Flowing & Returning Rim Particles (~360 particles that drift outside the circle & flow cleanly back in)
-  const flowCount = 360;
+  // 3. Outward-Flowing & Returning Rim Particles (~430 particles)
+  const flowCount = 430;
   for (let j = 0; j < flowCount; j++) {
     const theta = rand() * Math.PI * 2;
     const phi = Math.asin(Math.max(-1, Math.min(1, (rand() - 0.5) * 1.96)));
@@ -100,6 +102,7 @@ const HERO_AI_HEART_PARTICLES = (() => {
       lon: theta,
       phase: rand() * Math.PI * 2,
       size: 1.65 + rand() * 1.35,
+      accent: rand() < 0.09 ? (rand() < 0.62 ? "amber" : "warm") : null,
       isDense: false,
       isFlow: true,
     });
@@ -141,7 +144,7 @@ function HeroAcousticHorizonCanvas() {
     let height = 0;
     let dpr = 1;
 
-    // Pure black & charcoal particle sprites + luminous electrode sprites for outer flow
+    // Charcoal particle sprites, warm particle accents, and luminous outer-flow sprites
     const jetBlackSprite = createHeroParticleSprite("8, 10, 14");
     const softBlackSprite = createHeroParticleSprite("38, 44, 54");
     const electrodeWarmSprite = createHeroParticleSprite("211, 91, 55");
@@ -366,9 +369,15 @@ function HeroAcousticHorizonCanvas() {
           alpha = Math.max(0.14, Math.min(0.95, alpha));
 
           const sz = Math.max(1.5, p.size * persp * (0.78 + rhythm * 0.14 + (p.isDense ? 0.08 : 0)));
-          const sprite = depthNorm < 0.34 && !p.isDense ? softBlackSprite : jetBlackSprite;
+          const sprite = p.accent === "amber"
+            ? electrodeAmberSprite
+            : p.accent === "warm"
+              ? electrodeWarmSprite
+              : depthNorm < 0.34 && !p.isDense
+                ? softBlackSprite
+                : jetBlackSprite;
 
-          ctx.globalAlpha = alpha;
+          ctx.globalAlpha = p.accent ? Math.min(0.94, alpha + 0.12) : alpha;
           ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
         }
         ctx.restore();
