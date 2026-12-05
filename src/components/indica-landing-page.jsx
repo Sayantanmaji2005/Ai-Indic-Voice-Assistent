@@ -111,6 +111,30 @@ const HERO_AI_HEART_PARTICLES = (() => {
   return pts;
 })();
 
+// Independent voice-energy motes use varied routes, speeds, and lifetimes.
+const HERO_VOICE_ENERGY_PARTICLES = (() => {
+  let seed = 918273;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  return Array.from({ length: 28 }, () => ({
+    startX: 0.04 + rand() * 0.92,
+    startY: 0.76 + rand() * 0.46,
+    startDriftX: (rand() - 0.5) * 0.48,
+    endAngle: Math.PI * (0.12 + rand() * 0.78),
+    endRadius: 0.76 + rand() * 0.22,
+    endDriftX: (rand() - 0.5) * 0.9,
+    endDriftY: rand() * 0.48,
+    phase: rand(),
+    speed: 0.075 + rand() * 0.055,
+    size: 1.1 + rand() * 1.5,
+    alpha: 0.24 + rand() * 0.38,
+    warm: rand() > 0.36,
+  }));
+})();
+
 function createHeroParticleSprite(rgbStr) {
   if (typeof document === "undefined") return null;
   const c = document.createElement("canvas");
@@ -272,54 +296,40 @@ function HeroAcousticHorizonCanvas() {
       const springK = 40;
       const damping = Math.exp(-dt * 8.2);
 
-      // Voice energy rises from a few waveform pillars and dissolves into the orb.
+      // Individual voice motes drift in from across the waveform and dissolve into the orb.
       if (electrodeWarmSprite && electrodeAmberSprite) {
-        const streamLanes = [
-          { source: -1.04, target: -0.62, phase: 0.02 },
-          { source: -0.3, target: 0.02, phase: 0.38 },
-          { source: 0.54, target: 0.62, phase: 0.71 },
-        ];
-        const beadCount = 12;
-        const startY = height + 2;
-        const targetY = cy + sphereR * 0.48;
-        const travel = Math.max(36, startY - targetY);
-
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
-        for (let laneIndex = 0; laneIndex < streamLanes.length; laneIndex++) {
-          const lane = streamLanes[laneIndex];
-          const startX = Math.max(12, Math.min(width - 12, cx + sphereR * lane.source));
-          const endX = cx + sphereR * lane.target;
-          const controlY1 = startY - travel * 0.5;
-          const controlY2 = targetY + travel * 0.38;
+        for (let i = 0; i < HERO_VOICE_ENERGY_PARTICLES.length; i++) {
+          const mote = HERO_VOICE_ENERGY_PARTICLES[i];
+          const progress = (t * mote.speed + mote.phase) % 1;
+          const eased = progress * progress * (3 - 2 * progress);
+          const startX = mote.startX * width;
+          const startY = mote.startY * height;
+          const endX = cx + Math.cos(mote.endAngle) * sphereR * mote.endRadius;
+          const endY = cy + Math.sin(mote.endAngle) * sphereR * mote.endRadius;
+          const travel = Math.max(30, startY - endY);
+          const controlX1 = startX + mote.startDriftX * width;
+          const controlY1 = startY - travel * (0.28 + mote.phase * 0.24);
+          const controlX2 = endX + mote.endDriftX * sphereR;
+          const controlY2 = endY + travel * mote.endDriftY;
+          const inverse = 1 - eased;
+          const px = inverse * inverse * inverse * startX
+            + 3 * inverse * inverse * eased * controlX1
+            + 3 * inverse * eased * eased * controlX2
+            + eased * eased * eased * endX;
+          const py = inverse * inverse * inverse * startY
+            + 3 * inverse * inverse * eased * controlY1
+            + 3 * inverse * eased * eased * controlY2
+            + eased * eased * eased * endY;
+          const fadeIn = Math.min(1, progress * 3.2);
+          const dissolve = Math.min(1, (1 - progress) * 4.2);
+          const alpha = Math.max(0, Math.min(fadeIn, dissolve)) * mote.alpha;
+          const moteSize = mote.size * (isDesktop ? 1 : 0.84);
+          const sprite = mote.warm ? electrodeWarmSprite : electrodeAmberSprite;
 
-          ctx.beginPath();
-          ctx.moveTo(startX, startY);
-          ctx.bezierCurveTo(startX, controlY1, endX, controlY2, endX, targetY);
-          ctx.strokeStyle = laneIndex === 1 ? "rgba(245, 158, 11, 0.16)" : "rgba(211, 91, 55, 0.14)";
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
-          for (let beadIndex = 0; beadIndex < beadCount; beadIndex++) {
-            const progress = (t * 0.28 + lane.phase + beadIndex / beadCount) % 1;
-            const inverse = 1 - progress;
-            const px = inverse * inverse * inverse * startX
-              + 3 * inverse * inverse * progress * startX
-              + 3 * inverse * progress * progress * endX
-              + progress * progress * progress * endX;
-            const py = inverse * inverse * inverse * startY
-              + 3 * inverse * inverse * progress * controlY1
-              + 3 * inverse * progress * progress * controlY2
-              + progress * progress * progress * targetY;
-            const fadeIn = Math.min(1, progress * 7);
-            const dissolve = Math.min(1, (1 - progress) * 5);
-            const alpha = Math.max(0, Math.min(fadeIn, dissolve)) * 0.82;
-            const beadSize = (2.2 + (1 - progress) * 1.25) * (isDesktop ? 1 : 0.85);
-            const sprite = (beadIndex + laneIndex) % 4 === 0 ? electrodeAmberSprite : electrodeWarmSprite;
-
-            ctx.globalAlpha = alpha;
-            ctx.drawImage(sprite, px - beadSize * 2, py - beadSize * 2, beadSize * 4, beadSize * 4);
-          }
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, px - moteSize * 1.5, py - moteSize * 1.5, moteSize * 3, moteSize * 3);
         }
         ctx.restore();
       }
