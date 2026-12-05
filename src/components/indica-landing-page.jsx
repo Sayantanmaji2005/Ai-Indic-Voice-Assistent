@@ -32,6 +32,137 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 
+function HeroAcousticHorizonCanvas() {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof window === "undefined") return;
+    const ctx = canvas.getContext("2d", { alpha: true });
+    if (!ctx) return;
+
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    let rafId = null;
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+
+    // Minimalist ambient dust motes (light-mode OpenAI / Google editorial polish)
+    const particleCount = 34;
+    const particles = Array.from({ length: particleCount }, (_, idx) => ({
+      xNorm: (idx * 0.6180339887) % 1,
+      yNorm: 0.22 + ((idx * 0.381966) % 0.7),
+      radius: 0.9 + (idx % 3) * 0.45,
+      speed: 0.005 + (idx % 4) * 0.003,
+      phase: idx * 0.8,
+      warm: idx % 3 === 0,
+    }));
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const rect = parent.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = Math.max(320, rect.width);
+      height = Math.max(320, rect.height);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resize();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+    window.addEventListener("resize", resize, { passive: true });
+
+    const startTime = performance.now();
+
+    const drawFrame = (now) => {
+      const t = prefersReducedMotion ? 0 : (now - startTime) * 0.001;
+      ctx.clearRect(0, 0, width, height);
+
+      // 1. Silky drifting Gemini / ChatGPT light-mode atmospheric mesh blooms
+      const driftX1 = width * (0.76 + Math.sin(t * 0.22) * 0.04);
+      const driftY1 = height * (0.28 + Math.cos(t * 0.18) * 0.04);
+      const r1 = Math.max(width, height) * 0.46;
+      const bloom1 = ctx.createRadialGradient(driftX1, driftY1, r1 * 0.05, driftX1, driftY1, r1);
+      bloom1.addColorStop(0, "rgba(211, 91, 55, 0.11)");
+      bloom1.addColorStop(0.45, "rgba(245, 212, 168, 0.14)");
+      bloom1.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = bloom1;
+      ctx.fillRect(0, 0, width, height);
+
+      const driftX2 = width * (0.22 + Math.cos(t * 0.19) * 0.04);
+      const driftY2 = height * (0.58 + Math.sin(t * 0.25) * 0.04);
+      const r2 = Math.max(width, height) * 0.44;
+      const bloom2 = ctx.createRadialGradient(driftX2, driftY2, r2 * 0.05, driftX2, driftY2, r2);
+      bloom2.addColorStop(0, "rgba(186, 224, 232, 0.26)");
+      bloom2.addColorStop(0.5, "rgba(224, 240, 244, 0.14)");
+      bloom2.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = bloom2;
+      ctx.fillRect(0, 0, width, height);
+
+      // 2. Whisper-soft silky acoustic sine waves along the bottom third (like Google Voice / OpenAI audio ribbons)
+      const waveConfigs = [
+        { baseY: 0.78, amp: 20, freq: 0.004, speed: 0.52, color: "rgba(11, 37, 42, 0.085)", lw: 1.25 },
+        { baseY: 0.81, amp: 28, freq: 0.003, speed: -0.4, color: "rgba(211, 91, 55, 0.16)", lw: 1.4 },
+        { baseY: 0.84, amp: 16, freq: 0.0055, speed: 0.68, color: "rgba(11, 37, 42, 0.055)", lw: 1.0 },
+      ];
+
+      const step = width > 900 ? 14 : 10;
+      for (let w = 0; w < waveConfigs.length; w++) {
+        const cfg = waveConfigs[w];
+        const cy = height * cfg.baseY;
+        ctx.strokeStyle = cfg.color;
+        ctx.lineWidth = cfg.lw;
+        ctx.beginPath();
+        for (let x = 0; x <= width + step; x += step) {
+          const envelope = Math.sin((x / width) * Math.PI);
+          const y =
+            cy +
+            Math.sin(x * cfg.freq + t * cfg.speed + w * 1.1) * cfg.amp * (0.4 + 0.6 * envelope) +
+            Math.cos(x * cfg.freq * 1.8 - t * cfg.speed * 0.65) * (cfg.amp * 0.3);
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // 3. Subtle floating micro-particles
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const driftX = (p.xNorm + t * p.speed * 0.14) % 1;
+        const px = driftX * width;
+        const py = p.yNorm * height + Math.sin(t * 0.85 + p.phase) * 8;
+        const alpha = 0.14 + 0.16 * (0.5 + 0.5 * Math.sin(t * 1.2 + p.phase));
+
+        ctx.fillStyle = p.warm
+          ? `rgba(211, 91, 55, ${alpha.toFixed(3)})`
+          : `rgba(11, 37, 42, ${(alpha * 0.75).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!prefersReducedMotion) {
+        rafId = window.requestAnimationFrame(drawFrame);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(drawFrame);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="hero-acoustic-canvas" aria-hidden="true" />;
+}
+
 const SAMPLE_PROMPTS = [
   {
     text: "Plan my day around the weather and meetings.",
@@ -650,9 +781,12 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       </div>
 
       {/* =========================================================================
-          2. FULL-BLEED CINEMATIC TERRAIN HERO SECTION (SUNLIT DUNES & ACOUSTIC MESH)
+          2. FULL-BLEED NEURAL ACOUSTIC HORIZON HERO SECTION (120 FPS UNIFIED PC & MOBILE)
           ========================================================================= */}
       <section className="editorial-hero-section">
+        {/* Live 120 FPS Neural Acoustic Canvas & Concentric Mist Field */}
+        <HeroAcousticHorizonCanvas />
+
         {/* Ambient Acoustic Soundwave Mesh */}
         <div className="hero-acoustic-mesh" aria-hidden="true">
           <div className="acoustic-wave-path" />
@@ -676,7 +810,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           <div className="editorial-hero-actions">
             <button
               type="button"
-              className="editorial-pill-btn-white"
+              className="editorial-pill-btn-black"
               onClick={() => {
                 if (onLaunchLiveAssistant) onLaunchLiveAssistant();
                 else handleLaunchWithAuth();
@@ -688,7 +822,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
             <button
               type="button"
-              className="editorial-pill-btn-outline-white"
+              className="editorial-pill-btn-outline-black"
               onClick={() => handleLaunchWithAuth()}
             >
               <span>Open Search Workspace</span>
