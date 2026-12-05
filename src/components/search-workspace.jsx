@@ -1305,7 +1305,12 @@ function FormattedInline({ text }) {
     </>);
 }
 function parseMarkdownBlocks(rawText) {
-    const sanitized = cleanMathAndLatex(rawText);
+    // Some model responses arrive with JSON-escaped line breaks still in the text.
+    // Restore those before parsing so headings, lists, and tables become real blocks.
+    const normalizedText = String(rawText || "")
+        .replace(/\\r\\n|\\n|\\r/g, "\n")
+        .replace(/\\t/g, "  ");
+    const sanitized = cleanMathAndLatex(normalizedText);
     const lines = sanitized.replace(/\r\n/g, "\n").split("\n");
     const blocks = [];
     let i = 0;

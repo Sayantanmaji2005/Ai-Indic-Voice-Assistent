@@ -6458,6 +6458,9 @@ a {
   line-height: 1.75;
   color: var(--text);
   margin-top: 14px;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .answer-copy p {
@@ -7266,12 +7269,13 @@ a {
   border: 1px solid #d8e5df;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
   max-width: 100%;
+  min-width: 0;
   -webkit-overflow-scrolling: touch;
 }
 
 .answer-custom-table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   text-align: left;
   font-size: 13.5px;
@@ -7283,8 +7287,8 @@ a {
   font-weight: 750;
   padding: 10px 16px;
   border-bottom: 1.5px solid #c9ded4;
-  white-space: nowrap;
-  min-width: 130px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .answer-custom-table td {
@@ -7292,8 +7296,7 @@ a {
   border-bottom: 1px solid #e7efe9;
   color: #193327;
   white-space: normal;
-  min-width: 130px;
-  word-break: normal;
+  overflow-wrap: anywhere;
   vertical-align: top;
   line-height: 1.5;
 }
