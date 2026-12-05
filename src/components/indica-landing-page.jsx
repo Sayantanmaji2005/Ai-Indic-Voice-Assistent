@@ -32,6 +32,66 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 
+// Precomputed 3D Fibonacci Lattice for Hero Atomic Molecular Particle Sphere (120 FPS GPU Sprites)
+const HERO_SPHERE_PARTICLES = (() => {
+  const pts = [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const shellCount = 680;
+  for (let i = 0; i < shellCount; i++) {
+    const y = 1 - (i / (shellCount - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = goldenAngle * i;
+    pts.push({
+      x: Math.cos(theta) * r,
+      y,
+      z: Math.sin(theta) * r,
+      lat: Math.asin(y),
+      lon: theta % (Math.PI * 2),
+      size: i % 9 === 0 ? 3.6 : i % 3 === 0 ? 2.6 : 1.9,
+      phase: (i * 0.41) % (Math.PI * 2),
+      isHalo: false,
+      hueMix: (i % 7) / 6,
+    });
+  }
+  const haloCount = 110;
+  for (let j = 0; j < haloCount; j++) {
+    const y = 1 - (j / (haloCount - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = goldenAngle * (j + 271);
+    const spread = 1.04 + ((j * 17) % 100) / 340;
+    pts.push({
+      x: Math.cos(theta) * r * spread,
+      y: y * spread,
+      z: Math.sin(theta) * r * spread,
+      lat: Math.asin(Math.max(-1, Math.min(1, y))),
+      lon: theta % (Math.PI * 2),
+      size: 1.4 + (j % 4) * 0.34,
+      phase: (j * 0.69) % (Math.PI * 2),
+      isHalo: true,
+      hueMix: (j % 5) / 4,
+    });
+  }
+  return pts;
+})();
+
+function createHeroParticleSprite(rgbStr) {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 24;
+  c.height = 24;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const grad = g.createRadialGradient(12, 12, 1, 12, 12, 11);
+  grad.addColorStop(0, `rgba(${rgbStr}, 1)`);
+  grad.addColorStop(0.55, `rgba(${rgbStr}, 0.85)`);
+  grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(12, 12, 11, 0, Math.PI * 2);
+  g.fill();
+  return c;
+}
+
 function HeroAcousticHorizonCanvas() {
   const canvasRef = useRef(null);
 
@@ -47,16 +107,9 @@ function HeroAcousticHorizonCanvas() {
     let height = 0;
     let dpr = 1;
 
-    // Minimalist ambient dust motes (light-mode OpenAI / Google editorial polish)
-    const particleCount = 34;
-    const particles = Array.from({ length: particleCount }, (_, idx) => ({
-      xNorm: (idx * 0.6180339887) % 1,
-      yNorm: 0.22 + ((idx * 0.381966) % 0.7),
-      radius: 0.9 + (idx % 3) * 0.45,
-      speed: 0.005 + (idx % 4) * 0.003,
-      phase: idx * 0.8,
-      warm: idx % 3 === 0,
-    }));
+    const obsidianSprite = createHeroParticleSprite("10, 12, 16");
+    const charcoalSprite = createHeroParticleSprite("44, 50, 58");
+    const terracottaSprite = createHeroParticleSprite("211, 91, 55");
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -77,40 +130,46 @@ function HeroAcousticHorizonCanvas() {
     if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
     window.addEventListener("resize", resize, { passive: true });
 
+    let prevTime = performance.now();
+    let rotY = 0;
+    let lastRippleTime = 0;
+    const ripples = [];
     const startTime = performance.now();
 
     const drawFrame = (now) => {
+      const dt = Math.min((now - prevTime) / 1000, 0.05);
+      prevTime = now;
       const t = prefersReducedMotion ? 0 : (now - startTime) * 0.001;
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Silky drifting Gemini / ChatGPT light-mode atmospheric mesh blooms
-      const driftX1 = width * (0.76 + Math.sin(t * 0.22) * 0.04);
-      const driftY1 = height * (0.28 + Math.cos(t * 0.18) * 0.04);
-      const r1 = Math.max(width, height) * 0.46;
-      const bloom1 = ctx.createRadialGradient(driftX1, driftY1, r1 * 0.05, driftX1, driftY1, r1);
-      bloom1.addColorStop(0, "rgba(211, 91, 55, 0.11)");
-      bloom1.addColorStop(0.45, "rgba(245, 212, 168, 0.14)");
+      const isDesktop = width > 768;
+
+      // 1. Silky drifting light atmospheric mesh blooms
+      const driftX1 = width * (isDesktop ? 0.77 : 0.5) + Math.sin(t * 0.25) * 8;
+      const driftY1 = height * (isDesktop ? 0.47 : 0.80) + Math.cos(t * 0.22) * 6;
+      const glowRadius = Math.max(width, height) * (isDesktop ? 0.36 : 0.46);
+      const bloom1 = ctx.createRadialGradient(driftX1, driftY1, glowRadius * 0.06, driftX1, driftY1, glowRadius);
+      bloom1.addColorStop(0, "rgba(211, 91, 55, 0.14)");
+      bloom1.addColorStop(0.45, "rgba(245, 212, 168, 0.17)");
       bloom1.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = bloom1;
       ctx.fillRect(0, 0, width, height);
 
-      const driftX2 = width * (0.22 + Math.cos(t * 0.19) * 0.04);
-      const driftY2 = height * (0.58 + Math.sin(t * 0.25) * 0.04);
-      const r2 = Math.max(width, height) * 0.44;
+      const driftX2 = width * (0.2 + Math.cos(t * 0.18) * 0.03);
+      const driftY2 = height * (0.56 + Math.sin(t * 0.22) * 0.03);
+      const r2 = Math.max(width, height) * 0.42;
       const bloom2 = ctx.createRadialGradient(driftX2, driftY2, r2 * 0.05, driftX2, driftY2, r2);
-      bloom2.addColorStop(0, "rgba(186, 224, 232, 0.26)");
-      bloom2.addColorStop(0.5, "rgba(224, 240, 244, 0.14)");
+      bloom2.addColorStop(0, "rgba(190, 224, 232, 0.24)");
+      bloom2.addColorStop(0.5, "rgba(224, 240, 244, 0.12)");
       bloom2.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = bloom2;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. Whisper-soft silky acoustic sine waves along the bottom third (like Google Voice / OpenAI audio ribbons)
+      // 2. Whisper-soft acoustic ribbon behind headline & orb
       const waveConfigs = [
-        { baseY: 0.78, amp: 20, freq: 0.004, speed: 0.52, color: "rgba(11, 37, 42, 0.085)", lw: 1.25 },
-        { baseY: 0.81, amp: 28, freq: 0.003, speed: -0.4, color: "rgba(211, 91, 55, 0.16)", lw: 1.4 },
-        { baseY: 0.84, amp: 16, freq: 0.0055, speed: 0.68, color: "rgba(11, 37, 42, 0.055)", lw: 1.0 },
+        { baseY: 0.64, amp: 14, freq: 0.004, speed: 0.5, color: "rgba(11, 37, 42, 0.07)", lw: 1.1 },
+        { baseY: 0.69, amp: 20, freq: 0.0031, speed: -0.42, color: "rgba(211, 91, 55, 0.16)", lw: 1.25 },
       ];
-
       const step = width > 900 ? 14 : 10;
       for (let w = 0; w < waveConfigs.length; w++) {
         const cfg = waveConfigs[w];
@@ -130,21 +189,174 @@ function HeroAcousticHorizonCanvas() {
         ctx.stroke();
       }
 
-      // 3. Subtle floating micro-particles
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        const driftX = (p.xNorm + t * p.speed * 0.14) % 1;
-        const px = driftX * width;
-        const py = p.yNorm * height + Math.sin(t * 0.85 + p.phase) * 8;
-        const alpha = 0.14 + 0.16 * (0.5 + 0.5 * Math.sin(t * 1.2 + p.phase));
+      // 3. Living 3D Atomic Molecular Particle Sphere inside the circular halo
+      //    Expands, contracts ("bada chota"), vibrates, and radiates ripples smoothly at 120 FPS
+      const cx = driftX1;
+      const cy = driftY1;
+      const baseR = isDesktop
+        ? Math.max(96, Math.min(148, Math.min(width * 0.125, height * 0.23)))
+        : Math.max(58, Math.min(82, width * 0.175));
 
-        ctx.fillStyle = p.warm
-          ? `rgba(211, 91, 55, ${alpha.toFixed(3)})`
-          : `rgba(11, 37, 42, ${(alpha * 0.75).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(px, py, p.radius, 0, Math.PI * 2);
-        ctx.fill();
+      // Synthetic acoustic cadence: smooth expand/contract + micro vibration
+      const acousticPulse =
+        0.34 +
+        0.24 * Math.sin(t * 1.65) +
+        0.16 * Math.sin(t * 3.15 + 0.7) +
+        0.09 * Math.cos(t * 5.8);
+      const expandBreath = Math.sin(t * 1.9) * 0.065 + acousticPulse * 0.22;
+      const vibrateJitter = Math.sin(t * 11.5) * 0.012 * acousticPulse;
+      const sphereR = baseR * (0.88 + expandBreath + vibrateJitter);
+
+      if (!prefersReducedMotion && now - lastRippleTime >= 620 && ripples.length < 5) {
+        lastRippleTime = now;
+        ripples.push({
+          r: sphereR * 0.94,
+          maxR: baseR * 2.25,
+          speed: 78 + acousticPulse * 72,
+          seed: now * 0.001,
+        });
       }
+
+      // Spreading circular molecular wave ripples
+      for (let ri = ripples.length - 1; ri >= 0; ri--) {
+        const rp = ripples[ri];
+        rp.r += rp.speed * dt;
+        const progress = (rp.r - sphereR * 0.9) / Math.max(20, rp.maxR - sphereR * 0.9);
+        if (progress >= 1 || rp.r >= rp.maxR) {
+          ripples.splice(ri, 1);
+          continue;
+        }
+        const fade = Math.pow(1 - progress, 1.4);
+        ctx.save();
+        ctx.globalAlpha = fade * 0.26;
+        ctx.strokeStyle = "#0a0c10";
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        const segs = 56;
+        for (let s = 0; s <= segs; s++) {
+          const ang = (s / segs) * Math.PI * 2;
+          const wobble = Math.sin(ang * 6 + t * 4.2 + rp.seed) * (2.2 + acousticPulse * 4.2) * (1 - progress * 0.3);
+          const rr = rp.r + wobble;
+          const rx = cx + Math.cos(ang) * rr;
+          const ry = cy + Math.sin(ang) * rr;
+          if (s === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.stroke();
+
+        if (obsidianSprite && terracottaSprite) {
+          const beadCount = 32;
+          for (let b = 0; b < beadCount; b++) {
+            const ang = (b / beadCount) * Math.PI * 2 + rp.seed * 0.4 + progress * 0.3;
+            const wobble = Math.sin(ang * 6 + t * 4.2 + rp.seed) * (2.2 + acousticPulse * 4.2) * (1 - progress * 0.3);
+            const rr = rp.r + wobble;
+            const bx = cx + Math.cos(ang) * rr;
+            const by = cy + Math.sin(ang) * rr;
+            const isWarm = b % 5 === 0;
+            const sprite = isWarm ? terracottaSprite : obsidianSprite;
+            const sz = (isWarm ? 3.2 : 2.3) * (1 - progress * 0.35);
+            ctx.globalAlpha = fade * 0.58;
+            ctx.drawImage(sprite, bx - sz * 0.5, by - sz * 0.5, sz, sz);
+          }
+        }
+        ctx.restore();
+      }
+
+      rotY += dt * 0.58;
+      const rotX = 0.26 + Math.sin(t * 0.85) * 0.16;
+      const cosY = Math.cos(rotY);
+      const sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX);
+      const sinX = Math.sin(rotX);
+      const fov = sphereR * 3.1;
+      const waveSpeed = 2.6;
+
+      // 4 flowing atomic molecular web contours
+      ctx.save();
+      for (let rIdx = 0; rIdx < 4; rIdx++) {
+        ctx.beginPath();
+        const tiltOffset = (rIdx / 4) * Math.PI;
+        const steps = 36;
+        for (let s = 0; s <= steps; s++) {
+          const ang = (s / steps) * Math.PI * 2;
+          const ripple = Math.sin(ang * 3 + t * waveSpeed + rIdx * 1.4) * (0.055 + acousticPulse * 0.085);
+          const lat = Math.sin(ang * 2 + tiltOffset + t * 1.1) * 0.85;
+          const rr = 1 + ripple;
+          const px0 = Math.cos(ang) * Math.cos(lat) * rr;
+          const py0 = Math.sin(lat) * rr;
+          const pz0 = Math.sin(ang) * Math.cos(lat) * rr;
+
+          const rx1 = px0 * cosY - pz0 * sinY;
+          const rz1 = px0 * sinY + pz0 * cosY;
+          const ry2 = py0 * cosX - rz1 * sinX;
+          const rz2 = py0 * sinX + rz1 * cosX;
+
+          const persp = fov / Math.max(36, fov - rz2 * sphereR);
+          const sx = cx + rx1 * sphereR * persp;
+          const sy = cy + ry2 * sphereR * persp;
+          if (s === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.globalAlpha = rIdx === 0 ? 0.22 : 0.14;
+        ctx.strokeStyle = rIdx % 2 === 0 ? "#0a0c10" : "#d35b37";
+        ctx.lineWidth = 0.95;
+        ctx.stroke();
+      }
+
+      // Draw 3D Obsidian & Terracotta Atomic Molecular Particles
+      if (obsidianSprite && charcoalSprite && terracottaSprite) {
+        for (let i = 0; i < HERO_SPHERE_PARTICLES.length; i++) {
+          const p = HERO_SPHERE_PARTICLES[i];
+          const wave1 = Math.sin(p.lat * 4.2 + p.lon * 2.5 + t * waveSpeed + p.phase * 0.4);
+          const wave2 = Math.cos(p.lon * 3.8 - p.lat * 2.8 + t * (waveSpeed * 0.78));
+          const crest = wave1 * wave2;
+          const microVibrate = Math.sin(t * 14 + p.phase * 3.1) * 0.014 * acousticPulse;
+          const displace = p.isHalo
+            ? acousticPulse * 0.16 * Math.sin(t * 3.2 + p.phase) + microVibrate
+            : crest * (0.055 + acousticPulse * 0.14) + microVibrate;
+
+          const radialFactor = 1 + displace;
+          const px = p.x * radialFactor;
+          const py = p.y * radialFactor;
+          const pz = p.z * radialFactor;
+
+          const rx1 = px * cosY - pz * sinY;
+          const rz1 = px * sinY + pz * cosY;
+          const ry2 = py * cosX - rz1 * sinX;
+          const rz2 = py * sinX + rz1 * cosX;
+
+          const persp = fov / Math.max(36, fov - rz2 * sphereR);
+          const sx = cx + rx1 * sphereR * persp;
+          const sy = cy + ry2 * sphereR * persp;
+
+          const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
+          const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.15) * 0.34;
+          const crestBoost = Math.max(0, crest) * (0.32 + acousticPulse * 0.35);
+          let alpha = Math.max(0.14, Math.min(0.95, 0.2 + depthNorm * 0.62 + rimBoost + crestBoost));
+          if (p.isHalo) alpha *= 0.45 + acousticPulse * 0.35;
+          if (!isDesktop) alpha *= 0.78;
+
+          const drawSz = Math.max(1.5, p.size * persp * (0.72 + Math.max(0, crest) * 0.32 + acousticPulse * 0.16));
+          const sprite =
+            crest > 0.42 && p.hueMix > 0.62
+              ? terracottaSprite
+              : depthNorm < 0.38
+              ? charcoalSprite
+              : obsidianSprite;
+
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
+        }
+      }
+
+      // Crisp Vibrating Outer Molecular Orbit Ring
+      ctx.globalAlpha = 0.18 + acousticPulse * 0.16;
+      ctx.strokeStyle = "#0a0c10";
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.arc(cx, cy, sphereR * 1.02, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
 
       if (!prefersReducedMotion) {
         rafId = window.requestAnimationFrame(drawFrame);

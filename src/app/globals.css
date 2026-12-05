@@ -13931,15 +13931,15 @@ body:has(.simple-landing-wrapper) {
 }
 
 /* =========================================================================
-   SUBTLE INK & TERRACOTTA ACOUSTIC FREQUENCY WAVEFORM PILLARS (LIGHT THEME)
+   BOLD OBSIDIAN BLACK ACOUSTIC FREQUENCY WAVEFORM PILLARS (MUSIC CANDLES)
    ========================================================================= */
 .hero-bottom-acoustic-pillars {
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
-  height: 130px;
-  max-height: 18vh;
+  height: 126px;
+  max-height: 17vh;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -13948,8 +13948,8 @@ body:has(.simple-landing-wrapper) {
   pointer-events: none;
   z-index: 2;
   overflow: hidden;
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.45) 60%, rgba(0, 0, 0, 0) 100%);
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.45) 60%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.88) 72%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.88) 72%, rgba(0, 0, 0, 0) 100%);
 }
 
 .hero-bottom-acoustic-pillars::after {
@@ -13958,13 +13958,13 @@ body:has(.simple-landing-wrapper) {
   bottom: 0;
   left: 0;
   right: 0;
-  height: 1px;
+  height: 1.5px;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(11, 37, 42, 0.12) 15%,
-    rgba(211, 91, 55, 0.32) 50%,
-    rgba(11, 37, 42, 0.12) 85%,
+    rgba(10, 12, 16, 0.35) 15%,
+    rgba(10, 12, 16, 0.92) 50%,
+    rgba(10, 12, 16, 0.35) 85%,
     transparent 100%
   );
   pointer-events: none;
@@ -13972,18 +13972,18 @@ body:has(.simple-landing-wrapper) {
 
 .hero-acoustic-pillar {
   flex: 1 1 0;
-  min-width: 2px;
-  max-width: 4px;
-  height: var(--h, 54px);
+  min-width: 2.2px;
+  max-width: 4.5px;
+  height: var(--h, 58px);
   border-radius: 3px 3px 0 0;
   background: linear-gradient(
     to top,
-    rgba(11, 37, 42, 0.24) 0%,
-    rgba(211, 91, 55, 0.22) 45%,
-    rgba(11, 37, 42, 0.08) 82%,
-    rgba(11, 37, 42, 0.01) 100%
+    rgba(10, 12, 16, 0.96) 0%,
+    rgba(16, 20, 26, 0.86) 52%,
+    rgba(10, 12, 16, 0.42) 86%,
+    rgba(10, 12, 16, 0.08) 100%
   );
-  box-shadow: none;
+  box-shadow: 0 0 6px rgba(10, 12, 16, 0.16);
   animation: heroPillarPulse var(--duration, 1.8s) ease-in-out infinite alternate;
   animation-delay: var(--delay, 0s);
   transform-origin: bottom;
@@ -14008,8 +14008,8 @@ body:has(.simple-landing-wrapper) {
 
 @media (max-width: 640px) {
   .editorial-hero-section {
-    padding: 96px 0 76px;
-    min-height: 82vh;
+    padding: 96px 0 180px;
+    min-height: 86vh;
   }
   .editorial-hero-title {
     margin-bottom: 18px;
