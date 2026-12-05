@@ -13931,15 +13931,15 @@ body:has(.simple-landing-wrapper) {
 }
 
 /* =========================================================================
-   BOLD OBSIDIAN BLACK ACOUSTIC FREQUENCY WAVEFORM PILLARS (MUSIC CANDLES)
+   SOFT SMOKED CHARCOAL (LIGHT-DARK) ACOUSTIC FREQUENCY CANDLES
    ========================================================================= */
 .hero-bottom-acoustic-pillars {
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
-  height: 126px;
-  max-height: 17vh;
+  height: 118px;
+  max-height: 16vh;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -13948,8 +13948,8 @@ body:has(.simple-landing-wrapper) {
   pointer-events: none;
   z-index: 2;
   overflow: hidden;
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.88) 72%, rgba(0, 0, 0, 0) 100%);
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.88) 72%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.72) 65%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.72) 65%, rgba(0, 0, 0, 0) 100%);
 }
 
 .hero-bottom-acoustic-pillars::after {
@@ -13958,13 +13958,13 @@ body:has(.simple-landing-wrapper) {
   bottom: 0;
   left: 0;
   right: 0;
-  height: 1.5px;
+  height: 1px;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(10, 12, 16, 0.35) 15%,
-    rgba(10, 12, 16, 0.92) 50%,
-    rgba(10, 12, 16, 0.35) 85%,
+    rgba(24, 30, 38, 0.16) 15%,
+    rgba(24, 30, 38, 0.42) 50%,
+    rgba(24, 30, 38, 0.16) 85%,
     transparent 100%
   );
   pointer-events: none;
@@ -13973,17 +13973,17 @@ body:has(.simple-landing-wrapper) {
 .hero-acoustic-pillar {
   flex: 1 1 0;
   min-width: 2.2px;
-  max-width: 4.5px;
-  height: var(--h, 58px);
+  max-width: 4.2px;
+  height: var(--h, 54px);
   border-radius: 3px 3px 0 0;
   background: linear-gradient(
     to top,
-    rgba(10, 12, 16, 0.96) 0%,
-    rgba(16, 20, 26, 0.86) 52%,
-    rgba(10, 12, 16, 0.42) 86%,
-    rgba(10, 12, 16, 0.08) 100%
+    rgba(24, 30, 38, 0.56) 0%,
+    rgba(36, 44, 54, 0.40) 52%,
+    rgba(24, 30, 38, 0.16) 86%,
+    rgba(24, 30, 38, 0.03) 100%
   );
-  box-shadow: 0 0 6px rgba(10, 12, 16, 0.16);
+  box-shadow: none;
   animation: heroPillarPulse var(--duration, 1.8s) ease-in-out infinite alternate;
   animation-delay: var(--delay, 0s);
   transform-origin: bottom;
