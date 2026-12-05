@@ -32,81 +32,58 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 
-// Precomputed 3D Geodesic Molecular Cage (subdivided icosahedron lattice — distinct from Live Indica's dot cloud)
-const HERO_MOLECULE_LATTICE = (() => {
-  const phi = (1 + Math.sqrt(5)) / 2;
-  const rawVerts = [
-    [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
-    [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
-    [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1],
-  ].map(([x, y, z]) => {
-    const len = Math.hypot(x, y, z) || 1;
-    return [x / len, y / len, z / len];
-  });
+// Precomputed VAST Pure-Black Rhythmic Molecular Particle Sphere (Structured Cymatic Rings — ZERO lines)
+const HERO_RHYTHMIC_PARTICLES = (() => {
+  const pts = [];
 
-  const faces = [
-    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
-    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
-    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
-  ];
+  // 26 structured acoustic latitude rings creating clear rhythmic waves across the sphere
+  const ringCount = 26;
+  for (let rIdx = 0; rIdx < ringCount; rIdx++) {
+    const v = (rIdx + 0.5) / ringCount;
+    const lat = (v - 0.5) * Math.PI; // -pi/2 .. +pi/2
+    const ringRadius = Math.cos(lat);
+    const y = Math.sin(lat);
+    const ringParticles = Math.max(12, Math.round(ringRadius * 86));
+    const phaseOffset = rIdx * 0.48;
 
-  // Subdivide once into crisp geodesic hexagons/triangles
-  const verts = [...rawVerts];
-  const midpointCache = new Map();
-  const getMid = (i1, i2) => {
-    const key = i1 < i2 ? `${i1}_${i2}` : `${i2}_${i1}`;
-    if (midpointCache.has(key)) return midpointCache.get(key);
-    const v1 = verts[i1];
-    const v2 = verts[i2];
-    const mx = (v1[0] + v2[0]) * 0.5;
-    const my = (v1[1] + v2[1]) * 0.5;
-    const mz = (v1[2] + v2[2]) * 0.5;
-    const len = Math.hypot(mx, my, mz) || 1;
-    const idx = verts.length;
-    verts.push([mx / len, my / len, mz / len]);
-    midpointCache.set(key, idx);
-    return idx;
-  };
-
-  const edgeSet = new Set();
-  const edges = [];
-  const addEdge = (a, b) => {
-    const k = a < b ? `${a}_${b}` : `${b}_${a}`;
-    if (!edgeSet.has(k)) {
-      edgeSet.add(k);
-      edges.push([a, b]);
-    }
-  };
-
-  for (const [a, b, c] of faces) {
-    const ab = getMid(a, b);
-    const bc = getMid(b, c);
-    const ca = getMid(c, a);
-    const subTris = [
-      [a, ab, ca],
-      [b, bc, ab],
-      [c, ca, bc],
-      [ab, bc, ca],
-    ];
-    for (const [t0, t1, t2] of subTris) {
-      addEdge(t0, t1);
-      addEdge(t1, t2);
-      addEdge(t2, t0);
+    for (let k = 0; k < ringParticles; k++) {
+      const lon = (k / ringParticles) * Math.PI * 2 + (rIdx % 2) * (Math.PI / ringParticles);
+      pts.push({
+        x: Math.cos(lon) * ringRadius,
+        y,
+        z: Math.sin(lon) * ringRadius,
+        lat,
+        lon,
+        ringIdx: rIdx,
+        phase: phaseOffset + (k * 0.19),
+        size: rIdx % 4 === 0 ? 3.45 : k % 3 === 0 ? 2.65 : 2.05,
+        isHalo: false,
+      });
     }
   }
 
-  // Inner concentric smaller molecular shell (12 primary atoms)
-  const nodes = verts.map(([x, y, z], idx) => ({
-    x,
-    y,
-    z,
-    phase: idx * 0.55,
-    isAccent: idx % 4 === 0,
-    size: idx < 12 ? 3.5 : 2.35,
-  }));
+  // Outer ambient black molecular halo dust smoothly orbiting outside the vast sphere
+  const haloCount = 190;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let j = 0; j < haloCount; j++) {
+    const y = 1 - (j / (haloCount - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = goldenAngle * (j + 149);
+    const spread = 1.07 + ((j * 23) % 100) / 310;
+    pts.push({
+      x: Math.cos(theta) * r * spread,
+      y: y * spread,
+      z: Math.sin(theta) * r * spread,
+      lat: Math.asin(Math.max(-1, Math.min(1, y))),
+      lon: theta % (Math.PI * 2),
+      ringIdx: j,
+      phase: (j * 0.67) % (Math.PI * 2),
+      size: 1.5 + (j % 4) * 0.38,
+      isHalo: true,
+    });
+  }
 
-  return { nodes, edges, innerNodes: rawVerts };
+  return pts;
 })();
 
 function createHeroParticleSprite(rgbStr) {
@@ -142,9 +119,9 @@ function HeroAcousticHorizonCanvas() {
     let height = 0;
     let dpr = 1;
 
-    const obsidianSprite = createHeroParticleSprite("18, 24, 32");
-    const terracottaSprite = createHeroParticleSprite("211, 91, 55");
-    const amberSprite = createHeroParticleSprite("217, 119, 6");
+    // Pure black & smoked charcoal molecular dot sprites (no orange/line elements)
+    const jetBlackSprite = createHeroParticleSprite("8, 10, 14");
+    const softBlackSprite = createHeroParticleSprite("34, 40, 48");
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -167,23 +144,9 @@ function HeroAcousticHorizonCanvas() {
 
     let prevTime = performance.now();
     let rotY = 0;
-    let lastPulseRing = 0;
-    const pulseRings = [];
+    let lastParticleWave = 0;
+    const particleWaves = [];
     const startTime = performance.now();
-
-    const projectPoint = (px, py, pz, cosY, sinY, cosX, sinX, radius, fov, cx, cy) => {
-      const rx1 = px * cosY - pz * sinY;
-      const rz1 = px * sinY + pz * cosY;
-      const ry2 = py * cosX - rz1 * sinX;
-      const rz2 = py * sinX + rz1 * cosX;
-      const persp = fov / Math.max(36, fov - rz2 * radius);
-      return {
-        sx: cx + rx1 * radius * persp,
-        sy: cy + ry2 * radius * persp,
-        rz: rz2,
-        persp,
-      };
-    };
 
     const drawFrame = (now) => {
       const dt = Math.min((now - prevTime) / 1000, 0.05);
@@ -193,13 +156,13 @@ function HeroAcousticHorizonCanvas() {
 
       const isDesktop = width > 768;
 
-      // 1. Soft atmospheric light gradients matching Google / ChatGPT editorial look
-      const cx = width * (isDesktop ? 0.77 : 0.5) + Math.sin(t * 0.25) * 6;
-      const cy = height * (isDesktop ? 0.47 : 0.80) + Math.cos(t * 0.22) * 5;
-      const glowRadius = Math.max(width, height) * (isDesktop ? 0.36 : 0.44);
+      // 1. Soft atmospheric Google / ChatGPT light mesh gradients (no lines)
+      const cx = width * (isDesktop ? 0.77 : 0.5) + Math.sin(t * 0.24) * 6;
+      const cy = height * (isDesktop ? 0.47 : 0.79) + Math.cos(t * 0.2) * 5;
+      const glowRadius = Math.max(width, height) * (isDesktop ? 0.39 : 0.48);
       const bloom1 = ctx.createRadialGradient(cx, cy, glowRadius * 0.06, cx, cy, glowRadius);
-      bloom1.addColorStop(0, "rgba(211, 91, 55, 0.14)");
-      bloom1.addColorStop(0.45, "rgba(245, 212, 168, 0.17)");
+      bloom1.addColorStop(0, "rgba(211, 91, 55, 0.13)");
+      bloom1.addColorStop(0.45, "rgba(245, 212, 168, 0.16)");
       bloom1.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = bloom1;
       ctx.fillRect(0, 0, width, height);
@@ -214,202 +177,105 @@ function HeroAcousticHorizonCanvas() {
       ctx.fillStyle = bloom2;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. Whisper-soft horizon harmonic line
-      ctx.save();
-      ctx.strokeStyle = "rgba(211, 91, 55, 0.14)";
-      ctx.lineWidth = 1.15;
-      ctx.beginPath();
-      const step = width > 900 ? 14 : 10;
-      const ribbonY = height * 0.68;
-      for (let x = 0; x <= width + step; x += step) {
-        const env = Math.sin((x / width) * Math.PI);
-        const y = ribbonY + Math.sin(x * 0.0033 - t * 0.45) * 16 * (0.35 + 0.65 * env);
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.restore();
-
-      // 3. DISTINCTIVE QUANTUM ATOMIC ORBITAL & GEODESIC MOLECULAR LATTICE
-      //    Breathing expand/contract ("bada chota") + harmonic vibration at 120 FPS
+      // 2. VAST PURE-BLACK PARTICLE MOLECULE CIRCLE WITH SMOOTH RHYTHM (ZERO LINES)
       const baseR = isDesktop
-        ? Math.max(92, Math.min(138, Math.min(width * 0.12, height * 0.22)))
-        : Math.max(54, Math.min(76, width * 0.165));
+        ? Math.max(126, Math.min(188, Math.min(width * 0.16, height * 0.30)))
+        : Math.max(68, Math.min(92, width * 0.205));
 
-      const pulse =
-        0.38 +
-        0.26 * Math.sin(t * 1.55) +
-        0.16 * Math.sin(t * 3.1 + 0.6) +
-        0.08 * Math.cos(t * 5.6);
-      const breathScale = 0.85 + Math.sin(t * 1.85) * 0.075 + pulse * 0.22;
-      const vibrate = Math.sin(t * 13.5) * 0.011 * pulse;
-      const sphereR = baseR * (breathScale + vibrate);
+      // Musical beat cadence: smooth swell & sub-beat pulse
+      const primaryBeat = Math.pow(0.5 + 0.5 * Math.sin(t * 2.2), 1.4);
+      const harmonicSubBeat = Math.sin(t * 4.4 + 0.4) * 0.25 + 0.25;
+      const rhythm = 0.28 + primaryBeat * 0.56 + harmonicSubBeat * 0.22;
+      const sphereR = baseR * (0.86 + primaryBeat * 0.19 + Math.sin(t * 8.8) * 0.012);
 
-      // Clean geometric acoustic pulse halos
-      if (!prefersReducedMotion && now - lastPulseRing >= 880 && pulseRings.length < 4) {
-        lastPulseRing = now;
-        pulseRings.push({ r: sphereR * 1.05, maxR: baseR * 2.15, speed: 68 + pulse * 55 });
+      // Pure black particle-only outward rhythmic rings (zero stroke lines!)
+      if (!prefersReducedMotion && now - lastParticleWave >= 720 && particleWaves.length < 4) {
+        lastParticleWave = now;
+        particleWaves.push({
+          r: sphereR * 0.96,
+          maxR: baseR * 2.05,
+          speed: 74 + rhythm * 58,
+          seed: now * 0.001,
+        });
       }
 
-      for (let i = pulseRings.length - 1; i >= 0; i--) {
-        const ring = pulseRings[i];
-        ring.r += ring.speed * dt;
-        const prog = (ring.r - sphereR) / Math.max(20, ring.maxR - sphereR);
-        if (prog >= 1 || ring.r >= ring.maxR) {
-          pulseRings.splice(i, 1);
-          continue;
+      if (jetBlackSprite) {
+        for (let wi = particleWaves.length - 1; wi >= 0; wi--) {
+          const w = particleWaves[wi];
+          w.r += w.speed * dt;
+          const prog = (w.r - sphereR * 0.94) / Math.max(20, w.maxR - sphereR * 0.94);
+          if (prog >= 1 || w.r >= w.maxR) {
+            particleWaves.splice(wi, 1);
+            continue;
+          }
+          const fade = Math.pow(1 - prog, 1.45);
+          const dotCount = 56;
+          ctx.save();
+          for (let d = 0; d < dotCount; d++) {
+            const ang = (d / dotCount) * Math.PI * 2 + prog * 0.45 + w.seed * 0.2;
+            const waveWobble = Math.sin(ang * 6 - t * 4.2 + w.seed) * (2.5 + rhythm * 5.2) * (1 - prog * 0.25);
+            const rr = w.r + waveWobble;
+            const px = cx + Math.cos(ang) * rr;
+            const py = cy + Math.sin(ang) * rr;
+            const dotSize = (d % 4 === 0 ? 3.2 : 2.1) * (1 - prog * 0.35);
+            ctx.globalAlpha = fade * (isDesktop ? 0.52 : 0.4);
+            ctx.drawImage(jetBlackSprite, px - dotSize * 0.5, py - dotSize * 0.5, dotSize, dotSize);
+          }
+          ctx.restore();
         }
-        const fade = Math.pow(1 - prog, 1.45);
-        ctx.save();
-        ctx.globalAlpha = fade * 0.22;
-        ctx.strokeStyle = i % 2 === 0 ? "#1e293b" : "#d35b37";
-        ctx.lineWidth = 0.9;
-        ctx.setLineDash([4, 6]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, ring.r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
       }
 
-      rotY += dt * 0.42;
-      const rotX = 0.34 + Math.sin(t * 0.65) * 0.18;
+      rotY += dt * 0.34;
+      const rotX = 0.36 + Math.sin(t * 0.55) * 0.22;
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
-      const fov = sphereR * 3.2;
+      const fov = sphereR * 3.15;
 
-      ctx.save();
-
-      // A. Connected 3D Geodesic Molecular Wireframe Cage (vibrates with organic harmonic expansion)
-      const projectedNodes = HERO_MOLECULE_LATTICE.nodes.map((n) => {
-        const nodeVibe =
-          1 +
-          Math.sin(t * 3.4 + n.phase) * (0.03 + pulse * 0.06) +
-          Math.cos(t * 11 + n.phase * 2) * (0.008 * pulse);
-        return {
-          ...projectPoint(n.x * nodeVibe, n.y * nodeVibe, n.z * nodeVibe, cosY, sinY, cosX, sinX, sphereR * 0.78, fov, cx, cy),
-          meta: n,
-        };
-      });
-
-      ctx.lineWidth = 0.85;
-      for (let eIdx = 0; eIdx < HERO_MOLECULE_LATTICE.edges.length; eIdx++) {
-        const [a, b] = HERO_MOLECULE_LATTICE.edges[eIdx];
-        const pa = projectedNodes[a];
-        const pb = projectedNodes[b];
-        const avgDepth = Math.max(0, Math.min(1, ((pa.rz + pb.rz) * 0.5 + 1) * 0.5));
-        ctx.globalAlpha = (0.08 + avgDepth * 0.24) * (isDesktop ? 1 : 0.85);
-        ctx.strokeStyle = eIdx % 6 === 0 ? "#d35b37" : "#1e293b";
-        ctx.beginPath();
-        ctx.moveTo(pa.sx, pa.sy);
-        ctx.lineTo(pb.sx, pb.sy);
-        ctx.stroke();
-      }
-
-      // Inner pulsing terracotta atomic core nodes
-      const innerR = sphereR * (0.34 + pulse * 0.08);
-      for (let k = 0; k < HERO_MOLECULE_LATTICE.innerNodes.length; k++) {
-        const iv = HERO_MOLECULE_LATTICE.innerNodes[k];
-        const pIn = projectPoint(iv[0], iv[1], iv[2], cosY * -1, sinY, cosX, sinX, innerR, fov, cx, cy);
-        if (terracottaSprite) {
-          const sz = (3.4 + pulse * 1.4) * pIn.persp;
-          ctx.globalAlpha = 0.42 + ((pIn.rz + 1) * 0.5) * 0.45;
-          ctx.drawImage(terracottaSprite, pIn.sx - sz * 0.5, pIn.sy - sz * 0.5, sz, sz);
-        }
-      }
-
-      // Draw geodesic lattice molecular bond vertices
-      if (obsidianSprite && terracottaSprite) {
-        for (let i = 0; i < projectedNodes.length; i++) {
-          const p = projectedNodes[i];
-          const depth = Math.max(0, Math.min(1, (p.rz + 1) * 0.5));
-          const sprite = p.meta.isAccent ? terracottaSprite : obsidianSprite;
-          const sz = p.meta.size * p.persp * (0.85 + pulse * 0.28);
-          ctx.globalAlpha = (0.24 + depth * 0.68) * (isDesktop ? 1 : 0.85);
-          ctx.drawImage(sprite, p.sx - sz * 0.5, p.sy - sz * 0.5, sz, sz);
-        }
-      }
-
-      // B. 3 Intersecting Tilted Quantum Atomic Orbital Ellipses with Orbiting Electron Molecules
-      const orbitals = [
-        { tiltX: 0.95, tiltZ: 0.35, tiltY: rotY * 0.65, rScale: 1.14, speed: 1.45, color: "#0f172a", electrons: 3, dashed: false },
-        { tiltX: -0.78, tiltZ: 0.92, tiltY: -rotY * 0.5, rScale: 1.24, speed: -1.15, color: "#d35b37", electrons: 3, dashed: false },
-        { tiltX: 0.32, tiltZ: -1.05, tiltY: rotY * 0.38, rScale: 1.32, speed: 0.9, color: "#334155", electrons: 2, dashed: true },
-      ];
-
-      for (let oIdx = 0; oIdx < orbitals.length; oIdx++) {
-        const orb = orbitals[oIdx];
-        const orbR = sphereR * orb.rScale;
-        const cTiltX = Math.cos(orb.tiltX + Math.sin(t * 0.7 + oIdx) * 0.08);
-        const sTiltX = Math.sin(orb.tiltX + Math.sin(t * 0.7 + oIdx) * 0.08);
-        const cTiltZ = Math.cos(orb.tiltZ);
-        const sTiltZ = Math.sin(orb.tiltZ);
-        const cOrbitY = Math.cos(orb.tiltY);
-        const sOrbitY = Math.sin(orb.tiltY);
-
-        const toOrbital3D = (ang, wobbleAmt) => {
-          const rr = 1 + wobbleAmt;
-          let x = Math.cos(ang) * rr;
-          let y = 0;
-          let z = Math.sin(ang) * rr;
-
-          // Tilt around X
-          const y1 = y * cTiltX - z * sTiltX;
-          const z1 = y * sTiltX + z * cTiltX;
-          // Tilt around Z
-          const x2 = x * cTiltZ - y1 * sTiltZ;
-          const y2 = x * sTiltZ + y1 * cTiltZ;
-          // Spin around Y
-          const x3 = x2 * cOrbitY - z1 * sOrbitY;
-          const z3 = x2 * sOrbitY + z1 * cOrbitY;
-
-          const persp = fov / Math.max(36, fov - z3 * orbR);
-          return {
-            sx: cx + x3 * orbR * persp,
-            sy: cy + y2 * orbR * persp,
-            rz: z3,
-            persp,
-          };
-        };
-
-        // Draw vibrating atomic orbital ring
+      // Render 1,500+ pure black molecular particles arranged in rhythmic cymatic wave bands
+      if (jetBlackSprite && softBlackSprite) {
         ctx.save();
-        if (orb.dashed) ctx.setLineDash([5, 6]);
-        ctx.strokeStyle = orb.color;
-        ctx.lineWidth = oIdx === 1 ? 1.25 : 1.05;
-        ctx.globalAlpha = oIdx === 2 ? 0.24 : 0.34 + pulse * 0.16;
-        ctx.beginPath();
-        const segs = 64;
-        for (let s = 0; s <= segs; s++) {
-          const ang = (s / segs) * Math.PI * 2;
-          const harmonicVibe = Math.sin(ang * 8 + t * 7.2 + oIdx) * (0.012 + pulse * 0.022);
-          const pt = toOrbital3D(ang, harmonicVibe);
-          if (s === 0) ctx.moveTo(pt.sx, pt.sy);
-          else ctx.lineTo(pt.sx, pt.sy);
+        for (let i = 0; i < HERO_RHYTHMIC_PARTICLES.length; i++) {
+          const p = HERO_RHYTHMIC_PARTICLES[i];
+
+          // Rhythmic traveling cymatic wave sweeping cleanly across latitude rings & longitude
+          const sweepingWave = Math.sin(p.lat * 7.0 - t * 4.2 + Math.cos(p.lon * 3.0 - t * 1.9) * 1.1);
+          const radialPulse = Math.cos(p.lon * 5.0 + t * 3.1) * Math.sin(p.lat * 4.0 + t * 2.4);
+          const bandEnergy = 0.5 + 0.5 * sweepingWave;
+          const displace = p.isHalo
+            ? rhythm * 0.14 * Math.sin(t * 2.6 + p.phase)
+            : (sweepingWave * 0.065 + radialPulse * 0.035) * (0.55 + rhythm * 0.9);
+
+          const rf = 1 + displace;
+          const px = p.x * rf;
+          const py = p.y * rf;
+          const pz = p.z * rf;
+
+          const rx1 = px * cosY - pz * sinY;
+          const rz1 = px * sinY + pz * cosY;
+          const ry2 = py * cosX - rz1 * sinX;
+          const rz2 = py * sinX + rz1 * cosX;
+
+          const persp = fov / Math.max(40, fov - rz2 * sphereR);
+          const sx = cx + rx1 * sphereR * persp;
+          const sy = cy + ry2 * sphereR * persp;
+
+          const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
+          const rimFactor = Math.max(0, 1 - Math.abs(rz2) * 1.1) * 0.28;
+          let alpha = 0.14 + depthNorm * 0.62 + rimFactor + bandEnergy * 0.22;
+          if (p.isHalo) alpha *= 0.34 + rhythm * 0.32;
+          if (!isDesktop) alpha *= 0.82;
+          alpha = Math.max(0.1, Math.min(0.96, alpha));
+
+          const sz = Math.max(1.5, p.size * persp * (0.72 + bandEnergy * 0.34 + rhythm * 0.14));
+          const sprite = depthNorm < 0.36 ? softBlackSprite : jetBlackSprite;
+
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
         }
-        ctx.stroke();
         ctx.restore();
-
-        // Orbiting glowing electron/molecule nodes with smooth phase spacing
-        for (let e = 0; e < orb.electrons; e++) {
-          const eAng = t * orb.speed + (e / orb.electrons) * Math.PI * 2 + oIdx;
-          const pt = toOrbital3D(eAng, 0);
-          const sprite = oIdx === 1 || e % 2 === 1 ? terracottaSprite : amberSprite || obsidianSprite;
-          if (sprite) {
-            const eSz = (6.4 + pulse * 2.4) * pt.persp;
-            ctx.globalAlpha = 0.65 + ((pt.rz + 1) * 0.5) * 0.32;
-            ctx.drawImage(sprite, pt.sx - eSz * 0.5, pt.sy - eSz * 0.5, eSz, eSz);
-          }
-          if (obsidianSprite) {
-            const coreSz = 2.8 * pt.persp;
-            ctx.globalAlpha = 0.85;
-            ctx.drawImage(obsidianSprite, pt.sx - coreSz * 0.5, pt.sy - coreSz * 0.5, coreSz, coreSz);
-          }
-        }
       }
-
-      ctx.restore();
 
       if (!prefersReducedMotion) {
         rafId = window.requestAnimationFrame(drawFrame);
