@@ -272,6 +272,58 @@ function HeroAcousticHorizonCanvas() {
       const springK = 40;
       const damping = Math.exp(-dt * 8.2);
 
+      // Voice energy rises from a few waveform pillars and dissolves into the orb.
+      if (electrodeWarmSprite && electrodeAmberSprite) {
+        const streamLanes = [
+          { source: -1.04, target: -0.62, phase: 0.02 },
+          { source: -0.3, target: 0.02, phase: 0.38 },
+          { source: 0.54, target: 0.62, phase: 0.71 },
+        ];
+        const beadCount = 12;
+        const startY = height + 2;
+        const targetY = cy + sphereR * 0.48;
+        const travel = Math.max(36, startY - targetY);
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let laneIndex = 0; laneIndex < streamLanes.length; laneIndex++) {
+          const lane = streamLanes[laneIndex];
+          const startX = Math.max(12, Math.min(width - 12, cx + sphereR * lane.source));
+          const endX = cx + sphereR * lane.target;
+          const controlY1 = startY - travel * 0.5;
+          const controlY2 = targetY + travel * 0.38;
+
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.bezierCurveTo(startX, controlY1, endX, controlY2, endX, targetY);
+          ctx.strokeStyle = laneIndex === 1 ? "rgba(245, 158, 11, 0.16)" : "rgba(211, 91, 55, 0.14)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          for (let beadIndex = 0; beadIndex < beadCount; beadIndex++) {
+            const progress = (t * 0.28 + lane.phase + beadIndex / beadCount) % 1;
+            const inverse = 1 - progress;
+            const px = inverse * inverse * inverse * startX
+              + 3 * inverse * inverse * progress * startX
+              + 3 * inverse * progress * progress * endX
+              + progress * progress * progress * endX;
+            const py = inverse * inverse * inverse * startY
+              + 3 * inverse * inverse * progress * controlY1
+              + 3 * inverse * progress * progress * controlY2
+              + progress * progress * progress * targetY;
+            const fadeIn = Math.min(1, progress * 7);
+            const dissolve = Math.min(1, (1 - progress) * 5);
+            const alpha = Math.max(0, Math.min(fadeIn, dissolve)) * 0.82;
+            const beadSize = (2.2 + (1 - progress) * 1.25) * (isDesktop ? 1 : 0.85);
+            const sprite = (beadIndex + laneIndex) % 4 === 0 ? electrodeAmberSprite : electrodeWarmSprite;
+
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(sprite, px - beadSize * 2, py - beadSize * 2, beadSize * 4, beadSize * 4);
+          }
+        }
+        ctx.restore();
+      }
+
       if (jetBlackSprite && softBlackSprite) {
         ctx.save();
         for (let i = 0; i < count; i++) {
@@ -1105,6 +1157,11 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       <section className="editorial-hero-section">
         {/* Live 120 FPS Neural Acoustic Canvas & Concentric Mist Field */}
         <HeroAcousticHorizonCanvas />
+
+        <div className="hero-voice-source-label" aria-hidden="true">
+          <Mic size={11} strokeWidth={2.2} />
+          <span>Voice input</span>
+        </div>
 
         {/* Ambient Acoustic Soundwave Mesh */}
         <div className="hero-acoustic-mesh" aria-hidden="true">
