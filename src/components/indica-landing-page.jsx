@@ -32,53 +32,82 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 
-// Precomputed VAST Pure-Black Rhythmic Molecular Particle Sphere (Structured Cymatic Rings — ZERO lines)
-const HERO_RHYTHMIC_PARTICLES = (() => {
+// Precomputed Asymmetric Pure-Black "AI Heart" Molecular Particle Field (One Side Dense, Other Side Lighter — ZERO lines)
+const HERO_AI_HEART_PARTICLES = (() => {
   const pts = [];
+  // Deterministic PRNG for consistent SSR/client particle layout (0 hydration warnings)
+  let seed = 133791;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
 
-  // 26 structured acoustic latitude rings creating clear rhythmic waves across the sphere
-  const ringCount = 26;
-  for (let rIdx = 0; rIdx < ringCount; rIdx++) {
-    const v = (rIdx + 0.5) / ringCount;
-    const lat = (v - 0.5) * Math.PI; // -pi/2 .. +pi/2
-    const ringRadius = Math.cos(lat);
-    const y = Math.sin(lat);
-    const ringParticles = Math.max(12, Math.round(ringRadius * 86));
-    const phaseOffset = rIdx * 0.48;
+  // 1. Dense Heart Lobe (~980 particles clustered heavily toward +x / +z crescent & beating inner core)
+  const denseCount = 980;
+  for (let i = 0; i < denseCount; i++) {
+    // Biased azimuth concentrated around theta ~ 0 (+x/+z dense hemisphere) with organic wrap
+    const u = rand();
+    const angleBias = (rand() + rand() - 1) * 1.15; // Gaussian-like cluster around 0 rad
+    const theta = angleBias + (u - 0.5) * 0.45;
+    const yRaw = (rand() + rand() - 1) * 0.92;
+    const phi = Math.asin(Math.max(-1, Math.min(1, yRaw)));
+    const cosPhi = Math.cos(phi);
+    const radialShell = 0.62 + Math.pow(rand(), 0.55) * 0.41; // Volumetric dense core + outer rim
 
-    for (let k = 0; k < ringParticles; k++) {
-      const lon = (k / ringParticles) * Math.PI * 2 + (rIdx % 2) * (Math.PI / ringParticles);
-      pts.push({
-        x: Math.cos(lon) * ringRadius,
-        y,
-        z: Math.sin(lon) * ringRadius,
-        lat,
-        lon,
-        ringIdx: rIdx,
-        phase: phaseOffset + (k * 0.19),
-        size: rIdx % 4 === 0 ? 3.45 : k % 3 === 0 ? 2.65 : 2.05,
-        isHalo: false,
-      });
-    }
+    pts.push({
+      x: Math.cos(theta) * cosPhi * radialShell,
+      y: Math.sin(phi) * radialShell,
+      z: Math.sin(theta) * cosPhi * radialShell,
+      lat: phi,
+      lon: theta,
+      phase: rand() * Math.PI * 2,
+      size: 2.0 + rand() * 1.85,
+      weight: 0.72 + rand() * 0.28, // Dense side stronger pulse & contrast
+      isDense: true,
+      isHalo: false,
+    });
   }
 
-  // Outer ambient black molecular halo dust smoothly orbiting outside the vast sphere
-  const haloCount = 190;
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  for (let j = 0; j < haloCount; j++) {
-    const y = 1 - (j / (haloCount - 1)) * 2;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = goldenAngle * (j + 149);
-    const spread = 1.07 + ((j * 23) % 100) / 310;
+  // 2. Lighter Trailing Hemisphere (~430 sparser particles wrapping smoothly onto opposite side)
+  const sparseCount = 430;
+  for (let i = 0; i < sparseCount; i++) {
+    const theta = Math.PI + (rand() - 0.5) * 2.55; // Opposite (-x) side, wide airy scatter
+    const yRaw = (rand() - 0.5) * 1.94;
+    const phi = Math.asin(Math.max(-1, Math.min(1, yRaw)));
+    const cosPhi = Math.cos(phi);
+    const radialShell = 0.84 + rand() * 0.22;
+
     pts.push({
-      x: Math.cos(theta) * r * spread,
-      y: y * spread,
-      z: Math.sin(theta) * r * spread,
-      lat: Math.asin(Math.max(-1, Math.min(1, y))),
-      lon: theta % (Math.PI * 2),
-      ringIdx: j,
-      phase: (j * 0.67) % (Math.PI * 2),
-      size: 1.5 + (j % 4) * 0.38,
+      x: Math.cos(theta) * cosPhi * radialShell,
+      y: Math.sin(phi) * radialShell,
+      z: Math.sin(theta) * cosPhi * radialShell,
+      lat: phi,
+      lon: theta,
+      phase: rand() * Math.PI * 2,
+      size: 1.45 + rand() * 1.05,
+      weight: 0.38 + rand() * 0.25,
+      isDense: false,
+      isHalo: false,
+    });
+  }
+
+  // 3. Outer Stardust Mist (~180 delicate ambient black particles around the perimeter)
+  const haloCount = 180;
+  for (let j = 0; j < haloCount; j++) {
+    const theta = rand() * Math.PI * 2;
+    const phi = Math.asin(Math.max(-1, Math.min(1, (rand() - 0.5) * 2)));
+    const cosPhi = Math.cos(phi);
+    const spread = 1.06 + rand() * 0.34;
+    pts.push({
+      x: Math.cos(theta) * cosPhi * spread,
+      y: Math.sin(phi) * spread,
+      z: Math.sin(theta) * cosPhi * spread,
+      lat: phi,
+      lon: theta,
+      phase: rand() * Math.PI * 2,
+      size: 1.25 + rand() * 0.85,
+      weight: 0.26 + rand() * 0.22,
+      isDense: false,
       isHalo: true,
     });
   }
@@ -119,9 +148,48 @@ function HeroAcousticHorizonCanvas() {
     let height = 0;
     let dpr = 1;
 
-    // Pure black & smoked charcoal molecular dot sprites (no orange/line elements)
+    // Pure black & charcoal particle sprites (ZERO lines)
     const jetBlackSprite = createHeroParticleSprite("8, 10, 14");
-    const softBlackSprite = createHeroParticleSprite("34, 40, 48");
+    const softBlackSprite = createHeroParticleSprite("38, 44, 54");
+
+    // Preallocated zero-GC per-particle spring displacement buffers for interactive cursor parting
+    const count = HERO_AI_HEART_PARTICLES.length;
+    const dispX = new Float32Array(count);
+    const dispY = new Float32Array(count);
+    const velX = new Float32Array(count);
+    const velY = new Float32Array(count);
+
+    // Interactive cursor tracking on the hero section container
+    const pointer = { x: -9999, y: -9999, active: false, strength: 0 };
+    const parentEl = canvas.parentElement;
+
+    const updatePointer = (clientX, clientY) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = clientX - rect.left;
+      pointer.y = clientY - rect.top;
+      pointer.active = true;
+    };
+
+    const handlePointerMove = (e) => {
+      updatePointer(e.clientX, e.clientY);
+    };
+    const handlePointerLeave = () => {
+      pointer.active = false;
+    };
+    const handleTouchMove = (e) => {
+      const touch = e.touches?.[0];
+      if (touch) updatePointer(touch.clientX, touch.clientY);
+    };
+    const handleTouchEnd = () => {
+      pointer.active = false;
+    };
+
+    if (parentEl) {
+      parentEl.addEventListener("pointermove", handlePointerMove, { passive: true });
+      parentEl.addEventListener("pointerleave", handlePointerLeave, { passive: true });
+      parentEl.addEventListener("touchmove", handleTouchMove, { passive: true });
+      parentEl.addEventListener("touchend", handleTouchEnd, { passive: true });
+    }
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -143,7 +211,7 @@ function HeroAcousticHorizonCanvas() {
     window.addEventListener("resize", resize, { passive: true });
 
     let prevTime = performance.now();
-    let rotY = 0;
+    let rotY = -0.35;
     let lastParticleWave = 0;
     const particleWaves = [];
     const startTime = performance.now();
@@ -156,10 +224,21 @@ function HeroAcousticHorizonCanvas() {
 
       const isDesktop = width > 768;
 
-      // 1. Soft atmospheric Google / ChatGPT light mesh gradients (no lines)
-      const cx = width * (isDesktop ? 0.77 : 0.5) + Math.sin(t * 0.24) * 6;
-      const cy = height * (isDesktop ? 0.47 : 0.79) + Math.cos(t * 0.2) * 5;
-      const glowRadius = Math.max(width, height) * (isDesktop ? 0.39 : 0.48);
+      // Smoothly ramp cursor interaction intensity in/out
+      const targetPtrStrength = pointer.active ? 1 : 0;
+      pointer.strength += (targetPtrStrength - pointer.strength) * (1 - Math.exp(-dt * 10));
+
+      // 1. Soft atmospheric Google / ChatGPT light mesh gradients (cleanly right-aligned so letters never clip)
+      const baseR = isDesktop
+        ? Math.max(122, Math.min(176, Math.min(width * 0.145, height * 0.285)))
+        : Math.max(66, Math.min(90, width * 0.20));
+
+      const cx = isDesktop
+        ? Math.min(width - baseR - 36, Math.max(width * 0.785, width * 0.72 + baseR * 0.35)) + Math.sin(t * 0.26) * 5
+        : width * 0.5 + Math.sin(t * 0.26) * 4;
+      const cy = height * (isDesktop ? 0.47 : 0.79) + Math.cos(t * 0.22) * 5;
+
+      const glowRadius = Math.max(width, height) * (isDesktop ? 0.38 : 0.48);
       const bloom1 = ctx.createRadialGradient(cx, cy, glowRadius * 0.06, cx, cy, glowRadius);
       bloom1.addColorStop(0, "rgba(211, 91, 55, 0.13)");
       bloom1.addColorStop(0.45, "rgba(245, 212, 168, 0.16)");
@@ -177,24 +256,23 @@ function HeroAcousticHorizonCanvas() {
       ctx.fillStyle = bloom2;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. VAST PURE-BLACK PARTICLE MOLECULE CIRCLE WITH SMOOTH RHYTHM (ZERO LINES)
-      const baseR = isDesktop
-        ? Math.max(126, Math.min(188, Math.min(width * 0.16, height * 0.30)))
-        : Math.max(68, Math.min(92, width * 0.205));
+      // 2. AI HEARTBEAT ("LUB-DUB") RHYTHM: Organic double-pulse cardiac rhythm
+      const beatPeriod = 1.42;
+      const beatCycle = (t / beatPeriod) % 1;
+      const lub = Math.exp(-Math.pow((beatCycle - 0.15) * 9.5, 2));
+      const dub = 0.64 * Math.exp(-Math.pow((beatCycle - 0.34) * 11.5, 2));
+      const heartPulse = lub + dub;
+      const slowBreath = 0.5 + 0.5 * Math.sin(t * 1.4);
+      const rhythm = 0.22 + heartPulse * 0.68 + slowBreath * 0.16;
+      const sphereR = baseR * (0.88 + heartPulse * 0.15 + slowBreath * 0.055);
 
-      // Musical beat cadence: smooth swell & sub-beat pulse
-      const primaryBeat = Math.pow(0.5 + 0.5 * Math.sin(t * 2.2), 1.4);
-      const harmonicSubBeat = Math.sin(t * 4.4 + 0.4) * 0.25 + 0.25;
-      const rhythm = 0.28 + primaryBeat * 0.56 + harmonicSubBeat * 0.22;
-      const sphereR = baseR * (0.86 + primaryBeat * 0.19 + Math.sin(t * 8.8) * 0.012);
-
-      // Pure black particle-only outward rhythmic rings (zero stroke lines!)
-      if (!prefersReducedMotion && now - lastParticleWave >= 720 && particleWaves.length < 4) {
+      // Pure black particle-only cardiac pulse wave expanding smoothly from the AI heart (ZERO lines)
+      if (!prefersReducedMotion && lub > 0.85 && now - lastParticleWave >= 950 && particleWaves.length < 3) {
         lastParticleWave = now;
         particleWaves.push({
           r: sphereR * 0.96,
-          maxR: baseR * 2.05,
-          speed: 74 + rhythm * 58,
+          maxR: baseR * 1.92,
+          speed: 78 + heartPulse * 56,
           seed: now * 0.001,
         });
       }
@@ -208,48 +286,56 @@ function HeroAcousticHorizonCanvas() {
             particleWaves.splice(wi, 1);
             continue;
           }
-          const fade = Math.pow(1 - prog, 1.45);
-          const dotCount = 56;
+          const fade = Math.pow(1 - prog, 1.5);
+          const dotCount = 46;
           ctx.save();
           for (let d = 0; d < dotCount; d++) {
-            const ang = (d / dotCount) * Math.PI * 2 + prog * 0.45 + w.seed * 0.2;
-            const waveWobble = Math.sin(ang * 6 - t * 4.2 + w.seed) * (2.5 + rhythm * 5.2) * (1 - prog * 0.25);
+            const ang = (d / dotCount) * Math.PI * 2 + prog * 0.35 + w.seed * 0.2;
+            const waveWobble = Math.sin(ang * 5 - t * 3.8 + w.seed) * (2.2 + rhythm * 4.5) * (1 - prog * 0.3);
             const rr = w.r + waveWobble;
             const px = cx + Math.cos(ang) * rr;
             const py = cy + Math.sin(ang) * rr;
-            const dotSize = (d % 4 === 0 ? 3.2 : 2.1) * (1 - prog * 0.35);
-            ctx.globalAlpha = fade * (isDesktop ? 0.52 : 0.4);
+            const dotSize = (d % 3 === 0 ? 2.8 : 1.9) * (1 - prog * 0.35);
+            ctx.globalAlpha = fade * (isDesktop ? 0.44 : 0.34);
             ctx.drawImage(jetBlackSprite, px - dotSize * 0.5, py - dotSize * 0.5, dotSize, dotSize);
           }
           ctx.restore();
         }
       }
 
-      rotY += dt * 0.34;
-      const rotX = 0.36 + Math.sin(t * 0.55) * 0.22;
+      rotY += dt * 0.36;
+      const rotX = 0.24 + Math.sin(t * 0.52) * 0.18;
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
-      const fov = sphereR * 3.15;
+      const fov = sphereR * 3.2;
 
-      // Render 1,500+ pure black molecular particles arranged in rhythmic cymatic wave bands
+      // Cursor interaction field physics constants (particles shift smoothly aside around cursor)
+      const repelRadius = Math.max(88, Math.min(144, baseR * 0.92));
+      const repelRadiusSq = repelRadius * repelRadius;
+      const repelStrength = 5600;
+      const springK = 40;
+      const damping = Math.exp(-dt * 8.2);
+
       if (jetBlackSprite && softBlackSprite) {
         ctx.save();
-        for (let i = 0; i < HERO_RHYTHMIC_PARTICLES.length; i++) {
-          const p = HERO_RHYTHMIC_PARTICLES[i];
+        for (let i = 0; i < count; i++) {
+          const p = HERO_AI_HEART_PARTICLES[i];
 
-          // Rhythmic traveling cymatic wave sweeping cleanly across latitude rings & longitude
-          const sweepingWave = Math.sin(p.lat * 7.0 - t * 4.2 + Math.cos(p.lon * 3.0 - t * 1.9) * 1.1);
-          const radialPulse = Math.cos(p.lon * 5.0 + t * 3.1) * Math.sin(p.lat * 4.0 + t * 2.4);
-          const bandEnergy = 0.5 + 0.5 * sweepingWave;
+          // Smooth organic 3D flow & asymmetric AI heartbeat swell
+          const swirlWave = Math.sin(p.lat * 4.2 + p.lon * 2.8 - t * 2.8 + p.phase * 0.35);
+          const flowY = Math.cos(p.lon * 2.2 - t * 1.9 + p.phase) * 0.025;
+          const beatExpand = p.isDense
+            ? heartPulse * (0.09 + 0.06 * Math.sin(p.phase + t * 2.2))
+            : heartPulse * 0.045;
           const displace = p.isHalo
-            ? rhythm * 0.14 * Math.sin(t * 2.6 + p.phase)
-            : (sweepingWave * 0.065 + radialPulse * 0.035) * (0.55 + rhythm * 0.9);
+            ? rhythm * 0.11 * Math.sin(t * 2.2 + p.phase)
+            : swirlWave * (0.042 + rhythm * 0.045) + beatExpand;
 
           const rf = 1 + displace;
           const px = p.x * rf;
-          const py = p.y * rf;
+          const py = (p.y + flowY) * rf;
           const pz = p.z * rf;
 
           const rx1 = px * cosY - pz * sinY;
@@ -258,18 +344,69 @@ function HeroAcousticHorizonCanvas() {
           const rz2 = py * sinX + rz1 * cosX;
 
           const persp = fov / Math.max(40, fov - rz2 * sphereR);
-          const sx = cx + rx1 * sphereR * persp;
-          const sy = cy + ry2 * sphereR * persp;
+          const baseSx = cx + rx1 * sphereR * persp;
+          const baseSy = cy + ry2 * sphereR * persp;
+
+          // Interactive spring physics: particles inside cursor move aside smoothly, outside keep pulsing!
+          let dxNow = dispX[i];
+          let dyNow = dispY[i];
+          let vxNow = velX[i];
+          let vyNow = velY[i];
+
+          // Spring pull back to organic heartbeat position
+          let ax = -springK * dxNow;
+          let ay = -springK * dyNow;
+
+          if (pointer.strength > 0.02) {
+            const curX = baseSx + dxNow;
+            const curY = baseSy + dyNow;
+            const offX = curX - pointer.x;
+            const offY = curY - pointer.y;
+            const distSq = offX * offX + offY * offY;
+            if (distSq < repelRadiusSq) {
+              const dist = Math.sqrt(distSq) || 0.5;
+              const falloff = 1 - dist / repelRadius;
+              const pushMag = falloff * falloff * repelStrength * pointer.strength;
+              const nx = offX / dist;
+              const ny = offY / dist;
+              // Radial parting + subtle tangential liquid swirl so particles glide aside cleanly
+              ax += (nx - ny * 0.28) * pushMag;
+              ay += (ny + nx * 0.28) * pushMag;
+            }
+          }
+
+          vxNow = (vxNow + ax * dt) * damping;
+          vyNow = (vyNow + ay * dt) * damping;
+          dxNow += vxNow * dt;
+          dyNow += vyNow * dt;
+
+          // Safe displacement clamp
+          const dispMag = Math.hypot(dxNow, dyNow);
+          const maxDisp = repelRadius * 1.15;
+          if (dispMag > maxDisp) {
+            const sc = maxDisp / dispMag;
+            dxNow *= sc;
+            dyNow *= sc;
+          }
+
+          dispX[i] = dxNow;
+          dispY[i] = dyNow;
+          velX[i] = vxNow;
+          velY[i] = vyNow;
+
+          const sx = baseSx + dxNow;
+          const sy = baseSy + dyNow;
 
           const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
-          const rimFactor = Math.max(0, 1 - Math.abs(rz2) * 1.1) * 0.28;
-          let alpha = 0.14 + depthNorm * 0.62 + rimFactor + bandEnergy * 0.22;
-          if (p.isHalo) alpha *= 0.34 + rhythm * 0.32;
+          const rimFactor = Math.max(0, 1 - Math.abs(rz2) * 1.1) * 0.24;
+          const denseBoost = p.isDense ? 0.2 : -0.05;
+          let alpha = 0.14 + depthNorm * 0.56 + rimFactor + denseBoost + heartPulse * (p.isDense ? 0.18 : 0.08);
+          if (p.isHalo) alpha *= 0.34 + rhythm * 0.28;
           if (!isDesktop) alpha *= 0.82;
-          alpha = Math.max(0.1, Math.min(0.96, alpha));
+          alpha = Math.max(0.09, Math.min(0.96, alpha));
 
-          const sz = Math.max(1.5, p.size * persp * (0.72 + bandEnergy * 0.34 + rhythm * 0.14));
-          const sprite = depthNorm < 0.36 ? softBlackSprite : jetBlackSprite;
+          const sz = Math.max(1.4, p.size * persp * (0.76 + heartPulse * (p.isDense ? 0.24 : 0.12)));
+          const sprite = depthNorm < 0.38 && !p.isDense ? softBlackSprite : jetBlackSprite;
 
           ctx.globalAlpha = alpha;
           ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
@@ -288,6 +425,12 @@ function HeroAcousticHorizonCanvas() {
       if (rafId) window.cancelAnimationFrame(rafId);
       if (ro) ro.disconnect();
       window.removeEventListener("resize", resize);
+      if (parentEl) {
+        parentEl.removeEventListener("pointermove", handlePointerMove);
+        parentEl.removeEventListener("pointerleave", handlePointerLeave);
+        parentEl.removeEventListener("touchmove", handleTouchMove);
+        parentEl.removeEventListener("touchend", handleTouchEnd);
+      }
     };
   }, []);
 
