@@ -13904,6 +13904,37 @@ body:has(.simple-landing-wrapper) {
   z-index: 1;
 }
 
+.hero-voice-source-label {
+  position: absolute;
+  z-index: 3;
+  left: 72%;
+  transform: translateX(-50%);
+  bottom: 126px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid rgba(211, 91, 55, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 252, 248, 0.76);
+  color: rgba(46, 48, 49, 0.68);
+  font: 600 9px/1 var(--ed-sans, sans-serif);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 16px rgba(89, 54, 36, 0.05);
+  pointer-events: none;
+  animation: voiceEnergyPulse 2.4s ease-in-out infinite;
+}
+
+.hero-voice-source-label svg {
+  color: #d35b37;
+}
+
+@keyframes voiceEnergyPulse {
+  0%, 100% { opacity: 0.62; transform: translate(-50%, 0); }
+  50% { opacity: 1; transform: translate(-50%, -3px); }
+}
+
 /* Ambient Floating Acoustic Resonance Waves */
 .hero-acoustic-mesh {
   position: absolute;
@@ -14037,6 +14068,10 @@ body:has(.simple-landing-wrapper) {
     height: 90px;
     padding: 0 8px;
     gap: 2px;
+  }
+  .hero-voice-source-label {
+    left: 50%;
+    bottom: 98px;
   }
   .hero-acoustic-pillar:nth-child(even) {
     display: none;
