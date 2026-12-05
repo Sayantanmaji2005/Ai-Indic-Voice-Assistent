@@ -13923,16 +13923,10 @@ body:has(.simple-landing-wrapper) {
   text-transform: uppercase;
   box-shadow: 0 4px 16px rgba(89, 54, 36, 0.05);
   pointer-events: none;
-  animation: voiceEnergyPulse 2.4s ease-in-out infinite;
 }
 
 .hero-voice-source-label svg {
   color: #d35b37;
-}
-
-@keyframes voiceEnergyPulse {
-  0%, 100% { opacity: 0.62; transform: translate(-50%, 0); }
-  50% { opacity: 1; transform: translate(-50%, -3px); }
 }
 
 /* Ambient Floating Acoustic Resonance Waves */
