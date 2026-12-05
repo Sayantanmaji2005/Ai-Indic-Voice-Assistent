@@ -136,7 +136,7 @@ export async function addUserHistoryItem(emailOrId, item) {
         query: String(item.query).trim(),
         ...(item.title ? { title: String(item.title).trim() } : {}),
         ...(item.type ? { type: item.type } : {}),
-        ...(item.pinned ? { pinned: true } : {}),
+        pinned: Boolean(item.pinned),
         ...(cleanMsgs ? { messages: cleanMsgs } : {}),
         language: item.language || "auto",
         mode: item.mode || "ai",
@@ -176,7 +176,7 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
                 query: String(item.query).trim(),
                 ...(item.title ? { title: String(item.title).trim() } : {}),
                 ...(item.type ? { type: item.type } : {}),
-                ...(item.pinned ? { pinned: true } : {}),
+                pinned: Boolean(item.pinned),
                 ...(cleanMsgs ? { messages: cleanMsgs } : {}),
                 language: item.language || "auto",
                 mode: item.mode || "ai",
@@ -205,7 +205,7 @@ export async function syncUserHistoryList(emailOrId, incomingItems) {
                     query: String(item.query).trim(),
                     ...(resolvedTitle ? { title: resolvedTitle } : {}),
                     ...(resolvedType ? { type: resolvedType } : {}),
-                    ...(resolvedPinned ? { pinned: true } : {}),
+                    pinned: resolvedPinned,
                     ...(resolvedMsgs ? { messages: resolvedMsgs } : {}),
                     language: item.language || current?.language || "auto",
                     mode: item.mode || current?.mode || "ai",
@@ -234,6 +234,34 @@ export async function deleteUserHistoryItem(emailOrId, itemId) {
     const updated = existing.filter((item) => item.id !== itemId);
     all[key] = updated;
 
+    await writeAllHistory(all);
+    return updated;
+}
+
+export async function updateUserHistoryItem(emailOrId, { id, query, pinned, title, timestamp }) {
+    const key = sanitizeUserKey(emailOrId);
+    const all = await readAllHistory();
+    const existing = Array.isArray(all[key]) ? all[key] : [];
+    const normalizedQuery = query ? String(query).trim().toLowerCase() : "";
+
+    let updated = existing.map((item) => {
+        const matches =
+            (id && item.id === id) ||
+            (normalizedQuery && String(item.query || "").trim().toLowerCase() === normalizedQuery);
+        if (!matches) return item;
+        return {
+            ...item,
+            ...(pinned !== undefined ? { pinned: Boolean(pinned) } : {}),
+            ...(title !== undefined ? { title: String(title).trim() } : {}),
+            timestamp: Math.max((item.timestamp || 0) + 1, timestamp || Date.now()),
+        };
+    });
+
+    updated = updated
+        .sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || ((b.timestamp || 0) - (a.timestamp || 0)))
+        .slice(0, 200);
+
+    all[key] = updated;
     await writeAllHistory(all);
     return updated;
 }

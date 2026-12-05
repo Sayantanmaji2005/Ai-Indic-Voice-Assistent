@@ -3,6 +3,7 @@ import {
     getUserHistory,
     addUserHistoryItem,
     syncUserHistoryList,
+    updateUserHistoryItem,
     deleteUserHistoryItem,
     clearUserHistory,
 } from "@/lib/server-history-store";
@@ -47,6 +48,27 @@ export async function POST(request) {
     } catch (error) {
         console.error("[API /api/history POST error]:", error);
         return NextResponse.json({ success: false, error: "Failed to save history item" }, { status: 500 });
+    }
+}
+
+export async function PATCH(request) {
+    try {
+        const body = await request.json();
+        const { email, id, query, pinned, title, timestamp } = body;
+
+        if (!email) {
+            return NextResponse.json({ success: false, error: "Email is required" }, { status: 400 });
+        }
+
+        if (!id && !query) {
+            return NextResponse.json({ success: false, error: "Item id or query is required" }, { status: 400 });
+        }
+
+        const updatedHistory = await updateUserHistoryItem(email, { id, query, pinned, title, timestamp });
+        return NextResponse.json({ success: true, history: updatedHistory });
+    } catch (error) {
+        console.error("[API /api/history PATCH error]:", error);
+        return NextResponse.json({ success: false, error: "Failed to update history item" }, { status: 500 });
     }
 }
 

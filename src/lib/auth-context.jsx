@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from "react";
 
 const AuthContext = createContext(undefined);
 const STORAGE_KEY_USER = "indica_user_session";
@@ -197,7 +197,7 @@ function buildSyncMetadataList(items) {
             query: m.query,
             ...(m.title ? { title: m.title } : {}),
             ...(m.type ? { type: m.type } : {}),
-            ...(m.pinned ? { pinned: true } : {}),
+            pinned: Boolean(m.pinned),
             ...(cleanMsgs ? { messages: cleanMsgs } : {}),
             language: m.language,
             mode: m.mode,
@@ -219,7 +219,7 @@ function persistLocalHistorySafely(storageKey, items) {
                     query: item.query,
                     ...(item.title ? { title: item.title } : {}),
                     ...(item.type ? { type: item.type } : {}),
-                    ...(item.pinned ? { pinned: true } : {}),
+                    pinned: Boolean(item.pinned),
                     ...(item.messages ? { messages: compactMessagesForStorage(item.messages)?.map(({ result: _r, ...rest }) => rest) } : {}),
                     language: item.language,
                     mode: item.mode,
@@ -260,7 +260,7 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
                 query: cleanQuery,
                 ...(item.title ? { title: String(item.title).trim() } : {}),
                 ...(item.type ? { type: item.type } : {}),
-                ...(item.pinned ? { pinned: true } : {}),
+                pinned: Boolean(item.pinned),
                 ...(incomingMsgs ? { messages: incomingMsgs } : {}),
                 language: item.language || "auto",
                 mode: item.mode || "ai",
@@ -296,7 +296,7 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
             query: incomingNewer ? cleanQuery : existing.query,
             ...(resolvedTitle ? { title: String(resolvedTitle).trim() } : {}),
             ...(resolvedType ? { type: resolvedType } : {}),
-            ...(resolvedPinned ? { pinned: true } : {}),
+            pinned: Boolean(resolvedPinned),
             ...(resolvedMsgs ? { messages: resolvedMsgs } : {}),
             language: incomingNewer ? (item.language || existing.language) : (existing.language || item.language),
             mode: incomingNewer ? (item.mode || existing.mode) : (existing.mode || item.mode),
@@ -329,7 +329,12 @@ export function AuthProvider({ children }) {
     const [isLoading, setIsLoading] = useState(false);
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [history, setHistory] = useState([]);
+    const historyRef = useRef([]);
     const [authError, setAuthError] = useState(null);
+
+    useEffect(() => {
+        historyRef.current = history;
+    }, [history]);
 
     // 1. Initialize user session on mount
     useEffect(() => {
@@ -615,42 +620,43 @@ export function AuthProvider({ children }) {
         ];
 
         let targetId = existingChatId;
+        const prevList = historyRef.current || [];
+        const existingTarget = targetId ? prevList.find((item) => item.id === targetId) : null;
         let mergedLocal = [];
 
-        setHistory((prev) => {
-            const existingTarget = targetId ? prev.find((item) => item.id === targetId) : null;
-            if (existingTarget) {
-                const updatedMessages = compactMessagesForStorage([
-                    ...(Array.isArray(existingTarget.messages) ? existingTarget.messages : []),
-                    ...turnMessages,
-                ]);
-                const updatedTarget = {
-                    ...existingTarget,
-                    language: language || existingTarget.language,
-                    mode: mode || existingTarget.mode,
-                    timestamp: now,
-                    ...(updatedMessages ? { messages: updatedMessages } : {}),
-                    ...(compactResult ? { result: compactResult } : {}),
-                };
-                mergedLocal = mergeHistoryLists([updatedTarget], prev.filter((p) => p.id !== existingTarget.id), deletedMarkers);
-            } else {
-                targetId = `hist_${now}_${Math.random().toString(36).substring(2, 7)}`;
-                const newItem = {
-                    id: targetId,
-                    query: cleanQuery,
-                    type: "chat",
-                    language: language || "auto",
-                    mode: mode || "ai",
-                    timestamp: now,
-                    messages: turnMessages,
-                    ...(compactResult ? { result: compactResult } : {}),
-                };
-                mergedLocal = mergeHistoryLists([newItem], prev, deletedMarkers);
-            }
-            persistLocalHistorySafely(accountKey, mergedLocal);
-            return mergedLocal;
-        });
+        if (existingTarget) {
+            const updatedMessages = compactMessagesForStorage([
+                ...(Array.isArray(existingTarget.messages) ? existingTarget.messages : []),
+                ...turnMessages,
+            ]);
+            const updatedTarget = {
+                ...existingTarget,
+                language: language || existingTarget.language,
+                mode: mode || existingTarget.mode,
+                timestamp: now,
+                ...(updatedMessages ? { messages: updatedMessages } : {}),
+                ...(compactResult ? { result: compactResult } : {}),
+            };
+            mergedLocal = mergeHistoryLists([updatedTarget], prevList.filter((p) => p.id !== existingTarget.id), deletedMarkers);
+        } else {
+            targetId = `hist_${now}_${Math.random().toString(36).substring(2, 7)}`;
+            const newItem = {
+                id: targetId,
+                query: cleanQuery,
+                type: "chat",
+                pinned: false,
+                language: language || "auto",
+                mode: mode || "ai",
+                timestamp: now,
+                messages: turnMessages,
+                ...(compactResult ? { result: compactResult } : {}),
+            };
+            mergedLocal = mergeHistoryLists([newItem], prevList, deletedMarkers);
+        }
 
+        historyRef.current = mergedLocal;
+        setHistory(mergedLocal);
+        persistLocalHistorySafely(accountKey, mergedLocal);
         syncToServer(mergedLocal);
         return targetId;
     }, [user, syncToServer]);
@@ -674,49 +680,46 @@ export function AuthProvider({ children }) {
 
         const now = Date.now();
         const trivialGreeting = /^(?:hi|hello|hey|hay|namaste|nomoshkar|helo|oye)[.!?\s]*$/i.test(cleanUser);
-        let mergedLocal = [];
+        const prevList = historyRef.current || [];
+        const existing = prevList.find((item) => item.id === sessionId);
+        const prevMsgs = Array.isArray(existing?.messages) ? existing.messages : [];
+        const appended = [
+            ...prevMsgs,
+            { role: "user", content: cleanUser, timestamp: now, language },
+            ...(cleanAi
+                ? [{
+                    role: "assistant",
+                    content: cleanAi,
+                    timestamp: now + 1,
+                    language,
+                    ...(Array.isArray(sources) && sources.length > 0 ? { sources } : {}),
+                }]
+                : []),
+        ];
+        const cleanMsgs = compactMessagesForStorage(appended);
 
-        setHistory((prev) => {
-            const existing = prev.find((item) => item.id === sessionId);
-            const prevMsgs = Array.isArray(existing?.messages) ? existing.messages : [];
-            const appended = [
-                ...prevMsgs,
-                { role: "user", content: cleanUser, timestamp: now, language },
-                ...(cleanAi
-                    ? [{
-                        role: "assistant",
-                        content: cleanAi,
-                        timestamp: now + 1,
-                        language,
-                        ...(Array.isArray(sources) && sources.length > 0 ? { sources } : {}),
-                    }]
-                    : []),
-            ];
-            const cleanMsgs = compactMessagesForStorage(appended);
+        // Pick a meaningful conversation title from the first real question
+        let nextQuery = existing?.query || cleanUser;
+        if (existing?.query && /^(?:hi|hello|hey|hay|namaste|nomoshkar|live voice)/i.test(existing.query) && !trivialGreeting) {
+            nextQuery = cleanUser;
+        }
 
-            // Pick a meaningful conversation title from the first real question
-            let nextQuery = existing?.query || cleanUser;
-            if (existing?.query && /^(?:hi|hello|hey|hay|namaste|nomoshkar|live voice)/i.test(existing.query) && !trivialGreeting) {
-                nextQuery = cleanUser;
-            }
+        const updatedLiveItem = {
+            id: sessionId,
+            query: nextQuery,
+            ...(existing?.title ? { title: existing.title } : {}),
+            pinned: Boolean(existing?.pinned),
+            type: "live",
+            language: language || existing?.language || "auto",
+            mode: "live",
+            timestamp: now,
+            messages: cleanMsgs,
+        };
 
-            const updatedLiveItem = {
-                id: sessionId,
-                query: nextQuery,
-                ...(existing?.title ? { title: existing.title } : {}),
-                ...(existing?.pinned ? { pinned: true } : {}),
-                type: "live",
-                language: language || existing?.language || "auto",
-                mode: "live",
-                timestamp: now,
-                messages: cleanMsgs,
-            };
-
-            mergedLocal = mergeHistoryLists([updatedLiveItem], prev.filter((p) => p.id !== sessionId), deletedMarkers);
-            persistLocalHistorySafely(accountKey, mergedLocal);
-            return mergedLocal;
-        });
-
+        const mergedLocal = mergeHistoryLists([updatedLiveItem], prevList.filter((p) => p.id !== sessionId), deletedMarkers);
+        historyRef.current = mergedLocal;
+        setHistory(mergedLocal);
+        persistLocalHistorySafely(accountKey, mergedLocal);
         syncToServer(mergedLocal);
     }, [user, syncToServer]);
 
@@ -777,36 +780,72 @@ export function AuthProvider({ children }) {
 
     const renameHistoryItem = useCallback((id, nextTitle) => {
         const cleanTitle = String(nextTitle || "").trim();
-        if (!cleanTitle) return;
+        if (!cleanTitle || !id) return;
         const accountKey = getAccountHistoryKey(user);
-        let updatedSnapshot = [];
-        setHistory((prev) => {
-            updatedSnapshot = prev.map((item) =>
-                item.id === id ? { ...item, title: cleanTitle, timestamp: Math.max(item.timestamp || 0, Date.now()) } : item
-            );
-            persistLocalHistorySafely(accountKey, updatedSnapshot);
-            return updatedSnapshot;
-        });
-        syncToServer(updatedSnapshot);
-    }, [user, syncToServer]);
+        const prevList = historyRef.current || [];
+        const target = prevList.find((item) => item.id === id);
+        if (!target) return;
+
+        const nextTs = Math.max((target.timestamp || 0) + 1, Date.now());
+        const updatedSnapshot = prevList.map((item) =>
+            item.id === id ? { ...item, title: cleanTitle, timestamp: nextTs } : item
+        );
+        historyRef.current = updatedSnapshot;
+        setHistory(updatedSnapshot);
+        persistLocalHistorySafely(accountKey, updatedSnapshot);
+
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail) {
+            fetch("/api/history", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email: userEmail,
+                    id: target.id,
+                    query: target.query,
+                    title: cleanTitle,
+                    timestamp: nextTs,
+                }),
+            }).catch(() => {});
+        }
+    }, [user]);
 
     const togglePinHistoryItem = useCallback((id) => {
+        if (!id) return;
         const accountKey = getAccountHistoryKey(user);
-        let updatedSnapshot = [];
-        setHistory((prev) => {
-            const toggled = prev.map((item) =>
-                item.id === id
-                    ? { ...item, pinned: !item.pinned, timestamp: Math.max(item.timestamp || 0, Date.now()) }
-                    : item
-            );
-            updatedSnapshot = toggled.sort(
-                (a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || ((b.timestamp || 0) - (a.timestamp || 0))
-            );
-            persistLocalHistorySafely(accountKey, updatedSnapshot);
-            return updatedSnapshot;
-        });
-        syncToServer(updatedSnapshot);
-    }, [user, syncToServer]);
+        const prevList = historyRef.current || [];
+        const target = prevList.find((item) => item.id === id);
+        if (!target) return;
+
+        const nextPinned = !Boolean(target.pinned);
+        const nextTs = Math.max((target.timestamp || 0) + 1, Date.now());
+        const toggled = prevList.map((item) =>
+            item.id === id
+                ? { ...item, pinned: nextPinned, timestamp: nextTs }
+                : item
+        );
+        const updatedSnapshot = toggled.sort(
+            (a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || ((b.timestamp || 0) - (a.timestamp || 0))
+        );
+        historyRef.current = updatedSnapshot;
+        setHistory(updatedSnapshot);
+        persistLocalHistorySafely(accountKey, updatedSnapshot);
+
+        const userEmail = user?.email || (user?.id ? `${user.id}@indica.user` : null);
+        if (userEmail) {
+            fetch("/api/history", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email: userEmail,
+                    id: target.id,
+                    query: target.query,
+                    pinned: nextPinned,
+                    timestamp: nextTs,
+                }),
+            }).catch(() => {});
+        }
+    }, [user]);
 
     return (
         <AuthContext.Provider

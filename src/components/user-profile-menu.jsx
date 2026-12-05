@@ -1,11 +1,11 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { History, LogOut, MoreHorizontal, Search, Sparkles, Trash2, X } from "lucide-react";
+import { History, LogOut, MoreHorizontal, Pin, PinOff, Search, Sparkles, Trash2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
-    const { user, isAuthenticated, openAuthModal, logout, history, clearHistory, deleteHistoryItem } = useAuth();
+    const { user, isAuthenticated, openAuthModal, logout, history, clearHistory, deleteHistoryItem, togglePinHistoryItem } = useAuth();
     const [isOpen, setIsOpen] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [historySearch, setHistorySearch] = useState("");
@@ -240,7 +240,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                 const needle = historySearch.trim().toLowerCase();
                 const filteredHistory = needle
                   ? history.filter((item) =>
-                      String(item?.query || "").toLowerCase().includes(needle)
+                      String(item?.title || item?.query || "").toLowerCase().includes(needle)
                     )
                   : history;
 
@@ -263,7 +263,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                 }
 
                 return filteredHistory.map((item) => (
-                  <div key={item.id} className="history-row">
+                  <div key={item.id} className={`history-row ${item.pinned ? "is-pinned" : ""}`}>
                     <button
                       type="button"
                       className="history-query-content"
@@ -275,10 +275,25 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                       <span className="history-lang-tag">
                         {String(item.language || "auto").toUpperCase()}
                       </span>
-                      <span className="history-text">{item.query}</span>
+                      <span className="history-text">{item.title || item.query}</span>
+                      {item.pinned && (
+                        <span className="history-pinned-pill">Pinned</span>
+                      )}
                       <small className="history-time">
                         {item.timestamp ? new Date(item.timestamp).toLocaleDateString() : ""}
                       </small>
+                    </button>
+                    <button
+                      type="button"
+                      className={`history-pin-item ${item.pinned ? "active" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        togglePinHistoryItem?.(item.id);
+                      }}
+                      title={item.pinned ? "Unpin chat" : "Pin chat"}
+                      aria-label={item.pinned ? `Unpin ${item.title || item.query}` : `Pin ${item.title || item.query}`}
+                    >
+                      {item.pinned ? <PinOff size={14} /> : <Pin size={14} />}
                     </button>
                     <button
                       type="button"
@@ -288,7 +303,7 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
                         setPendingDeleteItem(item);
                       }}
                       title="Delete chat"
-                      aria-label={`Delete ${item.query}`}
+                      aria-label={`Delete ${item.title || item.query}`}
                     >
                       <Trash2 size={14} />
                     </button>

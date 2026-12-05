@@ -5098,6 +5098,42 @@ a {
   color: #dc2626;
 }
 
+.history-row.is-pinned {
+  background: #fffaf3;
+  border-color: #fde68a;
+}
+
+.history-pinned-pill {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #c2410c;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.history-pin-item {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #71717a;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.history-pin-item:hover,
+.history-pin-item.active {
+  background: #fff7ed;
+  color: #d35b37;
+}
+
 @media (max-width: 640px) {
   .history-modal-overlay {
     padding: 10px;
