@@ -141,9 +141,11 @@ function HeroAcousticHorizonCanvas() {
     let height = 0;
     let dpr = 1;
 
-    // Pure black & charcoal particle sprites (ZERO lines)
+    // Pure black & charcoal particle sprites + luminous electrode sprites for outer flow
     const jetBlackSprite = createHeroParticleSprite("8, 10, 14");
     const softBlackSprite = createHeroParticleSprite("38, 44, 54");
+    const electrodeWarmSprite = createHeroParticleSprite("211, 91, 55");
+    const electrodeAmberSprite = createHeroParticleSprite("245, 158, 11");
 
     // Preallocated zero-GC per-particle spring displacement buffers for interactive cursor parting
     const count = HERO_AI_HEART_PARTICLES.length;
@@ -222,12 +224,12 @@ function HeroAcousticHorizonCanvas() {
       // 1. Soft atmospheric Google / ChatGPT light mesh gradients (cleanly right-aligned so letters never clip)
       const baseR = isDesktop
         ? Math.max(122, Math.min(176, Math.min(width * 0.145, height * 0.285)))
-        : Math.max(66, Math.min(90, width * 0.20));
+        : Math.max(62, Math.min(82, width * 0.185));
 
       const cx = isDesktop
         ? Math.min(width - baseR - 36, Math.max(width * 0.785, width * 0.72 + baseR * 0.35)) + Math.sin(t * 0.26) * 5
         : width * 0.5 + Math.sin(t * 0.26) * 4;
-      const cy = height * (isDesktop ? 0.47 : 0.79) + Math.cos(t * 0.22) * 5;
+      const cy = height * (isDesktop ? 0.47 : 0.705) + Math.cos(t * 0.22) * 5;
 
       const glowRadius = Math.max(width, height) * (isDesktop ? 0.38 : 0.48);
       const bloom1 = ctx.createRadialGradient(cx, cy, glowRadius * 0.06, cx, cy, glowRadius);
@@ -368,6 +370,82 @@ function HeroAcousticHorizonCanvas() {
 
           ctx.globalAlpha = alpha;
           ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+        }
+        ctx.restore();
+      }
+
+      // 3. Flowing Outer Electrode Streams gliding smoothly just outside the particle circle
+      if (jetBlackSprite && electrodeWarmSprite && electrodeAmberSprite) {
+        const electrodeStreams = [
+          { rScale: 1.14, tiltX: 0.78, tiltZ: 0.32, speed: 1.55, phase: 0.0, warm: true },
+          { rScale: 1.19, tiltX: -0.62, tiltZ: 0.88, speed: -1.32, phase: 1.4, warm: false },
+          { rScale: 1.24, tiltX: 0.38, tiltZ: -0.95, speed: 1.18, phase: 2.7, warm: true },
+          { rScale: 1.29, tiltX: -0.92, tiltZ: -0.45, speed: -1.05, phase: 4.1, warm: false },
+          { rScale: 1.21, tiltX: 1.12, tiltZ: 0.65, speed: 1.42, phase: 5.2, warm: true },
+          { rScale: 1.34, tiltX: -0.28, tiltZ: 1.18, speed: -0.94, phase: 3.3, warm: false },
+        ];
+        const tailSteps = 15;
+        ctx.save();
+        for (let eIdx = 0; eIdx < electrodeStreams.length; eIdx++) {
+          const el = electrodeStreams[eIdx];
+          const orbR = sphereR * el.rScale;
+          const cTX = Math.cos(el.tiltX + Math.sin(t * 0.45 + eIdx) * 0.08);
+          const sTX = Math.sin(el.tiltX + Math.sin(t * 0.45 + eIdx) * 0.08);
+          const cTZ = Math.cos(el.tiltZ);
+          const sTZ = Math.sin(el.tiltZ);
+          const headAng = t * el.speed + el.phase;
+          const dirSign = el.speed >= 0 ? -1 : 1;
+
+          for (let stepIdx = tailSteps; stepIdx >= 0; stepIdx--) {
+            const trailNorm = stepIdx / tailSteps; // 1 = tail end, 0 = bright head
+            const ang = headAng + dirSign * trailNorm * 0.78;
+            const waveOffset = 1 + Math.sin(ang * 3 + t * 2.4) * 0.035;
+
+            const x0 = Math.cos(ang) * waveOffset;
+            const z0 = Math.sin(ang) * waveOffset;
+            const y1 = -z0 * sTX;
+            const z1 = z0 * cTX;
+            const x2 = x0 * cTZ - y1 * sTZ;
+            const y2 = x0 * sTZ + y1 * cTZ;
+
+            const rx1 = x2 * cosY - z1 * sinY;
+            const rz1 = x2 * sinY + z1 * cosY;
+            const persp = fov / Math.max(40, fov - rz1 * orbR);
+            let ex = cx + rx1 * orbR * persp;
+            let ey = cy + y2 * orbR * persp;
+
+            // Gentle cursor avoidance on flowing electrodes too
+            if (pointer.strength > 0.02) {
+              const dxE = ex - pointer.x;
+              const dyE = ey - pointer.y;
+              const distE = Math.hypot(dxE, dyE);
+              if (distE > 0.5 && distE < repelRadius) {
+                const pushE = Math.pow(1 - distE / repelRadius, 2) * 34 * pointer.strength;
+                ex += (dxE / distE) * pushE;
+                ey += (dyE / distE) * pushE;
+              }
+            }
+
+            const depthAlpha = 0.35 + ((rz1 + 1) * 0.5) * 0.65;
+            const isHead = stepIdx === 0;
+            const headAlpha = (1 - trailNorm) * (1 - trailNorm * 0.55) * depthAlpha * (isDesktop ? 0.92 : 0.78);
+            const dotSz = isHead
+              ? (el.warm ? 7.2 : 6.0) * persp
+              : Math.max(1.2, (1 - trailNorm * 0.75) * (el.warm ? 3.8 : 3.0) * persp);
+
+            const sprite = isHead
+              ? (el.warm ? electrodeAmberSprite : jetBlackSprite)
+              : (el.warm ? electrodeWarmSprite : softBlackSprite);
+
+            ctx.globalAlpha = Math.max(0.05, Math.min(0.95, headAlpha));
+            ctx.drawImage(sprite, ex - dotSz * 0.5, ey - dotSz * 0.5, dotSz, dotSz);
+
+            if (isHead && el.warm) {
+              ctx.globalAlpha = 0.85 * depthAlpha;
+              const coreSz = 3.2 * persp;
+              ctx.drawImage(electrodeWarmSprite, ex - coreSz * 0.5, ey - coreSz * 0.5, coreSz, coreSz);
+            }
+          }
         }
         ctx.restore();
       }
