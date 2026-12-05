@@ -12585,10 +12585,10 @@ input {
   overflow: hidden;
   background-color: #12100d;
   background-image: 
-    linear-gradient(180deg, rgba(11, 15, 18, 0.62) 0%, rgba(18, 16, 13, 0.72) 65%, rgba(11, 15, 18, 0.92) 100%),
+    linear-gradient(180deg, rgba(11, 15, 18, 0.45) 0%, rgba(14, 24, 26, 0.54) 55%, rgba(8, 22, 26, 0.92) 100%),
     url("https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=2400&q=85");
   background-size: cover;
-  background-position: center 38%;
+  background-position: center 74%;
   background-repeat: no-repeat;
   padding: 80px 0;
 }
@@ -13878,21 +13878,21 @@ body:has(.simple-landing-wrapper) {
    CINEMATIC EDITORIAL HERO & LIVE SCROLL REVEAL ANIMATIONS (120 FPS)
    ========================================================================== */
 
-/* Enhanced Hero Section with Vibrant Golden Desert Dunes & Ambient Glow */
+/* Enhanced Hero Section: Consistent Misty Pine Forest Canopy Across PC & Mobile */
 .editorial-hero-section {
   position: relative;
-  min-height: 84vh;
+  min-height: 86vh;
   display: flex;
   align-items: flex-start;
   color: #ffffff;
   overflow: hidden;
   background-color: #0b252a;
   background-image: 
-    linear-gradient(180deg, rgba(8, 24, 28, 0.42) 0%, rgba(11, 37, 42, 0.48) 50%, rgba(11, 37, 42, 0.95) 100%),
-    radial-gradient(ellipse at 75% 25%, rgba(247, 184, 126, 0.38) 0%, rgba(200, 110, 60, 0.15) 45%, transparent 75%),
+    linear-gradient(180deg, rgba(10, 22, 24, 0.36) 0%, rgba(11, 30, 34, 0.44) 48%, rgba(8, 24, 28, 0.94) 100%),
+    radial-gradient(ellipse at 70% 25%, rgba(212, 230, 235, 0.14) 0%, rgba(11, 37, 42, 0.08) 45%, transparent 75%),
     url("https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=2600&q=90");
   background-size: cover;
-  background-position: center 32%;
+  background-position: center 74%;
   background-repeat: no-repeat;
   padding: 114px 0 90px;
 }
@@ -14007,6 +14007,7 @@ body:has(.simple-landing-wrapper) {
   .editorial-hero-section {
     padding: 96px 0 76px;
     min-height: 82vh;
+    background-position: center 52%;
   }
   .editorial-hero-title {
     margin-bottom: 18px;
