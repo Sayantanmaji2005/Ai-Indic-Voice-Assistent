@@ -17,13 +17,22 @@ export function getAccountMemoryKey(user) {
     return `indica_memory_${identifier}`;
 }
 
+function toNaturalTitleCase(name) {
+    return String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => (w === w.toUpperCase() || w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w))
+        .join(" ");
+}
+
 function resolveAccountDisplayName(user) {
     if (!user) return "";
     const rawName = String(user.name || "").trim();
     const lowerName = rawName.toLowerCase();
     const isGeneric = !rawName || lowerName === "google user" || lowerName === "user" || lowerName === "guest" || rawName.includes("@");
     if (!isGeneric) {
-        return rawName;
+        return toNaturalTitleCase(rawName);
     }
 
     const email = String(user.email || "").trim();
