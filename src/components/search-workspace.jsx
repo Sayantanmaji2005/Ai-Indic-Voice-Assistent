@@ -52,7 +52,7 @@ import {
     GraduationCap,
 } from "lucide-react";
 import { IndicaApiClient } from "@/lib/api-client";
-import { detectLanguage, languageByCode } from "@/lib/languages";
+import { detectLanguage, languageByCode, languages } from "@/lib/languages";
 import { exportToPdf, exportToDocx, downloadImageDataUrl } from "@/lib/doc-generator";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 import { useSpeechRecognition } from "@/hooks/use-speech-recognition";
@@ -121,6 +121,182 @@ function LiquidModePill({ children, baseClass = "search-mode-pill", className = 
         <span className="t-blob t-blob-4" />
       </span>
     </button>
+  );
+}
+
+const TRANSLATE_TARGET_LANGUAGES = languages.filter((l) => l.code !== "auto");
+
+function TranslateDropdownControl({
+  messageKey,
+  text,
+  isOpen,
+  onToggleOpen,
+  onSelectLanguage,
+  translationEntry,
+  triggerClassName = "saved-mini-btn",
+  iconSize = 13,
+}) {
+  const isLoading = Boolean(translationEntry?.loading);
+  const activeLangCode = translationEntry?.targetLang || "";
+  const activeLang = activeLangCode ? languageByCode(activeLangCode) : null;
+
+  return (
+    <div className={`translate-picker-wrap ${isOpen ? "is-open" : ""}`}>
+      <button
+        type="button"
+        className={`${triggerClassName} translate-trigger-btn ${activeLangCode ? "has-translation" : ""}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleOpen(messageKey);
+        }}
+        disabled={isLoading}
+        title="Translate this response into any Indian language or English"
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
+      >
+        {isLoading ? (
+          <LoaderCircle size={iconSize} className="spin" />
+        ) : (
+          <Languages size={iconSize} />
+        )}
+        <span>
+          {isLoading
+            ? "Translating..."
+            : activeLang
+            ? activeLang.label
+            : "Translate"}
+        </span>
+        <ChevronDown size={11} className={`translate-chevron ${isOpen ? "rotated" : ""}`} />
+      </button>
+
+      {isOpen && (
+        <div
+          className="translate-popover-menu"
+          role="listbox"
+          aria-label="Choose target translation language"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="translate-popover-header">
+            <Languages size={12} />
+            <span>Translate to Language</span>
+          </div>
+          <div className="translate-popover-list">
+            {TRANSLATE_TARGET_LANGUAGES.map((lang) => {
+              const isSelected = activeLangCode === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`translate-lang-option ${isSelected ? "selected" : ""}`}
+                  onClick={() => onSelectLanguage(messageKey, text, lang.code)}
+                >
+                  <span className="translate-lang-native">{lang.nativeLabel}</span>
+                  <span className="translate-lang-meta">
+                    <span className="translate-lang-en">{lang.label}</span>
+                    {isSelected && <Check size={12} strokeWidth={2.5} className="translate-lang-check" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InlineTranslatedBlock({
+  messageKey,
+  originalText,
+  entry,
+  onRetry,
+  onDismiss,
+  onSpeak,
+  isSpeaking,
+  onCopy,
+}) {
+  const [localCopied, setLocalCopied] = useState(false);
+
+  if (!entry || (!entry.loading && !entry.text && !entry.error)) {
+    return null;
+  }
+
+  const langMeta = languageByCode(entry.targetLang || "hi");
+  const isRtl = langMeta.direction === "rtl";
+
+  return (
+    <div className="inline-translation-card" role="region" aria-label={`Translated to ${langMeta.label}`}>
+      <div className="inline-translation-header">
+        <div className="inline-translation-badge">
+          <Languages size={13} />
+          <span>
+            {langMeta.nativeLabel} ({langMeta.label})
+          </span>
+        </div>
+
+        <div className="inline-translation-actions">
+          {entry.text && (
+            <>
+              <button
+                type="button"
+                className="inline-trans-mini-btn"
+                onClick={() => onSpeak?.(entry.text, entry.targetLang)}
+                title={`Listen in ${langMeta.label}`}
+              >
+                <Volume2 size={12} />
+                <span>{isSpeaking ? "Pause" : "Listen"}</span>
+              </button>
+              <button
+                type="button"
+                className="inline-trans-mini-btn"
+                onClick={() => {
+                  onCopy?.(entry.text);
+                  setLocalCopied(true);
+                  setTimeout(() => setLocalCopied(false), 1800);
+                }}
+                title="Copy translated text"
+              >
+                {localCopied ? <Check size={12} color="#059669" /> : <Copy size={12} />}
+                <span>{localCopied ? "Copied" : "Copy"}</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="inline-trans-close-btn"
+            onClick={() => onDismiss?.(messageKey)}
+            title="Hide translation"
+            aria-label="Hide translation"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      </div>
+
+      <div className="inline-translation-body" dir={isRtl ? "rtl" : "ltr"}>
+        {entry.loading ? (
+          <div className="inline-translation-loading">
+            <LoaderCircle size={14} className="spin" />
+            <span>Translating response into {langMeta.nativeLabel}...</span>
+          </div>
+        ) : entry.error ? (
+          <div className="inline-translation-error">
+            <span>{entry.error}</span>
+            <button
+              type="button"
+              className="inline-trans-mini-btn"
+              onClick={() => onRetry?.(messageKey, originalText, entry.targetLang)}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <FormattedAnswer text={entry.text} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -764,6 +940,77 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
     const { user, userMemory, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
     const [convMenuAnchor, setConvMenuAnchor] = useState(null);
     const [pendingDeleteActiveChat, setPendingDeleteActiveChat] = useState(null);
+    const [openTranslateKey, setOpenTranslateKey] = useState(null);
+    const [messageTranslations, setMessageTranslations] = useState({});
+    const translationCacheRef = useRef(new Map());
+
+    useEffect(() => {
+        if (!openTranslateKey) return;
+        const closeOnOutsideClick = (event) => {
+            if (!event?.target?.closest?.(".translate-picker-wrap")) {
+                setOpenTranslateKey(null);
+            }
+        };
+        window.addEventListener("pointerdown", closeOnOutsideClick);
+        return () => window.removeEventListener("pointerdown", closeOnOutsideClick);
+    }, [openTranslateKey]);
+
+    const handleToggleTranslateMenu = (msgKey) => {
+        setOpenTranslateKey((prev) => (prev === msgKey ? null : msgKey));
+    };
+
+    const handleDismissTranslation = (msgKey) => {
+        setOpenTranslateKey((prev) => (prev === msgKey ? null : prev));
+        setMessageTranslations((prev) => {
+            if (!prev[msgKey]) return prev;
+            const next = { ...prev };
+            delete next[msgKey];
+            return next;
+        });
+    };
+
+    const handleTranslateMessage = async (msgKey, sourceText, targetCode) => {
+        const cleanText = String(sourceText || "").trim();
+        if (!cleanText || !targetCode) return;
+        setOpenTranslateKey(null);
+
+        const cacheKey = `${msgKey}::${targetCode}`;
+        const cached = translationCacheRef.current.get(cacheKey);
+        if (cached) {
+            setMessageTranslations((prev) => ({
+                ...prev,
+                [msgKey]: { loading: false, text: cached, targetLang: targetCode, error: "" },
+            }));
+            return;
+        }
+
+        setMessageTranslations((prev) => ({
+            ...prev,
+            [msgKey]: { loading: true, text: "", targetLang: targetCode, error: "" },
+        }));
+
+        try {
+            const res = await fetch("/api/translate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: cleanText, targetLanguage: targetCode }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.translatedText) {
+                throw new Error(data?.message || "Translation failed");
+            }
+            translationCacheRef.current.set(cacheKey, data.translatedText);
+            setMessageTranslations((prev) => ({
+                ...prev,
+                [msgKey]: { loading: false, text: data.translatedText, targetLang: targetCode, error: "" },
+            }));
+        } catch (err) {
+            setMessageTranslations((prev) => ({
+                ...prev,
+                [msgKey]: { loading: false, text: "", targetLang: targetCode, error: err?.message || "Could not translate right now." },
+            }));
+        }
+    };
 
     const activeHistoryItem = useMemo(() => {
         if (activeChatId) {
@@ -1039,6 +1286,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
         setActiveMessages([]);
         setActiveSessionMeta(null);
         setUnarchivedLegacyItem(null);
+        setOpenTranslateKey(null);
+        setMessageTranslations({});
         setError("");
         setCopied(false);
         setMobileNavOpen(false);
@@ -1060,6 +1309,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
         setMobileNavOpen(false);
         // Never auto-re-search old chats on click — keep search input clear for follow-ups
         setQuery("");
+        setOpenTranslateKey(null);
+        setMessageTranslations({});
         setLanguage(hLang || "auto");
         if (hMode && hMode !== "live") setMode(hMode);
         setActiveChatId(hItem?.id || null);
@@ -1543,6 +1794,12 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
             }} submitSearch={submitSearch} copied={copied} onCopy={handleCopy} onExportDoc={handleExportDoc} exportToast={exportToast} audioSpeed={audioSpeed} setAudioSpeed={(spd) => {
                 setAudioSpeed(spd);
                 setSpeed(spd);
+            }} resultTranslateKey={`result::${result?.query || "current"}`} openTranslateKey={openTranslateKey} onToggleTranslateMenu={handleToggleTranslateMenu} onSelectTranslateLang={handleTranslateMessage} onDismissTranslation={handleDismissTranslation} translationEntry={messageTranslations[`result::${result?.query || "current"}`]} onSpeakTranslated={(txt, langCode) => {
+                if (isSpeaking) {
+                    stopAudio();
+                } else {
+                    void speak(txt, langCode, undefined, audioSpeed);
+                }
             }}/>)}
 
           {/* ChatGPT / Gemini Live Saved Multi-Turn Thread View (Zero Re-search on Open) */}
@@ -1552,6 +1809,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                 {activeMessages.map((msg, idx) => {
                   const isUser = msg.role === "user";
                   const msgSources = Array.isArray(msg.sources) ? msg.sources : [];
+                  const msgKey = `thread::${activeChatId || activeSessionMeta?.id || "session"}::${idx}`;
+                  const translationEntry = messageTranslations[msgKey];
                   return (
                     <div key={`saved-msg-${idx}`} className={`saved-thread-turn ${isUser ? "is-user" : "is-assistant"}`}>
                       {isUser ? (
@@ -1602,38 +1861,16 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                               )}
                             </div>
                             <div className="saved-assistant-actions">
-                              <button
-                                type="button"
-                                className="saved-mini-btn"
-                                onClick={() => void handleExportDoc("pdf", {
-                                  title: msg.result?.documentTitle || activeSessionMeta?.title || "Indica Document",
-                                  subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
-                                  content: msg.content,
-                                  executiveSummary: msg.result?.executiveSummary || "",
-                                  sources: msgSources,
-                                  category: msg.result?.documentCategory || "",
-                                })}
-                                title="Download as PDF"
-                              >
-                                <FileDown size={13} />
-                                <span>PDF</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="saved-mini-btn"
-                                onClick={() => void handleExportDoc("docx", {
-                                  title: msg.result?.documentTitle || activeSessionMeta?.title || "Indica Document",
-                                  subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
-                                  content: msg.content,
-                                  executiveSummary: msg.result?.executiveSummary || "",
-                                  sources: msgSources,
-                                  category: msg.result?.documentCategory || "",
-                                })}
-                                title="Download as Word (.docx)"
-                              >
-                                <FileText size={13} />
-                                <span>Word</span>
-                              </button>
+                              <TranslateDropdownControl
+                                messageKey={msgKey}
+                                text={msg.content}
+                                isOpen={openTranslateKey === msgKey}
+                                onToggleOpen={handleToggleTranslateMenu}
+                                onSelectLanguage={handleTranslateMessage}
+                                translationEntry={translationEntry}
+                                triggerClassName="saved-mini-btn"
+                                iconSize={13}
+                              />
                               <button
                                 type="button"
                                 className="saved-mini-btn"
@@ -1683,6 +1920,22 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                             </div>
                           )}
                           <FormattedAnswer text={msg.content} />
+                          <InlineTranslatedBlock
+                            messageKey={msgKey}
+                            originalText={msg.content}
+                            entry={translationEntry}
+                            onRetry={handleTranslateMessage}
+                            onDismiss={handleDismissTranslation}
+                            onSpeak={(txt, langCode) => {
+                              if (isSpeaking) {
+                                stopAudio();
+                              } else {
+                                void speak(txt, langCode, undefined, audioSpeed);
+                              }
+                            }}
+                            isSpeaking={isSpeaking}
+                            onCopy={handleCopy}
+                          />
                           {msgSources.length > 0 && (
                             <div className="citation-row" style={{ marginTop: 12 }}>
                               <span className="citation-label">Sources:</span>
@@ -2253,7 +2506,29 @@ const VisualGallery = React.memo(function VisualGallery({ images, query }) {
         </div>)}
     </section>);
 });
-const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSourceOpen, whyOpen, setWhyOpen, isSpeaking, speakAnswer, submitSearch, copied, onCopy, onExportDoc, exportToast, audioSpeed, setAudioSpeed, }) {
+const ResultPanel = React.memo(function ResultPanel({
+    result,
+    sourceOpen,
+    setSourceOpen,
+    whyOpen,
+    setWhyOpen,
+    isSpeaking,
+    speakAnswer,
+    submitSearch,
+    copied,
+    onCopy,
+    onExportDoc,
+    exportToast,
+    audioSpeed,
+    setAudioSpeed,
+    resultTranslateKey,
+    openTranslateKey,
+    onToggleTranslateMenu,
+    onSelectTranslateLang,
+    onDismissTranslation,
+    translationEntry,
+    onSpeakTranslated,
+}) {
     const [reasoningOpen, setReasoningOpen] = useState(true);
     const [showOcrText, setShowOcrText] = useState(false);
 
@@ -2564,6 +2839,18 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
           {/* Formatted Humanoid Answer Copy */}
           <FormattedAnswer text={result?.answer || ""}/>
 
+          {/* Inline Translated Block directly beneath answer */}
+          <InlineTranslatedBlock
+            messageKey={resultTranslateKey}
+            originalText={result?.answer || ""}
+            entry={translationEntry}
+            onRetry={onSelectTranslateLang}
+            onDismiss={onDismissTranslation}
+            onSpeak={onSpeakTranslated}
+            isSpeaking={isSpeaking}
+            onCopy={onCopy}
+          />
+
           {/* Inline Citation Pills */}
           {safeSources.length > 0 && (<div className="citation-row">
               <span className="citation-label">Evidence:</span>
@@ -2607,39 +2894,54 @@ const ResultPanel = React.memo(function ResultPanel({ result, sourceOpen, setSou
               <span>{copied ? "Copied!" : "Copy Answer"}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void onExportDoc?.("pdf", {
-                title: result?.documentTitle || result?.query || "Indica Document",
-                subtitle: `Language: ${languageByCode(result?.language || "auto").label} • ${new Date().toLocaleDateString()}`,
-                content: result?.answer || "",
-                executiveSummary: result?.executiveSummary || "",
-                sources: safeSources,
-                category: result?.documentCategory || "",
-              })}
-              className="action-btn"
-              title="Export formatted A4 PDF"
-            >
-              <FileDown size={15} strokeWidth={1.8} />
-              <span>Export PDF</span>
-            </button>
+            <TranslateDropdownControl
+              messageKey={resultTranslateKey}
+              text={result?.answer || ""}
+              isOpen={openTranslateKey === resultTranslateKey}
+              onToggleOpen={onToggleTranslateMenu}
+              onSelectLanguage={onSelectTranslateLang}
+              translationEntry={translationEntry}
+              triggerClassName="action-btn"
+              iconSize={15}
+            />
 
-            <button
-              type="button"
-              onClick={() => void onExportDoc?.("docx", {
-                title: result?.documentTitle || result?.query || "Indica Document",
-                subtitle: `Language: ${languageByCode(result?.language || "auto").label} • ${new Date().toLocaleDateString()}`,
-                content: result?.answer || "",
-                executiveSummary: result?.executiveSummary || "",
-                sources: safeSources,
-                category: result?.documentCategory || "",
-              })}
-              className="action-btn"
-              title="Export editable Word (.docx) document"
-            >
-              <FileText size={15} strokeWidth={1.8} />
-              <span>Word (.docx)</span>
-            </button>
+            {(result?.isGeneratedDocument || result?.mode === "document") && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void onExportDoc?.("pdf", {
+                    title: result?.documentTitle || result?.query || "Indica Document",
+                    subtitle: `Language: ${languageByCode(result?.language || "auto").label} • ${new Date().toLocaleDateString()}`,
+                    content: result?.answer || "",
+                    executiveSummary: result?.executiveSummary || "",
+                    sources: safeSources,
+                    category: result?.documentCategory || "",
+                  })}
+                  className="action-btn"
+                  title="Export formatted A4 PDF"
+                >
+                  <FileDown size={15} strokeWidth={1.8} />
+                  <span>Export PDF</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void onExportDoc?.("docx", {
+                    title: result?.documentTitle || result?.query || "Indica Document",
+                    subtitle: `Language: ${languageByCode(result?.language || "auto").label} • ${new Date().toLocaleDateString()}`,
+                    content: result?.answer || "",
+                    executiveSummary: result?.executiveSummary || "",
+                    sources: safeSources,
+                    category: result?.documentCategory || "",
+                  })}
+                  className="action-btn"
+                  title="Export editable Word (.docx) document"
+                >
+                  <FileText size={15} strokeWidth={1.8} />
+                  <span>Word (.docx)</span>
+                </button>
+              </>
+            )}
 
             <button onClick={() => setWhyOpen(!whyOpen)} className="action-btn">
               <CircleHelp size={15} strokeWidth={1.8} />
