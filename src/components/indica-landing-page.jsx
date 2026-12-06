@@ -1165,7 +1165,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       <svg className="t-gooey-svg" xmlns="http://www.w3.org/2000/svg" version="1.1" aria-hidden="true">
         <defs>
           <filter id="t-gooey-effect">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur" />
+            <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur" />
             <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -9" result="goo" />
             <feComposite in="SourceGraphic" in2="goo" operator="atop" />
           </filter>

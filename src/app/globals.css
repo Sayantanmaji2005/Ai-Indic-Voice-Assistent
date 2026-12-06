@@ -12161,6 +12161,7 @@ input {
 
 .t-liquid-btn {
   position: relative;
+  isolation: isolate;
   color: var(--t-btn-color) !important;
   background: var(--t-btn-bg) !important;
   border: 1.5px solid var(--t-btn-border-color) !important;
@@ -12213,15 +12214,14 @@ input {
 
 .t-blob-container {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: -14px;
+  width: calc(100% + 28px);
+  height: calc(100% + 28px);
   filter: url(#t-gooey-effect);
   -webkit-filter: url(#t-gooey-effect);
   pointer-events: none;
   z-index: 1;
-  overflow: hidden;
-  border-radius: calc(var(--t-btn-radius) - 2px);
+  overflow: visible;
 }
 
 .t-blob {
@@ -12237,38 +12237,38 @@ input {
 .t-blob-base {
   top: 50%;
   left: 50%;
-  width: 48px;
-  height: 48px;
+  width: 68px;
+  height: 68px;
 }
 
-.t-blob-1 { top: 50%; left: 15%; width: 40px; height: 40px; }
-.t-blob-2 { top: 28%; left: 45%; width: 38px; height: 38px; }
-.t-blob-3 { top: 72%; left: 55%; width: 38px; height: 38px; }
-.t-blob-4 { top: 50%; left: 85%; width: 40px; height: 40px; }
+.t-blob-1 { top: 50%; left: 10%; width: 54px; height: 54px; }
+.t-blob-2 { top: 30%; left: 36%; width: 52px; height: 52px; }
+.t-blob-3 { top: 70%; left: 64%; width: 52px; height: 52px; }
+.t-blob-4 { top: 50%; left: 90%; width: 54px; height: 54px; }
 
 .t-liquid-btn.is-liquid-hover .t-blob-base {
-  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(2.2);
-  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(2.9);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .t-liquid-btn.is-liquid-hover .t-blob-1 {
-  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(1.85);
-  transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.02s;
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(2.45);
+  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.02s;
 }
 
 .t-liquid-btn.is-liquid-hover .t-blob-2 {
-  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(1.8);
-  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.05s;
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(2.4);
+  transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
 }
 
 .t-liquid-btn.is-liquid-hover .t-blob-3 {
-  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(1.8);
-  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(2.4);
+  transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
 }
 
 .t-liquid-btn.is-liquid-hover .t-blob-4 {
-  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(1.85);
-  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.11s;
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(2.45);
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
 }
 
 .t-gooey-svg {
