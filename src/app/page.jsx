@@ -21,7 +21,7 @@ export default function HomePage() {
     const [isWorkspaceMicActive, setIsWorkspaceMicActive] = useState(false);
     const prevAuthRef = useRef(null);
 
-    // Trigger exact 4-second splash loading animation on Login and Logout
+    // Trigger the 7-second Indica splash sequence on Login and Logout
     useEffect(() => {
         if (!isInitialized) return;
         if (prevAuthRef.current !== null && prevAuthRef.current !== isAuthenticated) {
@@ -102,7 +102,7 @@ export default function HomePage() {
 
     return (
         <>
-            {/* Global 4-second Splash Loader on page refresh, login, and logout */}
+            {/* Global 7-second Splash Loader on page refresh, login, and logout */}
             {showSplash && <IndicaSplashLoader key={splashKey} onComplete={handleSplashComplete} />}
 
             {/* Live Voice Assistant Fullscreen Overlay */}

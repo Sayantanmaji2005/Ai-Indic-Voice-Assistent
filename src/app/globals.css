@@ -6554,7 +6554,7 @@ a {
 }
 
 .indica-aesthetic-splash-screen.aesthetic-splash-fade-out {
-  animation: aestheticSplashFadeOut 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: aestheticSplashFadeOut 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   pointer-events: none;
 }
 
@@ -6605,25 +6605,12 @@ a {
 
 .aesthetic-splash-letter {
   display: inline-block;
-  transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1),
-              transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
   transform-origin: center bottom;
   will-change: transform, opacity;
-}
-
-.aesthetic-splash-letter.letter-hidden {
   opacity: 0;
   transform: translateY(28px) scale(0.85);
-  pointer-events: none;
-}
-
-.aesthetic-splash-letter.letter-revealed {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-.aesthetic-splash-letter.letter-current-pop {
-  animation: designerLetterPop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) forwards;
+  animation: designerLetterPop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15)
+    calc(0.35s + var(--letter-index) * 0.45s) both;
 }
 
 @keyframes designerLetterPop {
@@ -6649,13 +6636,17 @@ a {
   color: #d9532f; /* Exact Terracotta Accent from designer wordmark */
 }
 
-.aesthetic-splash-brand-title.brand-title-all-revealed .aesthetic-splash-letter {
-  animation: letterSubtlePulse 2s ease-in-out infinite alternate;
-}
+@media (prefers-reduced-motion: reduce) {
+  .indica-aesthetic-splash-screen,
+  .indica-aesthetic-splash-screen.aesthetic-splash-fade-out,
+  .aesthetic-splash-letter {
+    animation: none;
+    transition: none;
+  }
 
-@keyframes letterSubtlePulse {
-  0% { transform: translateY(0px); }
-  100% { transform: translateY(-2px); }
+  .indica-aesthetic-splash-screen {
+    display: none;
+  }
 }
 
 /* ==========================================================================
@@ -15485,5 +15476,228 @@ body:has(.simple-landing-wrapper) {
   .launch-live-assistant-btn {
     padding: 5px 9px;
     font-size: 11.5px;
+  }
+}
+
+/* Split Indica wordmark: clean sequential reveal first, then zero-flicker split & montage reveal */
+.indica-center-chat-splash {
+  background: #f7f5ef;
+}
+.indica-splash-center-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.indica-splash-split-word {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  white-space: nowrap;
+  color: #0b252a;
+  font-family: "Unbounded", "Righteous", "Syne", sans-serif;
+  font-size: clamp(56px, 12vw, 132px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  text-shadow: none;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+.indica-splash-accent {
+  color: #d9532f;
+}
+@media (prefers-reduced-motion: reduce) {
+  .indica-splash-center-stage { display: none; }
+}
+
+/* Phase 1: Smooth one-by-one GPU sequential letter reveal (no duplicate full word behind/in front) */
+.splash-word-full .indica-splash-letter {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(16px) scale(0.86);
+  will-change: transform, opacity;
+  animation: indicaSplashSingleLetterIn 0.48s cubic-bezier(0.2, 0.9, 0.3, 1.1)
+    calc(0.16s + var(--letter-idx, 0) * 0.50s) forwards;
+}
+
+@keyframes indicaSplashSingleLetterIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.86);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Phase 2: Split word halves (only mounted once all 6 letters finished revealing -> 0% overlap flicker) */
+.splash-word-top,
+.splash-word-bottom {
+  opacity: 1;
+  animation-duration: 2.05s;
+  animation-timing-function: cubic-bezier(0.76, 0, 0.24, 1);
+  animation-fill-mode: forwards;
+}
+
+.splash-word-top {
+  clip-path: inset(0 0 49.6% 0);
+  animation-name: indicaSplashTopHoldRejoin;
+}
+
+.splash-word-bottom {
+  clip-path: inset(49.6% 0 0 0);
+  animation-name: indicaSplashBottomHoldRejoin;
+}
+
+.splash-word-top .indica-splash-letter:not(.indica-splash-accent),
+.splash-word-bottom .indica-splash-letter:not(.indica-splash-accent) {
+  animation: indicaSplashLetterContrast 0.22s ease 2.05s forwards;
+}
+
+@keyframes indicaSplashTopHoldRejoin {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  22%, 74% { opacity: 1; transform: translate(-50%, calc(-50% - 18vh)) scale(0.88); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes indicaSplashBottomHoldRejoin {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  22%, 74% { opacity: 1; transform: translate(-50%, calc(-50% + 18vh)) scale(0.88); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+.indica-splash-chat-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: min(520px, calc(100vw - 40px));
+  min-height: 132px;
+  padding: 28px 36px;
+  overflow: hidden;
+  border: 1px solid rgba(11, 37, 42, 0.12);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 18px 54px rgba(11, 37, 42, 0.12);
+  opacity: 0;
+  transform: translate(-50%, -46%);
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.indica-splash-chat-card.is-active {
+  animation: indicaSplashChatIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0.28s forwards,
+    indicaSplashChatFade 0.25s ease 1.95s forwards;
+}
+
+.indica-splash-chat-tagline {
+  margin: 0;
+  color: #0b252a;
+  font-family: "Playfair Display", "Bodoni Moda", "Newsreader", Georgia, serif;
+  font-size: clamp(17px, 2.2vw, 30px);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.22;
+  text-align: center;
+}
+
+@keyframes indicaSplashChatIn {
+  from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes indicaSplashChatFade {
+  to { opacity: 0; transform: translate(-50%, -53%) scale(0.98); }
+}
+
+/* Lightweight photo montage reveal: preloaded quietly at opacity 0, expands after split rejoin */
+.indica-splash-montage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  overflow: hidden;
+  transform: scale(0.4, 0.22);
+  transform-origin: center;
+  border-radius: 24px;
+  opacity: 0;
+  background: #0b252a;
+  will-change: transform, border-radius, opacity;
+}
+
+.indica-splash-montage.is-active {
+  animation: indicaMontageAppear 0.35s ease 0.2s forwards,
+    indicaMontageExpand 0.78s cubic-bezier(0.22, 1, 0.36, 1) 2.02s forwards;
+}
+
+.indica-splash-montage-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+  opacity: 1;
+}
+
+.indica-splash-montage-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, rgba(7, 27, 30, 0.05), rgba(7, 27, 30, 0.22));
+}
+
+@keyframes indicaMontageAppear {
+  to { opacity: 1; }
+}
+
+@keyframes indicaMontageExpand {
+  from { transform: scale(0.4, 0.22); border-radius: 24px; }
+  to { transform: scale(1); border-radius: 0; }
+}
+
+@keyframes indicaSplashLetterContrast {
+  from { color: #0b252a; text-shadow: none; }
+  to { color: #ffffff; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.3); }
+}
+
+@media (max-width: 640px) {
+  .indica-splash-split-word {
+    font-size: clamp(44px, 15vw, 68px);
+    letter-spacing: -0.045em;
+  }
+
+  .indica-splash-chat-card {
+    width: calc(100vw - 32px);
+    min-height: 112px;
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+
+  .indica-splash-chat-tagline {
+    max-width: 100%;
+    font-size: clamp(16px, 4.8vw, 21px);
+    line-height: 1.28;
+  }
+
+  .indica-splash-montage {
+    grid-template: repeat(5, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+    transform: scale(0.72, 0.22);
+    border-radius: 20px;
   }
 }
