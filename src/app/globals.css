@@ -10666,7 +10666,15 @@ a {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  animation: launcherEntrance 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: launcherEntrance 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+}
+
+.aesthetic-floating-corner-launcher.is-receded {
+  animation: none;
+  opacity: 0;
+  transform: translate3d(0, 18px, 0) scale(0.94);
+  pointer-events: none;
 }
 
 .floating-wake-arm-btn {
@@ -10898,13 +10906,200 @@ a {
   user-select: none;
   transform: translateZ(0);
   backface-visibility: hidden;
-  will-change: transform, opacity;
-  animation: liveFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
 }
 
-@keyframes liveFadeIn {
-  from { opacity: 0; transform: scale(0.985) translateZ(0); }
-  to { opacity: 1; transform: scale(1) translateZ(0); }
+.indica-live-aesthetic-wrapper.is-entering {
+  animation: liveSheetEnter 0.44s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.indica-live-aesthetic-wrapper.is-closing {
+  animation: liveSheetExit 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes liveSheetEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0) scale(1.022);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes liveSheetExit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 30px, 0) scale(0.975);
+    filter: blur(5px);
+  }
+}
+
+/* ==========================================================================
+   CHOREOGRAPHED 120 FPS SPATIAL PAGE SWITCHING (LANDING <-> CHAT <-> LIVE)
+   ========================================================================== */
+.page-stage-shell {
+  width: 100%;
+  backface-visibility: hidden;
+  transform-origin: center top;
+  transition: transform 0.44s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.38s ease, filter 0.38s ease, border-radius 0.4s ease;
+}
+
+.page-stage-shell.is-landing-stage {
+  min-height: 100dvh;
+}
+
+.page-stage-shell.is-workspace-stage {
+  height: 100dvh;
+  overflow: hidden;
+  transform-origin: center center;
+  transition: transform 0.44s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.38s ease, filter 0.38s ease, border-radius 0.4s ease;
+}
+
+.page-stage-shell.is-landing-stage > .editorial-page > .floating-capsule-nav-wrapper,
+.page-stage-shell.is-landing-stage > .editorial-page > section,
+.page-stage-shell.is-landing-stage > .editorial-page > footer {
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.36s ease, filter 0.36s ease;
+}
+
+.page-stage-shell.is-landing-stage.stage-to-workspace-exit > .editorial-page > .floating-capsule-nav-wrapper {
+  transform: translate3d(0, -24px, 0) scale(0.98) !important;
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.page-stage-shell.is-landing-stage.stage-to-workspace-exit > .editorial-page > section,
+.page-stage-shell.is-landing-stage.stage-to-workspace-exit > .editorial-page > footer {
+  will-change: transform, opacity, filter;
+  animation: stageShiftOutLeft 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+.page-stage-shell.is-workspace-stage.stage-to-workspace-enter {
+  will-change: transform, opacity, filter;
+  animation: stageShiftInRight 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.page-stage-shell.is-workspace-stage.stage-to-landing-exit {
+  will-change: transform, opacity, filter;
+  animation: stageShiftOutRight 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+.page-stage-shell.is-landing-stage.stage-to-landing-enter > .editorial-page > .floating-capsule-nav-wrapper {
+  animation: navDropIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.page-stage-shell.is-landing-stage.stage-to-landing-enter > .editorial-page > section,
+.page-stage-shell.is-landing-stage.stage-to-landing-enter > .editorial-page > footer {
+  will-change: transform, opacity, filter;
+  animation: stageShiftInLeft 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.page-stage-shell.is-workspace-stage.stage-receded-for-live {
+  will-change: transform, opacity, filter;
+  transform: translate3d(0, -14px, 0) scale(0.962);
+  opacity: 0.36;
+  filter: blur(6px);
+  border-radius: 20px;
+  pointer-events: none;
+}
+
+.page-stage-shell.is-landing-stage.stage-receded-for-live > .editorial-page > .floating-capsule-nav-wrapper {
+  transform: translate3d(0, -16px, 0) scale(0.985) !important;
+  opacity: 0.22 !important;
+  pointer-events: none;
+}
+
+.page-stage-shell.is-landing-stage.stage-receded-for-live > .editorial-page > section,
+.page-stage-shell.is-landing-stage.stage-receded-for-live > .editorial-page > footer {
+  transform: scale(0.985);
+  opacity: 0.36;
+  filter: blur(5px);
+  pointer-events: none;
+}
+
+@keyframes navDropIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes stageShiftOutLeft {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0) scale(0.975);
+    filter: blur(5px);
+  }
+}
+
+@keyframes stageShiftInRight {
+  from {
+    opacity: 0;
+    transform: translate3d(48px, 0, 0) scale(0.98);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes stageShiftOutRight {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(44px, 0, 0) scale(0.975);
+    filter: blur(5px);
+  }
+}
+
+@keyframes stageShiftInLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0) scale(0.982);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-stage-shell,
+  .indica-live-aesthetic-wrapper.is-entering,
+  .indica-live-aesthetic-wrapper.is-closing {
+    animation: none !important;
+    transition: opacity 0.15s ease !important;
+    transform: none !important;
+    filter: none !important;
+  }
 }
 
 /* Single Uniform Subtle Mud-Gold Warmth — zero two-tone concentric rings */

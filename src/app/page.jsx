@@ -18,14 +18,70 @@ export default function HomePage() {
     const [showSplash, setShowSplash] = useState(true);
     const [splashKey, setSplashKey] = useState(0);
     const [currentView, setCurrentView] = useState("workspace");
+    const [viewTransition, setViewTransition] = useState("idle");
     const [isLiveOpen, setIsLiveOpen] = useState(false);
+    const [liveStagePhase, setLiveStagePhase] = useState("closed"); // 'closed' | 'opening' | 'open' | 'closing'
     const [isWorkspaceMicActive, setIsWorkspaceMicActive] = useState(false);
     const prevAuthRef = useRef(null);
+    const viewTimerRef = useRef(null);
+    const viewSettleTimerRef = useRef(null);
+    const liveTimerRef = useRef(null);
+
+    const clearViewTimers = useCallback(() => {
+        if (viewTimerRef.current) {
+            clearTimeout(viewTimerRef.current);
+            viewTimerRef.current = null;
+        }
+        if (viewSettleTimerRef.current) {
+            clearTimeout(viewSettleTimerRef.current);
+            viewSettleTimerRef.current = null;
+        }
+    }, []);
+
+    const clearLiveTimers = useCallback(() => {
+        if (liveTimerRef.current) {
+            clearTimeout(liveTimerRef.current);
+            liveTimerRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            clearViewTimers();
+            clearLiveTimers();
+        };
+    }, [clearViewTimers, clearLiveTimers]);
+
+    const switchViewSmoothly = useCallback((targetView, beforeSwap) => {
+        clearViewTimers();
+        if (currentView === targetView) {
+            if (beforeSwap) beforeSwap();
+            return;
+        }
+        const exitPhase = targetView === "workspace" ? "to-workspace-exit" : "to-landing-exit";
+        const enterPhase = targetView === "workspace" ? "to-workspace-enter" : "to-landing-enter";
+        setViewTransition(exitPhase);
+
+        viewTimerRef.current = setTimeout(() => {
+            if (beforeSwap) beforeSwap();
+            setCurrentView(targetView);
+            if (typeof window !== "undefined") {
+                window.scrollTo({ top: 0, behavior: "instant" });
+            }
+            setViewTransition(enterPhase);
+
+            viewSettleTimerRef.current = setTimeout(() => {
+                setViewTransition("idle");
+            }, 420);
+        }, 230);
+    }, [clearViewTimers, currentView]);
 
     // Trigger the 7-second Indica splash sequence on Login and Logout
     useEffect(() => {
         if (!isInitialized) return;
         if (prevAuthRef.current !== null && prevAuthRef.current !== isAuthenticated) {
+            clearViewTimers();
+            setViewTransition("idle");
             setSplashKey((k) => k + 1);
             setShowSplash(true);
             if (!isAuthenticated) {
@@ -35,14 +91,35 @@ export default function HomePage() {
             }
         }
         prevAuthRef.current = isAuthenticated;
-    }, [isAuthenticated, isInitialized]);
+    }, [isAuthenticated, isInitialized, clearViewTimers]);
+
+    const openLiveWithTransition = useCallback((prompt = "", clearResumeId = false) => {
+        clearLiveTimers();
+        setInitialLivePrompt(prompt);
+        if (clearResumeId) setResumedLiveSessionId(null);
+        setIsLiveOpen(true);
+        setLiveStagePhase("opening");
+        liveTimerRef.current = setTimeout(() => {
+            setLiveStagePhase("open");
+        }, 460);
+    }, [clearLiveTimers]);
+
+    const closeLiveWithTransition = useCallback((afterClose) => {
+        clearLiveTimers();
+        setLiveStagePhase("closing");
+        liveTimerRef.current = setTimeout(() => {
+            setIsLiveOpen(false);
+            setLiveStagePhase("closed");
+            setInitialLivePrompt("");
+            if (afterClose) afterClose();
+        }, 310);
+    }, [clearLiveTimers]);
 
     // Global "Hey Indica" / "Hay Indica" wake-word activation (with optional trailing command)
     const handleWakeWordTrigger = useCallback((transcript, trailingCommand = "") => {
         console.log("Wake word triggered:", transcript, "Trailing:", trailingCommand);
-        setInitialLivePrompt(trailingCommand || "");
-        setIsLiveOpen(true);
-    }, []);
+        openLiveWithTransition(trailingCommand || "", false);
+    }, [openLiveWithTransition]);
 
     const {
         isListeningForWakeWord,
@@ -59,26 +136,23 @@ export default function HomePage() {
     });
 
     const handleLaunchLiveAssistant = useCallback(() => {
-        setInitialLivePrompt("");
-        setResumedLiveSessionId(null);
-        setIsLiveOpen(true);
-    }, []);
+        openLiveWithTransition("", true);
+    }, [openLiveWithTransition]);
 
     const handleCloseLiveAssistant = useCallback(() => {
-        setIsLiveOpen(false);
-        setInitialLivePrompt("");
-    }, []);
+        closeLiveWithTransition();
+    }, [closeLiveWithTransition]);
 
     const handleEndCallToChat = useCallback((sessionId) => {
-        setIsLiveOpen(false);
-        setInitialLivePrompt("");
-        if (isAuthenticated) {
-            setCurrentView("workspace");
-            if (sessionId) {
-                setResumedLiveSessionId(sessionId);
+        closeLiveWithTransition(() => {
+            if (isAuthenticated) {
+                setCurrentView("workspace");
+                if (sessionId) {
+                    setResumedLiveSessionId(sessionId);
+                }
             }
-        }
-    }, [isAuthenticated]);
+        });
+    }, [closeLiveWithTransition, isAuthenticated]);
 
     // If user is NOT authenticated with Google, clicking any app launch prompt opens Google Sign-In
     const handleLaunchApp = useCallback((query, language) => {
@@ -86,34 +160,46 @@ export default function HomePage() {
             openAuthModal();
             return;
         }
-        setInitialLaunchQuery(query);
-        setInitialLaunchLang(language);
-        setCurrentView("workspace");
-    }, [isAuthenticated, openAuthModal]);
+        switchViewSmoothly("workspace", () => {
+            setInitialLaunchQuery(query);
+            setInitialLaunchLang(language);
+        });
+    }, [isAuthenticated, openAuthModal, switchViewSmoothly]);
 
     const handleOpenInWorkspace = useCallback((query, language) => {
-        setIsLiveOpen(false);
-        setInitialLivePrompt("");
-        if (!isAuthenticated) {
-            openAuthModal();
-            return;
-        }
-        setInitialLaunchQuery(query);
-        setInitialLaunchLang(language);
-        setCurrentView("workspace");
-    }, [isAuthenticated, openAuthModal]);
+        closeLiveWithTransition(() => {
+            if (!isAuthenticated) {
+                openAuthModal();
+                return;
+            }
+            switchViewSmoothly("workspace", () => {
+                setInitialLaunchQuery(query);
+                setInitialLaunchLang(language);
+            });
+        });
+    }, [closeLiveWithTransition, isAuthenticated, openAuthModal, switchViewSmoothly]);
 
     const handleSplashComplete = useCallback(() => {
         setShowSplash(false);
     }, []);
 
     const handleReturnHome = useCallback(() => {
-        setInitialLaunchQuery(undefined);
-        setInitialLaunchLang(undefined);
-        setCurrentView("landing");
-    }, []);
+        switchViewSmoothly("landing", () => {
+            setInitialLaunchQuery(undefined);
+            setInitialLaunchLang(undefined);
+        });
+    }, [switchViewSmoothly]);
 
     const isWorkspaceView = isInitialized && isAuthenticated && currentView === "workspace";
+    const isLiveActiveOverlay = liveStagePhase === "opening" || liveStagePhase === "open";
+    const stageTransitionClass = [
+        "page-stage-shell",
+        isWorkspaceView ? "is-workspace-stage" : "is-landing-stage",
+        viewTransition !== "idle" ? `stage-${viewTransition}` : "",
+        isLiveActiveOverlay ? "stage-receded-for-live" : "",
+    ]
+        .filter(Boolean)
+        .join(" ");
 
     return (
         <>
@@ -123,7 +209,8 @@ export default function HomePage() {
             {/* Live Voice Assistant Fullscreen Overlay */}
             {isLiveOpen && (
                 <IndicaLiveAssistant
-                    isOpen={isLiveOpen}
+                    isOpen={isLiveOpen && liveStagePhase !== "closing"}
+                    isClosing={liveStagePhase === "closing"}
                     onClose={handleCloseLiveAssistant}
                     onReturnToChat={handleEndCallToChat}
                     initialLanguage={initialLaunchLang || "auto"}
@@ -132,49 +219,50 @@ export default function HomePage() {
                 />
             )}
 
-            {/* 1. Authenticated users in workspace view go straight to SearchWorkspace */}
-            {isWorkspaceView ? (
-                <SearchWorkspace
-                    initialQuery={initialLaunchQuery}
-                    initialLanguage={initialLaunchLang}
-                    initialSessionId={resumedLiveSessionId}
-                    onReturnHome={handleReturnHome}
-                    onLaunchLiveAssistant={handleLaunchLiveAssistant}
-                    onMicStateChange={setIsWorkspaceMicActive}
-                    wakeSupported={wakeModeSupported}
-                    isWakeListening={isListeningForWakeWord}
-                    wakeNeedsTapToArm={needsTapToArm}
-                    wakePermissionDenied={permissionDenied}
-                    wakeHearingAudio={isHearingAudio}
-                    onToggleWake={toggleWakeWordListener}
-                />
-            ) : (
-                /* 2. Unauthenticated landing page OR user clicked Home */
-                <IndicaLandingPage
-                    onLaunchApp={handleLaunchApp}
-                    onLaunchLiveAssistant={handleLaunchLiveAssistant}
-                />
-            )}
+            {/* Choreographed Spatial Page Stage (Landing <-> Chat Workspace) */}
+            <div className={stageTransitionClass}>
+                {isWorkspaceView ? (
+                    <SearchWorkspace
+                        initialQuery={initialLaunchQuery}
+                        initialLanguage={initialLaunchLang}
+                        initialSessionId={resumedLiveSessionId}
+                        onReturnHome={handleReturnHome}
+                        onLaunchLiveAssistant={handleLaunchLiveAssistant}
+                        onMicStateChange={setIsWorkspaceMicActive}
+                        wakeSupported={wakeModeSupported}
+                        isWakeListening={isListeningForWakeWord}
+                        wakeNeedsTapToArm={needsTapToArm}
+                        wakePermissionDenied={permissionDenied}
+                        wakeHearingAudio={isHearingAudio}
+                        onToggleWake={toggleWakeWordListener}
+                    />
+                ) : (
+                    <IndicaLandingPage
+                        onLaunchApp={handleLaunchApp}
+                        onLaunchLiveAssistant={handleLaunchLiveAssistant}
+                    />
+                )}
+            </div>
 
-            {/* Single Unified Floating Voice Assistant Launcher + Hay Indica Wake Toggle */}
-            {!isLiveOpen && (
-                <FloatingVoiceLauncher
-                    isListening={isListeningForWakeWord}
-                    isTriggered={wakeWordDetected}
-                    wakeSupported={wakeModeSupported && !isWorkspaceView}
-                    needsTapToArm={needsTapToArm}
-                    permissionDenied={permissionDenied}
-                    isHearingAudio={isHearingAudio}
-                    lastHeardSnippet={lastHeardSnippet}
-                    onToggleWake={toggleWakeWordListener}
-                    onLaunch={handleLaunchLiveAssistant}
-                />
-            )}
+            {/* Single Unified Floating Live with Indica Launcher + Hay Indica Wake Toggle */}
+            <FloatingVoiceLauncher
+                isHidden={isLiveActiveOverlay || viewTransition === "to-workspace-exit" || viewTransition === "to-landing-exit"}
+                isListening={isListeningForWakeWord}
+                isTriggered={wakeWordDetected}
+                wakeSupported={wakeModeSupported && !isWorkspaceView}
+                needsTapToArm={needsTapToArm}
+                permissionDenied={permissionDenied}
+                isHearingAudio={isHearingAudio}
+                lastHeardSnippet={lastHeardSnippet}
+                onToggleWake={toggleWakeWordListener}
+                onLaunch={handleLaunchLiveAssistant}
+            />
         </>
     );
 }
 
 function FloatingVoiceLauncher({
+    isHidden,
     isListening,
     isTriggered,
     wakeSupported,
@@ -186,7 +274,7 @@ function FloatingVoiceLauncher({
     onLaunch,
 }) {
     return (
-        <div className="aesthetic-floating-corner-launcher">
+        <div className={`aesthetic-floating-corner-launcher ${isHidden ? "is-receded" : ""}`}>
             {lastHeardSnippet && (
                 <div className="floating-heard-toast" role="status">
                     Heard: &ldquo;{lastHeardSnippet}&rdquo;
@@ -228,8 +316,8 @@ function FloatingVoiceLauncher({
                 onClick={onLaunch}
                 title={
                     isListening
-                        ? "Say 'Hay Indica' anytime or click to talk"
-                        : "Click to talk to Indica Voice Assistant"
+                        ? "Say 'Hay Indica' anytime or click to open Live with Indica"
+                        : "Click to start Live with Indica"
                 }
             >
                 <div className="floating-mic-circle">
@@ -238,7 +326,7 @@ function FloatingVoiceLauncher({
                 </div>
                 <div className="floating-launcher-content">
                     <span className="launcher-text">
-                        {isTriggered ? "Launching Indica..." : "Talk to Indica"}
+                        {isTriggered ? "Launching Live..." : "Live with Indica"}
                     </span>
                     <span className="launcher-wake-hint">
                         <span className={`wake-hint-dot ${isListening ? "online" : "ready"}`} />

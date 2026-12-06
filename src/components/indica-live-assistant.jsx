@@ -509,6 +509,7 @@ function IndicaAcousticVisualizer({
 
 export function IndicaLiveAssistant({
     isOpen = true,
+    isClosing = false,
     onClose,
     initialLanguage = "auto",
     initialPrompt = "",
@@ -1592,7 +1593,7 @@ export function IndicaLiveAssistant({
     // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
     useEffect(() => {
         let timer = null;
-        if (isOpen) {
+        if (isOpen && !isClosing) {
             initialPromptHandledRef.current = false;
             initAudioContext();
 
@@ -1634,7 +1635,7 @@ export function IndicaLiveAssistant({
                 micStreamRef.current = null;
             }
         };
-    }, [isOpen, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer, processUserSpokenTurn]);
+    }, [isOpen, isClosing, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer, processUserSpokenTurn]);
 
     const handleSelectLanguage = (code) => {
         setSelectedLanguage(code);
@@ -1736,7 +1737,7 @@ export function IndicaLiveAssistant({
         }
     };
 
-    if (!isOpen) return null;
+    if (!isOpen && !isClosing) return null;
 
     const activeLangCode = detectedLangCode || (selectedLanguage === "auto" ? "hi" : selectedLanguage);
     const activeVoiceLabel = selectedLanguage === "auto" && detectedLangCode
@@ -1777,7 +1778,7 @@ export function IndicaLiveAssistant({
     const hasDialogueContent = conversationHistory.length > 0 || Boolean(currentUserText);
 
     return (
-        <div className="indica-live-aesthetic-wrapper">
+        <div className={`indica-live-aesthetic-wrapper ${isClosing ? "is-closing" : "is-entering"}`}>
             {/* Single Smooth Seamless Warm White + Light Mud-Yellow Backdrop */}
             <div className="indica-live-ambient-backdrop" />
 
