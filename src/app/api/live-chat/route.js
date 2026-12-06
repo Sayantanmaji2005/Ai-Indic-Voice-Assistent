@@ -1,28 +1,57 @@
 import { NextResponse } from "next/server";
-import { detectLanguage, languageByCode } from "@/lib/languages";
+import { analyzeLanguageSignals, cleanVoiceTranscript, detectLanguage, languageByCode } from "@/lib/languages";
 import { TavilySearchProvider } from "@/lib/search/providers";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
+import {
+    buildLiveBrainSystemPrompt,
+    buildWorkingMemoryContext,
+    detectCorrectionOrMemoryIntent,
+    parseCognitiveBrainOutput,
+} from "@/lib/live-brain";
 
 // Casual greetings and identity inquiries that must respond immediately without web search delay
 const CASUAL_OR_IDENTITY_QUERY = /^(?:(?:hello|hi|hey|hallo|namaste|namaskar|kemon\s+acho|kemon\s+achen|kaise\s+ho|kya\s+haal|tumi\s+ke|aap\s+kaun\s+ho|tum\s+kaun\s+ho|who\s+are\s+you|what\s+is\s+your\s+name|apnar\s+naam\s+ki|tomar\s+naam\s+ki|kya\s+naam\s+hai|shunte\s+pachho|sun\s+rahe\s+ho|good\s+morning|good\s+evening|good\s+night|shuvo\s+sokal|suprabhat|thanks|thank\s+you|dhanyawad|dhonnobad|how\s+are\s+you|what\s+can\s+you\s+do|ki\s+korte\s+paro|kya\s+kar\s+sakte\s+ho|bhalo\s+achi|theek\s+hoon|aur\s+batao|bolun|shunun)\b)/i;
 
-// Strict indicators that actually require real-time web grounding
-const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|match|vs|stock|sensex|nifty|gold\s+price|petrol|diesel|breaking\s+news|today's\s+news|latest\s+news|current\s+price|exchange\s+rate|cricket|election|who\s+won|president\s+of|prime\s+minister\s+of)\b)|(?:\b(?:আবহাওয়া|তাপমাত্রা|আজকের\s+খবর|সোনার\s+দাম|বর্তমান\s+প্রধানমন্ত্রী|বর্তমান\s+রাষ্ট্রপতি)\b)|(?:\b(?:मौसम|तापमान|आज\s+की\s+ताज़ा\s+खबर|सोने\s+का\s+भाव|पेट्रोल\s+का\s+दाम|वर्तमान\s+प्रधानमंत्री|वर्तमान\s+राष्ट्रपति)\b)/i;
+// Indicators that genuinely require real-time web grounding (English, Hindi, Bengali + Romanized Hinglish/Banglish)
+const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|match|vs|stock|sensex|nifty|gold\s+price|gold\s+rate|silver\s+price|petrol|diesel|breaking\s+news|today's\s+news|latest\s+news|current\s+price|exchange\s+rate|cricket|ipl|election|who\s+won|president\s+of|prime\s+minister\s+of|chief\s+minister|mausam|taaza\s+khabar|aaj\s+ka\s+mausam|aaj\s+ki\s+khabar|sona\s+ka\s+bhav|ajker\s+weather|ajker\s+khobor|abohawa|sonar\s+dam|train\s+status|live\s+score|bitcoin|crypto)\b)|(?:আবহাওয়া|আবহাওয়া|তাপমাত্রা|আজকের\s+খবর|সোনার\s+দাম|বর্তমান\s+প্রধানমন্ত্রী|বর্তমান\s+রাষ্ট্রপতি|আজকের\s+আবহাওয়া)|(?:मौसम|तापमान|आज\s+की\s+ताज़ा\s+खबर|ताज़ा\s+खबर|सोने\s+का\s+भाव|पेट्रोल\s+का\s+दाम|वर्तमान\s+प्रधानमंत्री|वर्तमान\s+राष्ट्रपति|लाइव\s+स्कोर)/i;
+
+function resolveScriptAnchorLanguage(text, currentLang) {
+    if (!text) return currentLang;
+    if (/[\u0980-\u09FF]/.test(text)) return "bn";
+    if (/[\u0900-\u097F]/.test(text)) {
+        if (text.includes("आहे") || text.includes("नाही") || text.includes("काय") || text.includes("कसा") || text.includes("तुम्ही")) {
+            return "mr";
+        }
+        return currentLang === "bho" ? "bho" : "hi";
+    }
+    if (/[\u0B80-\u0BFF]/.test(text)) return "ta";
+    if (/[\u0C00-\u0C7F]/.test(text)) return "te";
+    if (/[\u0A80-\u0AFF]/.test(text)) return "gu";
+    if (/[\u0C80-\u0CFF]/.test(text)) return "kn";
+    if (/[\u0D00-\u0D7F]/.test(text)) return "ml";
+    if (/[\u0A00-\u0A7F]/.test(text)) return "pa";
+    if (/[\u0B00-\u0B7F]/.test(text)) return "or";
+    if (/[\u0600-\u06FF]/.test(text)) return "ur";
+    return currentLang;
+}
 
 export async function POST(request) {
     try {
+        const body = await request.json();
+        const rawInput = body.message || body.query || "";
         const {
-            message,
             history = [],
             language = "auto",
+            lastDetectedLanguage = "en",
+            memoryNotes = [],
             clientTime = "",
             clientTimezone = "",
             userName = "",
             userFirstName = "",
             userEmail = "",
-        } = await request.json();
+        } = body;
 
-        if (!message || !message.trim()) {
+        if (!rawInput || !String(rawInput).trim()) {
             return NextResponse.json(
                 { success: false, message: "No input message provided" },
                 { status: 400 }
@@ -32,9 +61,10 @@ export async function POST(request) {
         const groqKey = process.env.GROQ_API_KEY;
         const openAiKey = process.env.OPENAI_API_KEY;
 
-        // 1. Precise Initial Language Detection & Dedicated AI Voice Agent Resolution
-        const cleanMsg = message.trim();
-        const detectedLang = detectLanguage(cleanMsg, language);
+        // 1. Acoustic Transcript Normalization + Weighted Multi-Signal Language Detection
+        const cleanMsg = cleanVoiceTranscript(String(rawInput)) || String(rawInput).trim();
+        const langSignal = analyzeLanguageSignals(cleanMsg, language, lastDetectedLanguage || "en");
+        const detectedLang = langSignal.language;
         let resolvedLang = (language && language !== "auto") ? language : detectedLang;
         let langInfo = languageByCode(resolvedLang);
         let agent = getVoiceAgentForLanguage(resolvedLang);
@@ -49,7 +79,7 @@ export async function POST(request) {
         if (isFactualQuery) {
             try {
                 const searchPromise = (new TavilySearchProvider()).searchWithImages(cleanMsg, "ai");
-                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Search timeout")), 1200));
+                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Search timeout")), 1350));
                 const searchResult = await Promise.race([searchPromise, timeoutPromise]);
                 if (searchResult && Array.isArray(searchResult.sources) && searchResult.sources.length > 0) {
                     searchSources = searchResult.sources.slice(0, 3);
@@ -73,116 +103,99 @@ export async function POST(request) {
         const fullUserName = String(userName || cleanName || "").trim();
         const isFirstTurn = !Array.isArray(history) || history.length === 0;
 
-        const personalizationDirective = cleanName
-            ? isFirstTurn
-                ? `
-========================================================================
-PERSONALIZED ACCOUNT MEMORY & FIRST-TURN ADDRESSING (MANDATORY)
-========================================================================
-- Signed-in User Memory: Name = "${fullUserName}", First Name = "${cleanName}"${userEmail ? `, Account Email = "${userEmail}"` : ""}.
-- THIS IS THE FIRST TURN OF THIS CONVERSATION:
-  • You MUST begin your reply by warmly addressing "${cleanName}" by name right at the start (e.g. "Hey ${cleanName}, ..." in English, "नमस्ते ${cleanName}, ..." in Hindi, "নমস্কার ${cleanName}, ..." or "হ্যালো ${cleanName}, ..." in Bengali, or warmly in the user's detected language), and then immediately flow into the clear, direct answer or warm greeting.
-  • Never forget their identity — if they ask who they are or what their name is, answer "${fullUserName}" naturally.`
-                : `
-========================================================================
-SIGNED-IN USER ACCOUNT MEMORY
-========================================================================
-- You are continuing a live conversation with "${fullUserName}" (First name: "${cleanName}"${userEmail ? `, Email: "${userEmail}"` : ""}).
-- Remember their name naturally if they refer to themselves or ask what their name is; address them by name occasionally when warm and natural without repeating it mechanically every turn.`
-            : "";
+        // 3. Full Session + Persistent Long-Term Memory Context
+        const {
+            earlierSummaryLines,
+            recentTurns,
+            persistentNotes,
+        } = buildWorkingMemoryContext(history, memoryNotes);
 
-        // 3. Dedicated Language AI Agent System Prompt
-        const systemPrompt = `You are INDICA, an ultra-intelligent, deeply knowledgeable, articulate, and warm conversational AI companion.
-YOUR ONLY IDENTITY IS INDICA.
-CURRENT LOCAL DATE & TIME: ${resolvedNowStr}. If the user asks for the current time, date, or day, state this directly and naturally.
-${personalizationDirective}
+        const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
 
-========================================================================
-NATURAL, VARIED & HUMAN-LIKE CONVERSATION DIRECTIVE (CRITICAL)
-========================================================================
-- NEVER follow a fixed repetitive template across conversations or turns!
-- Every reply must feel fresh, spontaneous, context-aware, and uniquely phrased like a smart human friend — NOT a customer-support bot.
-- If the user greets (e.g., "Hello", "Hi Indica", "Namaste", "Kemon acho"):
-  Reply warmly and naturally in your own fresh words (for example asking how their day is going or what they feel like talking about today). NEVER tack on robotic lines like "Do you have any other questions on this?" to a greeting!
-- If the user asks ANY question or prompt (science, history, facts, code, advice, stories):
-  JUMP STRAIGHT INTO THE ACCURATE, INTELLIGENT ANSWER${cleanName && isFirstTurn ? ` right after warmly addressing ${cleanName} by name at the start` : ""}.
-  DO NOT introduce yourself unless explicitly asked who you are.
-- Response Length: Typically 2 to 3 crisp, natural spoken sentences (adapt length naturally to the question).
-- Dynamic Endings (NO REPETITION):
-  • Vary how you end every response based on the actual topic!
-  • Only ask a follow-up question when it genuinely fits — and make it SPECIFIC to what they just asked (e.g., asking if they want a code example, local travel tips, deeper details, etc.) OR end naturally with a clean warm statement without forcing a question at all.
-  • STRICTLY FORBIDDEN STOCK PHRASES: NEVER say "Do you have any other questions on this?", "Do you have any other questions?", "Is there anything else I can help you with?", "आर কিছু জানতে চান?", or "क्या कोई और सवाल है आपका?" mechanically!
-- ABSOLUTE NO MARKDOWN: Never use asterisks (*, **), hash tags (#), bullet dashes (-), numbered lists, emojis, brackets ([1]), or links. Speak pure natural prose.
+        const systemPrompt = buildLiveBrainSystemPrompt({
+            resolvedLang,
+            resolvedNowStr,
+            fullUserName,
+            cleanName,
+            userEmail,
+            isFirstTurn,
+            persistentNotes,
+            earlierSummaryLines,
+            sourceContext,
+            preferredLanguage: language,
+            hasMemoryOrCorrectionIntent,
+        });
 
-========================================================================
-AUTHENTIC INDIC LANGUAGE FIDELITY (STRICT)
-========================================================================
-The user's spoken language has been identified as: ${langInfo.label} (${langInfo.nativeLabel}, code: "${resolvedLang}").
-- If Bengali: Respond 100% in natural, fluent, sweet Bengali (বাংলা লিপি).
-- If Hindi: Respond 100% in confident, natural, fluent Hindi (हिन्दी).
-- If Marathi: Respond 100% in pure authentic Marathi (मराठी).
-- If Tamil / Telugu / Gujarati / Punjabi / Kannada / Malayalam / Odia: Respond authentically in that tongue.
-- If English: Respond in natural, fluent Indian English.
-Do NOT mix languages or switch to English unless user spoke English.
-${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these real-time facts naturally in your spoken answer.` : ""}`;
-
-        // Build conversational messages
         const conversationMessages = [
             { role: "system", content: systemPrompt },
+            ...recentTurns,
+            { role: "user", content: cleanMsg },
         ];
 
-        // Append recent history for conversational continuity
-        if (Array.isArray(history)) {
-            const recentHistory = history.slice(-4);
-            for (const h of recentHistory) {
-                if (h.role && h.content) {
-                    conversationMessages.push({
-                        role: h.role === "assistant" ? "assistant" : "user",
-                        content: String(h.content).slice(0, 350),
-                    });
-                }
-            }
-        }
+        let rawBrainOutput = "";
 
-        // Add current user message
-        conversationMessages.push({ role: "user", content: message.trim() });
-
-        let replyText = "";
-
-        // 4. Try Groq Multilingual Models for ultra-fast, high-intelligence response
+        // 4. Try Groq Ultra-Fast Cognitive Models with JSON structure (automatic fallback if response_format is unsupported)
         if (groqKey) {
             const models = [
                 process.env.GROQ_MODEL,
                 "llama-3.3-70b-versatile",
-                "qwen/qwen3.8-27b",
                 "openai/gpt-oss-120b",
                 "llama-3.1-8b-instant",
+                "qwen/qwen3.8-27b",
                 "allam-2-7b",
             ].filter(Boolean);
 
             for (const model of models) {
                 try {
+                    const useJsonMode = /llama-3\.3|llama-3\.1|gpt-oss/i.test(model);
+                    const payload = {
+                        model,
+                        messages: conversationMessages,
+                        temperature: 0.65,
+                        max_tokens: 340,
+                        ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
+                    };
+
                     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
                         method: "POST",
                         headers: {
                             "Content-Type": "application/json",
                             Authorization: `Bearer ${groqKey}`,
                         },
-                        body: JSON.stringify({
-                            model,
-                            messages: conversationMessages,
-                            temperature: 0.78,
-                            max_tokens: 180,
-                        }),
-                        signal: AbortSignal.timeout(7500),
+                        body: JSON.stringify(payload),
+                        signal: AbortSignal.timeout(8000),
                     });
 
                     if (res.ok) {
                         const data = await res.json();
                         const content = data.choices?.[0]?.message?.content?.trim();
                         if (content) {
-                            replyText = content;
+                            rawBrainOutput = content;
                             break;
+                        }
+                    } else if (useJsonMode) {
+                        // Retry same model cleanly without strict json_object flag
+                        const retryRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                Authorization: `Bearer ${groqKey}`,
+                            },
+                            body: JSON.stringify({
+                                model,
+                                messages: conversationMessages,
+                                temperature: 0.65,
+                                max_tokens: 340,
+                            }),
+                            signal: AbortSignal.timeout(8000),
+                        });
+                        if (retryRes.ok) {
+                            const retryData = await retryRes.json();
+                            const content = retryData.choices?.[0]?.message?.content?.trim();
+                            if (content) {
+                                rawBrainOutput = content;
+                                break;
+                            }
                         }
                     }
                 } catch (e) {
@@ -192,7 +205,7 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
         }
 
         // 5. Fallback to OpenAI if Groq unavailable
-        if (!replyText && openAiKey) {
+        if (!rawBrainOutput && openAiKey) {
             try {
                 const res = await fetch("https://api.openai.com/v1/chat/completions", {
                     method: "POST",
@@ -203,64 +216,49 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
                     body: JSON.stringify({
                         model: process.env.OPENAI_MODEL || "gpt-4o-mini",
                         messages: conversationMessages,
-                        temperature: 0.75,
-                        max_tokens: 160,
+                        temperature: 0.65,
+                        max_tokens: 320,
+                        response_format: { type: "json_object" },
                     }),
                     signal: AbortSignal.timeout(8000),
                 });
 
                 if (res.ok) {
                     const data = await res.json();
-                    replyText = data.choices?.[0]?.message?.content?.trim() || "";
+                    rawBrainOutput = data.choices?.[0]?.message?.content?.trim() || "";
                 }
             } catch (e) {
                 console.warn("OpenAI live chat notice:", e);
             }
         }
 
-        // 6. Graceful dedicated agent fallbacks
+        // 6. Parse Structured Cognitive Brain Output (Reply + Rewritten Query + Memory Updates + Correction)
+        const parsedBrain = parseCognitiveBrainOutput(rawBrainOutput, resolvedLang, cleanMsg);
+        let replyText = parsedBrain.reply;
+        const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
+        const memoryUpdates = parsedBrain.memoryUpdates || [];
+        const correctionApplied = parsedBrain.correctionApplied || "";
+
         if (!replyText) {
             replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
         }
 
-        // Clean any residual markdown artifacts
-        replyText = replyText
-            .replace(/[*#_~`]/g, "")
-            .replace(/\[\d+\]/g, "")
-            .replace(/\s+/g, " ")
-            .trim();
-
-        // 7. Dynamically anchor final language & agent to the actual script of replyText
-        if (/[\u0980-\u09FF]/.test(replyText)) {
-            resolvedLang = "bn";
-        } else if (/[\u0900-\u097F]/.test(replyText)) {
-            if (replyText.includes("आहे") || replyText.includes("नाही") || replyText.includes("काय") || replyText.includes("कसा")) {
-                resolvedLang = "mr";
-            } else {
-                resolvedLang = "hi";
-            }
-        } else if (/[\u0B80-\u0BFF]/.test(replyText)) {
-            resolvedLang = "ta";
-        } else if (/[\u0C00-\u0C7F]/.test(replyText)) {
-            resolvedLang = "te";
-        } else if (/[\u0A80-\u0AFF]/.test(replyText)) {
-            resolvedLang = "gu";
-        } else if (/[\u0C80-\u0CFF]/.test(replyText)) {
-            resolvedLang = "kn";
-        } else if (/[\u0D00-\u0D7F]/.test(replyText)) {
-            resolvedLang = "ml";
-        } else if (/[\u0A00-\u0A7F]/.test(replyText)) {
-            resolvedLang = "pa";
-        } else if (/[\u0B00-\u0B7F]/.test(replyText)) {
-            resolvedLang = "or";
+        // 7. Dynamically anchor final language & voice agent to brain detection + actual reply script
+        if (language === "auto" && parsedBrain.detectedLanguage && parsedBrain.detectedLanguage !== "auto") {
+            resolvedLang = parsedBrain.detectedLanguage;
         }
+        resolvedLang = resolveScriptAnchorLanguage(replyText, resolvedLang);
         agent = getVoiceAgentForLanguage(resolvedLang);
 
         return NextResponse.json({
             success: true,
             reply: replyText,
+            answer: replyText,
+            rewrittenUser,
             language: resolvedLang,
-            detectedLanguage: detectedLang,
+            detectedLanguage: language === "auto" ? resolvedLang : detectedLang,
+            correctionApplied,
+            memoryUpdates,
             agent: {
                 id: agent.id,
                 name: agent.name,
@@ -270,7 +268,7 @@ ${sourceContext ? `\nFACTS FROM REAL-TIME SEARCH:\n${sourceContext}\nUse these r
                 avatarColor: agent.avatarColor,
                 neuralVoice: agent.neuralVoice,
             },
-            query: message,
+            query: cleanMsg,
             sources: searchSources.map((s) => ({
                 id: s.id,
                 title: s.title,

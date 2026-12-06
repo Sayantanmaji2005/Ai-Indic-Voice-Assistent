@@ -1,5 +1,6 @@
 "use client";
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { mergeMemoryNotes } from "@/lib/live-brain";
 
 const AuthContext = createContext(undefined);
 const STORAGE_KEY_USER = "indica_user_session";
@@ -339,11 +340,17 @@ export function AuthProvider({ children }) {
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [history, setHistory] = useState([]);
     const historyRef = useRef([]);
+    const [brainNotes, setBrainNotes] = useState([]);
+    const brainNotesRef = useRef([]);
     const [authError, setAuthError] = useState(null);
 
     useEffect(() => {
         historyRef.current = history;
     }, [history]);
+
+    useEffect(() => {
+        brainNotesRef.current = brainNotes;
+    }, [brainNotes]);
 
     // 1. Initialize user session on mount
     useEffect(() => {
@@ -386,18 +393,60 @@ export function AuthProvider({ children }) {
         }
     }, []);
 
-    // 1.5 Persistent Per-Account Name Memory for Personalized Greetings & Recall
+    // 1.5 Persistent Per-Account Name & Brain Fact Memory for Long-Term Recall & Self-Correction
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const memKey = getAccountMemoryKey(user);
+        try {
+            const savedRaw = localStorage.getItem(memKey);
+            const parsed = savedRaw ? JSON.parse(savedRaw) : null;
+            const loadedNotes = Array.isArray(parsed?.brainNotes) ? parsed.brainNotes.filter(Boolean).slice(-40) : [];
+            brainNotesRef.current = loadedNotes;
+            setBrainNotes(loadedNotes);
+        } catch {
+            brainNotesRef.current = [];
+            setBrainNotes([]);
+        }
+    }, [user?.email, user?.name, user?.id, user]);
+
+    const saveBrainMemoryNotes = useCallback((incomingNotes = []) => {
+        if (!Array.isArray(incomingNotes) || incomingNotes.length === 0) return;
+        const nextNotes = mergeMemoryNotes(brainNotesRef.current || [], incomingNotes, 40);
+        brainNotesRef.current = nextNotes;
+        setBrainNotes(nextNotes);
+
+        if (typeof window === "undefined") return;
+        try {
+            const memKey = getAccountMemoryKey(user);
+            const resolvedName = resolveAccountDisplayName(user);
+            const firstName = extractFirstName(resolvedName);
+            const payload = {
+                userName: resolvedName || user?.name || "",
+                userFirstName: firstName || resolvedName || "",
+                userEmail: user?.email || "",
+                brainNotes: nextNotes,
+                updatedAt: Date.now(),
+            };
+            localStorage.setItem(memKey, JSON.stringify(payload));
+        } catch {
+            // ignore storage quota errors
+        }
+    }, [user]);
+
     const userMemory = useMemo(() => {
-        if (!user) return null;
+        if (!user) {
+            return brainNotes.length > 0 ? { userName: "", userFirstName: "", userEmail: "", brainNotes } : null;
+        }
         const resolvedName = resolveAccountDisplayName(user);
         const firstName = extractFirstName(resolvedName);
-        if (!resolvedName && !user.email) return null;
+        if (!resolvedName && !user.email && brainNotes.length === 0) return null;
         return {
             userName: resolvedName || user.name || "",
             userFirstName: firstName || resolvedName || "",
             userEmail: user.email || "",
+            brainNotes,
         };
-    }, [user]);
+    }, [user, brainNotes]);
 
     useEffect(() => {
         if (typeof window === "undefined" || !user) return;
@@ -406,10 +455,14 @@ export function AuthProvider({ children }) {
         if (!resolvedName && !user.email) return;
         try {
             const memKey = getAccountMemoryKey(user);
+            const existingRaw = localStorage.getItem(memKey);
+            const existingParsed = existingRaw ? JSON.parse(existingRaw) : null;
+            const existingNotes = Array.isArray(existingParsed?.brainNotes) ? existingParsed.brainNotes : (brainNotesRef.current || []);
             const payload = {
                 userName: resolvedName || user.name || "",
                 userFirstName: firstName || resolvedName || "",
                 userEmail: user.email || "",
+                brainNotes: existingNotes,
                 updatedAt: Date.now(),
             };
             localStorage.setItem(memKey, JSON.stringify(payload));
@@ -862,6 +915,7 @@ export function AuthProvider({ children }) {
             value={{
                 user,
                 userMemory,
+                saveBrainMemoryNotes,
                 isAuthenticated: !!user,
                 isInitialized,
                 isLoading,

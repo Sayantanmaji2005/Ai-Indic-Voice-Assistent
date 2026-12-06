@@ -307,7 +307,7 @@ export class ServerTtsService {
             const voice = NATIVE_INDIC_NEURAL_VOICES[langCode] || NATIVE_INDIC_NEURAL_VOICES.hi;
             const tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            const { audioStream } = await tts.toStream(text, { pitch: "+0Hz", rate: "+5%", volume: "+0%" });
+            const { audioStream } = await tts.toStream(text, { pitch: "+0Hz", rate: "+2%", volume: "+0%" });
             const chunks = [];
             return new Promise((resolve) => {
                 const timeout = setTimeout(() => {

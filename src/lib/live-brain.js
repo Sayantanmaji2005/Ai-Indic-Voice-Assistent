@@ -1,0 +1,285 @@
+import { cleanVoiceTranscript, detectLanguage, languageByCode } from "@/lib/languages";
+
+const MEMORY_STOPWORDS = new Set(["the", "is", "are", "was", "were", "and", "or", "that", "this", "for", "with", "user", "indica"]);
+
+/**
+ * Extracts key salient facts, entities, numbers, names, and user-stated details
+ * from older conversation turns so long live sessions never lose early context.
+ */
+export function buildWorkingMemoryContext(history = [], persistentNotes = []) {
+    const cleanNotes = Array.isArray(persistentNotes)
+        ? persistentNotes.map((n) => String(n || "").trim()).filter(Boolean).slice(-40)
+        : [];
+
+    if (!Array.isArray(history) || history.length === 0) {
+        return {
+            earlierSummaryLines: [],
+            recentTurns: [],
+            persistentNotes: cleanNotes,
+        };
+    }
+
+    // Keep last 18 messages (9 full exchanges) in full detail
+    const RECENT_WINDOW = 18;
+    const recentTurns = history
+        .slice(-RECENT_WINDOW)
+        .filter((h) => h && h.role && h.content)
+        .map((h) => ({
+            role: h.role === "assistant" ? "assistant" : "user",
+            content: String(h.content).trim().slice(0, 1200),
+        }));
+
+    const olderTurns = history.length > RECENT_WINDOW ? history.slice(0, -RECENT_WINDOW) : [];
+    const earlierSummaryLines = [];
+
+    for (const turn of olderTurns) {
+        if (!turn || !turn.content) continue;
+        const txt = String(turn.content).replace(/\s+/g, " ").trim();
+        if (!txt || txt.length < 4) continue;
+        const speaker = turn.role === "assistant" ? "Indica" : "User";
+        // Keep substantive statements cleanly compressed
+        earlierSummaryLines.push(`${speaker}: ${txt.slice(0, 180)}${txt.length > 180 ? "..." : ""}`);
+    }
+
+    return {
+        earlierSummaryLines: earlierSummaryLines.slice(-14),
+        recentTurns,
+        persistentNotes: cleanNotes,
+    };
+}
+
+/**
+ * Deduplicates and merges newly extracted memory facts with saved cross-session notes.
+ * Newer facts automatically supersede closely overlapping older facts (for self-correction!).
+ */
+export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNotes = 40) {
+    const normalizeTokens = (str) =>
+        new Set(
+            String(str || "")
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}\s]/gu, " ")
+                .split(/\s+/)
+                .filter((t) => t.length > 2 && !MEMORY_STOPWORDS.has(t))
+        );
+
+    const existing = Array.isArray(existingNotes)
+        ? existingNotes.map((n) => String(n || "").trim()).filter(Boolean)
+        : [];
+    const incoming = Array.isArray(incomingNotes)
+        ? incomingNotes.map((n) => String(n || "").trim()).filter((n) => n.length >= 4 && n.length <= 220)
+        : [];
+
+    const result = [...existing];
+
+    for (const note of incoming) {
+        const lower = note.toLowerCase();
+        const tokens = normalizeTokens(note);
+
+        // Replace near-duplicate / updated facts (e.g. corrected name, time, preference)
+        const overlapIdx = result.findIndex((prev) => {
+            const prevLower = prev.toLowerCase();
+            if (prevLower === lower) return true;
+            const prevTokens = normalizeTokens(prev);
+            if (tokens.size === 0 || prevTokens.size === 0) return false;
+            let intersection = 0;
+            for (const t of tokens) {
+                if (prevTokens.has(t)) intersection += 1;
+            }
+            const overlapRatio = intersection / Math.min(tokens.size, prevTokens.size);
+            return overlapRatio >= 0.72;
+        });
+
+        if (overlapIdx >= 0) {
+            result.splice(overlapIdx, 1);
+        }
+        result.push(note);
+    }
+
+    return result.slice(-maxNotes);
+}
+
+/**
+ * Checks if user is explicitly asking Indica to remember something or fix an earlier mistake.
+ */
+export function detectCorrectionOrMemoryIntent(text = "") {
+    const clean = String(text || "").trim();
+    const isCorrection = /\b(?:actually|correction|wrong|mistake|galat|nahi\s+woh|nahi\s+wo|bhul|improve|fix\s+that|i\s+meant|mera\s+matlab|amar\s+mane|sudhar|change\s+that|not\s+that)\b|गलत|भूल|सुधार/i.test(clean);
+    const isRememberRequest = /\b(?:remember|yaad\s+rakhna|yaad\s+rakh|mone\s+rekho|mone\s+rakho|note\s+this|save\s+this|don't\s+forget|mat\s+bhulna|bhulo\s+na)\b|याद\s+रख|মনে\s+রেখো/i.test(clean);
+    return { isCorrection, isRememberRequest };
+}
+
+/**
+ * Builds the unified cognitive system prompt for Indica's Live Brain:
+ * 1) Full account + session + earlier-turn memory recall
+ * 2) Speech-to-text phonetic error repair & target-language rewrite (`rewritten_user`)
+ * 3) Self-correction if user or context reveals an earlier slip (`correction_applied`)
+ * 4) Warm, varied, zero-markdown conversational voice response (`reply`)
+ */
+export function buildLiveBrainSystemPrompt({
+    resolvedLang,
+    resolvedNowStr,
+    fullUserName,
+    cleanName,
+    userEmail,
+    isFirstTurn,
+    persistentNotes = [],
+    earlierSummaryLines = [],
+    sourceContext = "",
+    preferredLanguage = "auto",
+    hasMemoryOrCorrectionIntent = { isCorrection: false, isRememberRequest: false },
+}) {
+    const langInfo = languageByCode(resolvedLang);
+
+    const identityMemoryBlock = cleanName
+        ? isFirstTurn
+            ? `- Signed-in User: "${fullUserName}" (First name: "${cleanName}"${userEmail ? `, Email: "${userEmail}"` : ""}).
+- FIRST TURN OF THIS SESSION: Warmly greet or address "${cleanName}" by first name right at the opening (e.g., "Hey ${cleanName}, ...", "नमस्ते ${cleanName}, ...", "হ্যালো ${cleanName}, ..."), then flow smoothly into your answer.`
+            : `- Continuing conversation with "${fullUserName}" (First name: "${cleanName}"${userEmail ? `, Email: "${userEmail}"` : ""}). Use their name naturally when warm, never mechanically every turn.`
+        : "- User is chatting in guest mode; remember any name or detail they tell you during conversation.";
+
+    const persistentMemoryBlock = persistentNotes.length > 0
+        ? `\nLONG-TERM PERSISTENT MEMORY NOTES (FROM PRIOR & CURRENT SESSIONS — NEVER FORGET):\n${persistentNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`
+        : "";
+
+    const earlierSessionBlock = earlierSummaryLines.length > 0
+        ? `\nEARLIER TURNS IN THIS SESSION (COMPRESSED CONTEXT — KEEP ALL DETAILS ACCURATE):\n${earlierSummaryLines.join("\n")}`
+        : "";
+
+    const correctionPriorityNote = hasMemoryOrCorrectionIntent.isCorrection
+        ? "\nURGENT SELF-CORRECTION MODE: The user is correcting something or improving an earlier answer/mishearing. Acknowledge warmly without defensiveness, provide the exact corrected answer, and put the fixed fact into memory_updates and correction_applied."
+        : hasMemoryOrCorrectionIntent.isRememberRequest
+        ? "\nURGENT MEMORY RETENTION MODE: The user explicitly asked you to remember this detail! Confirm clearly and store a crisp standalone sentence in memory_updates."
+        : "";
+
+    const languageRule = preferredLanguage && preferredLanguage !== "auto"
+        ? `User explicitly chose language "${langInfo.label}" (${langInfo.nativeLabel}, code: "${resolvedLang}"). Respond and rewrite smoothly in "${resolvedLang}".`
+        : `Auto-Detect active: Provisional language signal is "${langInfo.label}" (${langInfo.nativeLabel}, code: "${resolvedLang}"). If the user's words are actually another Indian language, Hinglish, Banglish, or English—or if they asked to switch/rewrite in a specific language—detect the TRUE intended language code dynamically.`;
+
+    return `You are INDICA — an ultra-intelligent, warm, perceptive, human-like Indian voice AI companion with persistent memory and self-correcting speech comprehension.
+YOUR ONLY IDENTITY IS INDICA.
+CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
+
+========================================================================
+MEMORY & IDENTITY RECALL
+========================================================================
+${identityMemoryBlock}${persistentMemoryBlock}${earlierSessionBlock}${correctionPriorityNote}
+
+========================================================================
+SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
+========================================================================
+1. VOICE TRANSCRIPT REPAIR ("rewritten_user"):
+   - Speech-to-text often mishears Indian names, Hinglish/Banglish words, or blurred audio (e.g., "in dika"/"indigo" for "Indica", broken spelling, missing punctuation, or wrong script phonetics).
+   - Silently reconstruct what the user ACTUALLY meant from phonetics + conversation context, and rewrite it cleanly in "rewritten_user" in the detected/natural conversation language so the live chat transcript reads smoothly and accurately!
+   - Preserve their exact intent and facts; never invent things they did not mean.
+
+2. TARGET LANGUAGE & CONVERSATIONAL FLOW ("detected_language" & "reply"):
+   - ${languageRule}
+   - Valid language codes: "hi", "bn", "mr", "ta", "te", "gu", "kn", "ml", "pa", "or", "as", "ur", "en", "bho".
+   - If the user asks to rewrite, translate, or speak in another language, switch "detected_language" to that language and deliver both the polished thought and "reply" fluently in that language!
+   - Respond in 100% authentic natural spoken prose for that language:
+     • hi -> natural conversational Hindi (हिन्दी) or crisp Devanagari-friendly phrasing for TTS
+     • bn -> warm, sweet, fluent Bengali (বাংলা)
+     • mr -> polite, natural Marathi (मराठी)
+     • en -> crisp, articulate Indian English
+     • Other Indic languages -> authentic native script & warm colloquial tone
+   - Speak smoothly in 2 to 4 engaging sentences suited for aloud voice playback (expand concisely when detailed memory recall or explanation is needed).
+   - STRICTLY NO MARKDOWN: Never use *, **, #, -, bullets, numbered lists, brackets [1], emojis, or raw URLs in "reply".
+
+3. DYNAMIC VARIETY (NEVER SOUND ROBOTIC):
+   - Never repeat stock closing questions like "Do you have any other questions on this?" or "Is there anything else I can help you with?".
+   - Vary openings and closings naturally; ask a follow-up ONLY if it specifically helps the current topic.
+
+4. SELF-IMPROVEMENT & PERSISTENT MEMORY ("memory_updates" & "correction_applied"):
+   - Whenever the user shares ANY useful fact (their name, city, job/exam/goal, family detail, hobby, schedule, preference, preferred language, or a correction to a previous mistake), record 1-2 short, clear English/native memory bullet strings in "memory_updates" (e.g. "User's exam is on Friday morning", "User prefers replies in warm Hinglish/Hindi").
+   - Only emit "memory_updates" when there is genuine new or updated information to remember (otherwise return []).
+   - If you fixed an ASR mishearing or corrected an earlier mistake, note briefly why in "correction_applied" (otherwise "").
+${sourceContext ? `\nLIVE WEB FACTS (GROUNDING):\n${sourceContext}\nWeave verified current facts naturally into your spoken answer.` : ""}
+
+========================================================================
+OUTPUT FORMAT (STRICT VALID JSON ONLY — NO MARKDOWN CODE FENCES)
+========================================================================
+Return ONLY a single raw JSON object with these exact keys:
+{
+  "rewritten_user": "<clean, fluent, ASR-repaired version of user's message>",
+  "detected_language": "<2-3 letter ISO code like hi, bn, mr, ta, te, gu, kn, ml, pa, or, as, ur, en>",
+  "reply": "<warm, natural, smooth spoken response with zero markdown>",
+  "memory_updates": ["<optional new or corrected user fact to remember permanently>"],
+  "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>"
+}`;
+}
+
+function sanitizeSpokenText(text = "") {
+    return String(text || "")
+        .replace(/[*#_~`]/g, "")
+        .replace(/\[\d+\]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+/**
+ * Safely parses Indica Brain's JSON output with automatic fallback if a fallback model emits raw prose.
+ */
+export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", originalMessage = "") {
+    const cleanedOriginal = cleanVoiceTranscript(originalMessage) || String(originalMessage || "").trim();
+    const fallbackResult = (replyStr) => ({
+        rewrittenUser: cleanedOriginal,
+        detectedLanguage: fallbackLang,
+        reply: sanitizeSpokenText(replyStr),
+        memoryUpdates: [],
+        correctionApplied: "",
+    });
+
+    if (!rawContent || typeof rawContent !== "string") {
+        return fallbackResult("");
+    }
+
+    const trimmed = rawContent.trim();
+    // Strip accidental ```json ... ``` wrappers if any
+    const unfenced = trimmed
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
+    let parsed = null;
+    try {
+        parsed = JSON.parse(unfenced);
+    } catch {
+        const firstBrace = unfenced.indexOf("{");
+        const lastBrace = unfenced.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+            try {
+                parsed = JSON.parse(unfenced.slice(firstBrace, lastBrace + 1));
+            } catch {
+                parsed = null;
+            }
+        }
+    }
+
+    if (parsed && typeof parsed === "object" && typeof parsed.reply === "string" && parsed.reply.trim()) {
+        const reply = sanitizeSpokenText(parsed.reply);
+        const rawRewritten = typeof parsed.rewritten_user === "string" ? parsed.rewritten_user.trim() : "";
+        const rewrittenUser = rawRewritten && rawRewritten.length >= 1 ? rawRewritten : cleanedOriginal;
+
+        let detectedLanguage = typeof parsed.detected_language === "string" ? parsed.detected_language.toLowerCase().trim() : fallbackLang;
+        if (!detectedLanguage || detectedLanguage === "auto") {
+            detectedLanguage = detectLanguage(reply, "auto", fallbackLang);
+        }
+
+        const memoryUpdates = Array.isArray(parsed.memory_updates)
+            ? parsed.memory_updates.map((m) => String(m || "").trim()).filter((m) => m.length >= 4 && m.length <= 220).slice(0, 4)
+            : [];
+
+        const correctionApplied = typeof parsed.correction_applied === "string" ? parsed.correction_applied.trim().slice(0, 180) : "";
+
+        return {
+            rewrittenUser,
+            detectedLanguage,
+            reply,
+            memoryUpdates,
+            correctionApplied,
+        };
+    }
+
+    // Fallback when model returned plain text instead of JSON
+    return fallbackResult(unfenced);
+}

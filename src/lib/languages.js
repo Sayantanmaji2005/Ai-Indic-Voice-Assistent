@@ -39,6 +39,11 @@ const scriptMatchers = [
     { pattern: /\p{Script=Ol_Chiki}/u, defaultLang: "sat", compatible: ["sat"] },
     { pattern: /\p{Script=Meetei_Mayek}/u, defaultLang: "mni", compatible: ["mni"] },
 ];
+export const SUPPORTED_LIVE_LANGUAGE_CODES = [
+    "hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "or", "as", "ur", "en",
+    "bho", "mai", "ne", "sa", "kok",
+];
+
 // Helper to detect Bengali speech phonetics transcribed into Devanagari script by Whisper
 export function isBengaliPhoneticsInDevanagari(text) {
     const bengaliDevanagariMarkers = [
@@ -47,130 +52,256 @@ export function isBengaliPhoneticsInDevanagari(text) {
         "कतो", "कोतो", "केमोन", "कोथाय", "कोनटा", "केनो", "बर्तमान", "खबोर", "खोबोर", "आबहावा", "आबाहावा", "किछु", "एखन",
         "आछे", "आछेन", "होबे", "हवे", "कोरेछे", "कोरेछेन", "कोरछे", "कोरते", "कोरबो", "आमाके", "तोमाके", "काछे", "थाके",
         "बोलो", "बोलुन", "बोलछे", "बोलते", "जानी", "जानते", "जाबो", "नेई", "नाई", "भाबछी", "पाब", "पारबो",
-        "गॉल्पो", "गोल्पो", "भालो", "एकटा", "दूटो", "कोतो गुली", "कतो गुली", "स्टेट आछे", "राज्य आछे", "टाका", "टका", "दाम कतो", "दाम कोतो"
+        "गॉल्पो", "गोल्पो", "भालो", "एकटा", "दूटो", "कोतो गुली", "कतो गुली", "स्टेट आछे", "राज्य आछे", "टाका", "टका", "दाम कतो", "दाम कोतो",
+        "केमन आछो", "केमोन आछेन", "खूब भालो", "आमि", "तुमि", "आपनि", "अपनि", "शोना", "बोलछी",
     ];
     return bengaliDevanagariMarkers.some((w) => text.includes(w));
 }
+
 // Helper to detect Marathi words in Devanagari
 export function isMarathiPhoneticsInDevanagari(text) {
-    const marathiMarkers = ["आहे", "आहेत", "नाही", "काय", "झाला", "केला", "होता", "कसा", "कशी", "कुठे", "कधी", "सांगा", "माहिती", "तुम्ही", "आम्ही"];
+    const marathiMarkers = [
+        "आहे", "आहेत", "नाही", "काय", "झाला", "केला", "होता", "कसा", "कशी", "कुठे", "कधी",
+        "सांगा", "माहिती", "तुम्ही", "आम्ही", "मला", "तुला", "आपण", "म्हणजे", "बरोबर", "नक्कीच",
+        "कसं", "होतं", "केलं", "येतो", "जातो", "मदत",
+    ];
     return marathiMarkers.some((w) => text.includes(w));
 }
-const romanizedIndicPatterns = [
-    // Banglish / Bengali keywords (distinctive spoken Romanized Bengali)
-    {
-        pattern: /(?:\b|_)(?:kemon|kothay|kokhon|keno|bolun|ache|achen|achho|achhen|achis|hobe|dhonnobad|namaskar|amra|amader|amar|tumi|tomar|tomake|apni|apnar|apnake|korun|holo|kore|bhalo|shunun|shuncho|jani|kichu|ekhon|khobor|songe|parbo|chai|thik|dekho|shunchen|dada|shob|sobai|shobai|eto|sheta|eta|konte|kisher|noy|nei|thake|bolte|parbe|jante|ashun|kolkatar|dhakar|kolkatai|kolkatate|uttor|shotti|bujhte|bujhlen|bujhecho|bolchi|korchi|jachhi|khub|baje|shundor|bortoman|prodhan\s+montri|abishkar|aviscar|coleche|koreche|koto\s+guli|somoy|tarikh|ajke|ajker|dekhao|shunao|golpo|ekta|duto|ki\s+khobor|ki\s+obostha|bhalo\s+achi|ami\s+bolchi|shunte\s+pachho|shunte\s+paccho|shunte\s+pachhen|shuno|bhai|bhaia|apnar\s+naam|tomar\s+naam|naam\s+ki|ki\s+naam|kothao|konodin|kono)(?:\b|_)/i,
-        lang: "bn",
-    },
-    // Hinglish / Hindi keywords (distinctive spoken Romanized Hindi)
-    {
-        pattern: /(?:\b|_)(?:kya|kaise|kaun|kab|kahan|kyu|kyun|batao|bataiye|hai|hain|hota|hoti|hoga|hogi|shukriya|namaste|dhanyawad|aap|aapka|aapko|mera|meri|hum|humko|hamara|mein|kijiye|karna|chahiye|sunao|khabar|saath|sakta|sakti|sakte|sunie|itna|yeh|woh|kaunsa|kiska|kiski|nahi|nahin|raha|rahi|rahe|kahani|batayein|samjhao|kaise\s+ho|kya\s+haal|kya\s+chal|sun\s+rahe\s+ho|sun\s+rahi\s+ho|tum\s+kaun\s+ho|aap\s+kaun\s+hain|tumhara\s+naam|kya\s+naam\s+hai|theek\s+ho|badhiya|accha|achha|batao\s+na|kuch\s+batao|kaisa\s+chal|namashkar)(?:\b|_)/i,
-        lang: "hi",
-    },
-    // Telugish / Telugu keywords
-    {
-        pattern: /(?:\b|_)(?:ela|ekkada|eppudu|enduku|cheppandi|cheyandi|undi|unnaru|unnara|enti|evaru|meeru|nenu|chudandi|telugu|hyderabad|andhra|bavunnara|dhanyavadalu|namaskaram|ippudu|roju|epudu|cheppu|ledu)(?:\b|_)/i,
-        lang: "te",
-    },
-    // Tanglish / Tamil keywords
-    {
-        pattern: /(?:\b|_)(?:eppadi|enga|eppo|yen|sollunga|pannunga|irukku|irukkanga|vanakkam|nandri|neenga|naan|enna|yaar|epdi|theriyuma|parunga|tamil|chennai|inniku|nalaiki|illai|venum|solla)(?:\b|_)/i,
-        lang: "ta",
-    },
-    // Marathi keywords
-    {
-        pattern: /(?:\b|_)(?:kasa|kashi|kuthe|kadhi|saanga|aahe|ahet|kay|jhala|kela|hota|hoti|kara|tumhi|aamhi|namaskar|dhanyavad|mahiti|aaj|kal|kiti|sang|kasaa|sangaa)(?:\b|_)/i,
-        lang: "mr",
-    },
-    // Gujarati keywords
-    {
-        pattern: /(?:\b|_)(?:kem|kya|kyare|kaho|chhe|nathi|shu|kon|tame|ame|karo|aabhar|namaste|aaje|kal|gujarat|su|kevu|mane)(?:\b|_)/i,
-        lang: "gu",
-    },
-    // Kannada keywords
-    {
-        pattern: /(?:\b|_)(?:hege|yelli|yaavaga|yaake|heli|maadi|ide|idare|illa|enu|yaaru|neevu|naanu|nodi|karnataka|bengaluru|namaskara|dhanyavada|ivattu|hegidira|gotta)(?:\b|_)/i,
-        lang: "kn",
-    },
-    // Malayalam keywords
-    {
-        pattern: /(?:\b|_)(?:engane|evide|eppol|enthukondu|parayoo|cheyyoo|undu|undallo|illa|entha|aara|ningal|njan|nanni|namaskaram|kerala|innu|nale|engotta|ariyaamo)(?:\b|_)/i,
-        lang: "ml",
-    },
-    // Punjabi keywords
-    {
-        pattern: /(?:\b|_)(?:kivein|kithe|kadon|kyun|dasso|dhanwad|punjab|kidaan|haal|sat-sri-akal)(?:\b|_)/i,
-        lang: "pa",
-    },
-    // Odia keywords
-    {
-        pattern: /(?:\b|_)(?:kemiti|kouthi|ketebele|kahinki|kuhantu|karantu|achhi|achhanti|nahin|kana|kie|apana|dhanyabad|odisha)(?:\b|_)/i,
-        lang: "or",
-    },
-    // Urdu keywords
-    {
-        pattern: /(?:\b|_)(?:kahan|kyun|bataiye|kijiye|adaab|assalam|janab|kahiye|maloom)(?:\b|_)/i,
-        lang: "ur",
-    },
-    // Assamese keywords
-    {
-        pattern: /(?:\b|_)(?:kene|kot|ketiya|kio|kora|ase|hobo|nohoy|apuni|moi|dhonyobad|asom)(?:\b|_)/i,
-        lang: "as",
-    },
-];
 
-const ENGLISH_QUERY_INDICATORS = /(?:^(?:who|what|where|when|why|how|which|is|are|was|were|can|could|would|should|do|does|did|tell|show|explain|describe|give|define|calculate|please|hello|hi|hey)\b)|(?:\b(?:who|what|where|when|why|how|which|tell me|show me|explain to me|in english|weather in|price of|meaning of)\b)/i;
+// Helper to detect Bhojpuri markers in Devanagari
+export function isBhojpuriPhoneticsInDevanagari(text) {
+    const bhojpuriMarkers = ["बाटे", "बाड़न", "रउआ", "का हाल बा", "कइसन बानी", "हमरा", "तोहरा", "काहें", "बोलल", "जाएब"];
+    return bhojpuriMarkers.some((w) => text.includes(w));
+}
 
-export function detectLanguage(query, preferred = "auto") {
-    if (!query || typeof query !== "string")
-        return preferred === "auto" ? "en" : preferred;
+// Weighted Romanized Indic vocabulary scorer:
+// High weight (3-4) = strongly unique to one Indic language
+// Medium weight (2)  = clear conversational signal
+// Shared tokens across languages only nudge when reinforced by siblings
+const ROMANIZED_LANGUAGE_RULES = {
+    bn: [
+        { weight: 4, regex: /\b(?:kemon|achhen|achho|achis|dhonnobad|nomoshkar|namaskar|shunun|shuncho|shunchen|shunte|pachho|paccho|pachhen|bhalobashi|korchi|bolchi|jachhi|kothay|kokhon|keno|bortoman|prodhan\s*montri|abishkar|kolkatai|kolkatate|golpo|bujhlen|bujhecho|parbo|kichu|ebong|kintu|shotti|bhalo\s+achi|ki\s+obostha|tomake|amake|apnake)\b/gi },
+        { weight: 3, regex: /\b(?:amader|tomar|amar|apnar|apni|tumi|amra|korun|korte|koro|hobe|holo|kore|koreche|bhalo|khobor|songe|chai|dekho|shobai|sobai|ekta|duto|ekhon|ney|nei|jante|ashun|shubho|shuvo|baje|shundor|ajke|ajker|somoy|dada|didi|bhaia|ki\s+naam|naam\s+ki)\b/gi },
+        { weight: 1, regex: /\b(?:ache|achen|eta|sheta|eto|noy|bolo|bolun|bhai|jani|thake|koto|ami|aami)\b/gi },
+    ],
+    hi: [
+        { weight: 4, regex: /\b(?:kaise\s+ho|kaise\s+hain|kya\s+haal|sun\s+rahe|sun\s+rahi|bataiye|batao\s+na|samjhao|samjha\s+do|yaad\s+rakhna|yaad\s+dilana|kijiye|dhanyawad|namaste|namashkar|shukriya|chahiye|mausam|taaza\s+khabar|aaj\s+ka|kal\s+ka|tumhara\s+naam|aapka\s+naam|aap\s+kaun|tum\s+kaun)\b/gi },
+        { weight: 3, regex: /\b(?:kya|kaise|kaun|kab|kahan|kyu|kyun|batao|hain|hota|hoti|hoga|hogi|aap|aapka|aapko|mera|meri|mere|hamara|humko|karna|karo|karke|kardo|kar\s+do|sunao|khabar|sakta|sakti|sakte|nahi|nahin|raha|rahi|rahe|kahani|batayein|theek|badhiya|accha|achha|bilkul|zaroor|bhaiya|hindi\s+mein|samajh)\b/gi },
+        { weight: 1, regex: /\b(?:hai|hum|mein|me|se|ko|ka|ki|ke|yeh|woh|bhai|yaar|aur|abhi|phir|thik)\b/gi },
+    ],
+    mr: [
+        { weight: 4, regex: /\b(?:kasa\s+aahes|kashi\s+aahes|kase\s+aahat|kuthe|kadhi|saanga|sangaa|aahe|ahet|nako|jhala|mahiti|aamhi|tumhi|mala|tula|nakki|marathi\s+madhe)\b/gi },
+        { weight: 2, regex: /\b(?:kasa|kashi|kela|hota|hoti|kara|dhanyavad|kiti|aaj|pan|mhanje|barobar)\b/gi },
+    ],
+    ta: [
+        { weight: 4, regex: /\b(?:eppadi|epdi|sollunga|pannunga|irukku|irukkanga|vanakkam|nandri|neenga|theriyuma|parunga|inniku|nalaiki|venum|illai|pesunga|tamil\s+la)\b/gi },
+        { weight: 2, regex: /\b(?:enga|eppo|yen|naan|enna|yaar|chennai|sollu|solla|seri|romba)\b/gi },
+    ],
+    te: [
+        { weight: 4, regex: /\b(?:bavunnara|cheppandi|cheyandi|dhanyavadalu|namaskaram|ekkada|eppudu|enduku|unnaru|unnara|chudandi|telugu\s+lo|cheppu)\b/gi },
+        { weight: 2, regex: /\b(?:ela|undi|enti|evaru|meeru|nenu|ippudu|roju|epudu|ledu|avunu|hyderabad)\b/gi },
+    ],
+    gu: [
+        { weight: 4, regex: /\b(?:kem\s+cho|majama|chhe|nathi|aabhar|tame|kyare|ketla|kevu|gujarati\s+ma)\b/gi },
+        { weight: 2, regex: /\b(?:kem|kaho|shu|kon|ame|karo|aaje|mane|su|gujarat)\b/gi },
+    ],
+    kn: [
+        { weight: 4, regex: /\b(?:hegidira|yaavaga|neevu|naanu|dhanyavada|namaskara|maadi|idare|bengaluru|kannada\s+dalli)\b/gi },
+        { weight: 2, regex: /\b(?:hege|yelli|yaake|heli|ide|illa|enu|yaaru|nodi|ivattu|gotta|howdu)\b/gi },
+    ],
+    ml: [
+        { weight: 4, regex: /\b(?:engane|enthukondu|parayoo|cheyyoo|undallo|ningal|njan|nanni|ariyaamo|malayalathil)\b/gi },
+        { weight: 2, regex: /\b(?:evide|eppol|undu|illa|entha|aara|namaskaram|innu|nale|engotta|sheri)\b/gi },
+    ],
+    pa: [
+        { weight: 4, regex: /\b(?:kivein|kiddan|kidaan|sat\s*sri\s*akal|tussi|tuhanu|dhanwad|punjabi\s+vich)\b/gi },
+        { weight: 2, regex: /\b(?:kithe|kadon|dasso|punjab|haal|changga|paaji|veer)\b/gi },
+    ],
+    or: [
+        { weight: 4, regex: /\b(?:kemiti|kouthi|ketebele|kahinki|kuhantu|karantu|achhi|achhanti|apana|dhanyabad)\b/gi },
+        { weight: 2, regex: /\b(?:kana|kie|odisha|bhala|odia)\b/gi },
+    ],
+    ur: [
+        { weight: 4, regex: /\b(?:adaab|assalam|walekum|janab|farmayiye|shukriya|maloom|urdu\s+mein)\b/gi },
+        { weight: 2, regex: /\b(?:kahiye|bataiye|kijiye|huzoor|mohabbat|baat)\b/gi },
+    ],
+    as: [
+        { weight: 4, regex: /\b(?:kene|ketiya|apuni|moi|dhonyobad|nohoy|asomiya|assamese)\b/gi },
+        { weight: 2, regex: /\b(?:kot|kio|kora|ase|hobo|asom|bhal)\b/gi },
+    ],
+    bho: [
+        { weight: 4, regex: /\b(?:kaisan\s+bani|ka\s+haal\s+ba|raua|hamra|tohra|kahe|bhojpuri\s+mein)\b/gi },
+        { weight: 2, regex: /\b(?:bani|baate|jaaeb|hamni)\b/gi },
+    ],
+};
+
+const ENGLISH_STRONG_INDICATORS = /\b(?:what|where|when|why|how|which|who|whose|whom|please|could|would|should|can\s+you|tell\s+me|show\s+me|explain|describe|calculate|summarize|rewrite|remember|earlier|mistake|weather|temperature|forecast|morning|evening|tonight|tomorrow|yesterday|because|between|through|without|about|something|anything|everything|question|answer|english|assistant|conversation|understand|thanks|thank\s+you|hello|actually|sorry|correct|update|improve)\b/gi;
+
+// Direct voice command language-switch detection (e.g. "Hindi mein baat karo", "speak in Bengali", "talk to me in Marathi")
+export function detectExplicitLanguageSwitch(query) {
+    if (!query || typeof query !== "string") return null;
     const text = query.trim();
+    const switchVerb = /(?:speak|talk|reply|answer|write|switch|change|convert|translate|bol|bolo|bolun|boliye|baat\s*karo|baat\s*kijiye|kotha\s*bolo|kotha\s*bolun|likho|likhun|samjhao|pesunga|cheppandi|saanga|बात\s*करो|बात\s*कीजिए|बोलो|बोलिए|লিখুন|বলুন|বোলো|কথা\s*বল|কথা\s*বলুন|सांगा|बोला)/i;
+    if (!switchVerb.test(text)) return null;
+
+    const languageMentions = [
+        { code: "bn", regex: /\b(?:bengali|bangla)\b|বাংলা/i },
+        { code: "hi", regex: /\b(?:hindi|hinglish)\b|हिन्दी|हिंदी/i },
+        { code: "mr", regex: /\b(?:marathi)\b|मराठी/i },
+        { code: "ta", regex: /\b(?:tamil)\b|தமிழ்/i },
+        { code: "te", regex: /\b(?:telugu)\b|తెలుగు/i },
+        { code: "gu", regex: /\b(?:gujarati)\b|ગુજરાતી/i },
+        { code: "kn", regex: /\b(?:kannada)\b|ಕನ್ನಡ/i },
+        { code: "ml", regex: /\b(?:malayalam)\b|മലയാളം/i },
+        { code: "pa", regex: /\b(?:punjabi)\b|ਪੰਜਾਬੀ/i },
+        { code: "or", regex: /\b(?:odia|oriya)\b|ଓଡ଼ିଆ/i },
+        { code: "ur", regex: /\b(?:urdu)\b|اردو/i },
+        { code: "as", regex: /\b(?:assamese)\b|অসমীয়া/i },
+        { code: "bho", regex: /\b(?:bhojpuri)\b|भोजपुरी/i },
+        { code: "en", regex: /\b(?:english|angrezi|ingreji)\b|अंग्रेजी|ইংরেজি/i },
+    ];
+    for (const entry of languageMentions) {
+        if (entry.regex.test(text)) {
+            return entry.code;
+        }
+    }
+    return null;
+}
+
+// Normalizes raw ASR transcripts: repairs common wake-word/assistant name mishearings,
+// mic echo stutters, and spacing glitches without altering the user's meaning.
+export function cleanVoiceTranscript(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    let text = raw.replace(/\s+/g, " ").trim();
+    if (!text) return "";
+
+    // Fix common Indian/English ASR mishearings of "Indica" when greeting or addressing
+    text = text
+        .replace(/\b(hey|hi|hello|hay|ok|okay|dear|sun|suno|shuno|arey)\s+(?:in\s*dika|indika|endika|handika|in\s+the\s+car|indigo|indica\s+ai)\b/gi, (_, greet) => `${greet} Indica`)
+        .replace(/\b(?:indika|endika|handika|in\s*deca)\b/gi, "Indica")
+        .replace(/\bइंडिका\s+को\b/g, "इंडिका को");
+
+    // Collapse unintentional immediate word echo stutters from choppy mics ("hello hello", "kya kya")
+    // while keeping intentional reduplications like "jaldi jaldi", "dheere dheere", "aaste aaste"
+    const INTENTIONAL_REPEAT = /^(?:jaldi|dheere|dhire|aaste|aste|chup|thoda|bhalo|bada|chhota|alag|baar|bar|very|so|really|haan|ha)$/i;
+    text = text.replace(/\b([a-zA-Z]{2,})\s+\1\b/gi, (full, word) => (INTENTIONAL_REPEAT.test(word) ? full : word));
+
+    return text.replace(/\s+/g, " ").trim();
+}
+
+export function analyzeLanguageSignals(query, preferred = "auto", fallbackLang = "en") {
+    if (!query || typeof query !== "string") {
+        const resolved = preferred === "auto" ? (fallbackLang || "en") : preferred;
+        return { language: resolved, confidence: 0.5, method: "empty-fallback" };
+    }
+
+    const text = cleanVoiceTranscript(query);
+    if (!text) {
+        const resolved = preferred === "auto" ? (fallbackLang || "en") : preferred;
+        return { language: resolved, confidence: 0.5, method: "empty-fallback" };
+    }
+
+    // 0. If user explicitly asks to switch conversation language, respect that immediately
+    if (preferred === "auto") {
+        const explicitSwitch = detectExplicitLanguageSwitch(text);
+        if (explicitSwitch) {
+            return { language: explicitSwitch, confidence: 0.98, method: "explicit-command" };
+        }
+    }
 
     // 1. Script-based Unicode detection (Bengali, Devanagari, Telugu, Tamil, Gujarati, etc.)
-    if (/[\u0980-\u09FF]/.test(text))
-        return "bn"; // Pure Bengali script
+    if (/[\u0980-\u09FF]/.test(text)) {
+        if (preferred === "as" || (preferred === "auto" && /\b(?:অসম|মই|আপুনি|কেনে|ধন্যবাদ)\b/.test(text))) {
+            return { language: "as", confidence: 0.95, method: "script-assamese" };
+        }
+        return { language: "bn", confidence: 0.98, method: "script-bengali" };
+    }
 
     if (/[\u0900-\u097F]/.test(text)) {
-        // If Devanagari contains Bengali phonetics, it is Bengali speech mis-transcribed into Devanagari by Whisper
-        if (isBengaliPhoneticsInDevanagari(text))
-            return "bn";
-        // Check for Marathi markers
-        if (isMarathiPhoneticsInDevanagari(text))
-            return "mr";
-        if (preferred && preferred !== "auto" && ["hi", "mr", "sa", "bho", "mai", "ne"].includes(preferred)) {
-            return preferred;
+        if (isBengaliPhoneticsInDevanagari(text)) {
+            return { language: "bn", confidence: 0.93, method: "phonetic-bn-in-devanagari" };
         }
-        return "hi";
+        if (isMarathiPhoneticsInDevanagari(text)) {
+            return { language: "mr", confidence: 0.95, method: "phonetic-mr-in-devanagari" };
+        }
+        if (isBhojpuriPhoneticsInDevanagari(text)) {
+            return { language: "bho", confidence: 0.9, method: "phonetic-bho-in-devanagari" };
+        }
+        if (preferred && preferred !== "auto" && ["hi", "mr", "sa", "bho", "mai", "ne", "kok", "doi", "brx"].includes(preferred)) {
+            return { language: preferred, confidence: 0.95, method: "script-devanagari-preferred" };
+        }
+        return { language: "hi", confidence: 0.96, method: "script-devanagari" };
     }
 
     for (const matcher of scriptMatchers) {
         if (matcher.pattern.test(text)) {
             if (preferred && preferred !== "auto" && matcher.compatible.includes(preferred)) {
-                return preferred;
+                return { language: preferred, confidence: 0.97, method: "script-preferred" };
             }
-            return matcher.defaultLang;
+            return { language: matcher.defaultLang, confidence: 0.97, method: "script-native" };
         }
     }
 
-    // 2. Romanized Indic (Banglish / Hinglish / etc.) detection
-    for (const roman of romanizedIndicPatterns) {
-        if (roman.pattern.test(text)) {
-            return roman.lang;
-        }
-    }
-
-    // 3. Clear English indicators
-    if (ENGLISH_QUERY_INDICATORS.test(text)) {
-        return "en";
-    }
-
-    // 4. Respect user's preferred language dropdown if selected
+    // Respect explicit user dropdown selection before Latin heuristics if non-auto
     if (preferred && preferred !== "auto") {
-        return preferred;
+        // Still allow obvious English sentences if dropdown wasn't English? No: respect explicit choice for TTS/reply fidelity,
+        // except let weighted Latin analysis inform metadata.
+        return { language: preferred, confidence: 0.92, method: "user-selected" };
     }
 
-    // 5. Default Latin text with no Indic markers to English ("en")
-    return "en";
+    // 2. Weighted Romanized Indic vs English multi-signal classification
+    const scores = {};
+    for (const [langCode, rules] of Object.entries(ROMANIZED_LANGUAGE_RULES)) {
+        let total = 0;
+        for (const rule of rules) {
+            const matches = text.match(rule.regex);
+            if (matches && matches.length > 0) {
+                total += matches.length * rule.weight;
+            }
+        }
+        if (total > 0) {
+            scores[langCode] = total;
+        }
+    }
+
+    const englishMatches = text.match(ENGLISH_STRONG_INDICATORS);
+    const englishScore = englishMatches ? englishMatches.length * 2 : 0;
+
+    // Sort Indic scores descending
+    const sortedIndic = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+    if (sortedIndic.length > 0) {
+        const [topIndicLang, topIndicScore] = sortedIndic[0];
+        // Even in mixed Hinglish/Banglish ("tomorrow mera exam hai"), a strong Indic grammar signal (>=3 or >= englishScore * 0.75) means Indic
+        if (topIndicScore >= 3 || topIndicScore >= englishScore * 0.85) {
+            const totalWeight = topIndicScore + englishScore;
+            return {
+                language: topIndicLang,
+                confidence: Number(Math.min(0.95, 0.62 + (topIndicScore / Math.max(1, totalWeight)) * 0.33).toFixed(2)),
+                method: "weighted-romanized-indic",
+            };
+        }
+    }
+
+    // 3. Clear English signal
+    if (englishScore > 0) {
+        return {
+            language: "en",
+            confidence: Number(Math.min(0.96, 0.7 + Math.min(englishScore, 8) * 0.03).toFixed(2)),
+            method: "english-indicators",
+        };
+    }
+
+    // 4. Short ambiguous acknowledgements ("ok", "haan", "achha", "yes", "hmm") keep previous active language smoothly
+    const wordCount = text.split(/\s+/).filter(Boolean).length;
+    if (wordCount <= 2 && fallbackLang && fallbackLang !== "auto") {
+        return { language: fallbackLang, confidence: 0.65, method: "context-continuity" };
+    }
+
+    return { language: fallbackLang && fallbackLang !== "auto" ? fallbackLang : "en", confidence: 0.6, method: "default-latin" };
+}
+
+export function detectLanguage(query, preferred = "auto", fallbackLang = "en") {
+    return analyzeLanguageSignals(query, preferred, fallbackLang).language;
 }
 
 export function languageByCode(code) {
