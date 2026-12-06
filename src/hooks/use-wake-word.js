@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { playLiveSessionStartSound, playWakeEnableSound, playWakeDisableSound } from "@/lib/audio-cues";
 
 // Expanded multi-lingual & phonetic wake patterns for Indica (handles soft voices & Indian accents)
 const WAKE_PATTERNS = [
@@ -126,140 +127,6 @@ function extractTrailingCommand(transcript) {
     const match = transcript.trim().match(TRAILING_COMMAND_REGEX);
     if (!match || !match[1]) return "";
     return match[1].replace(/^[,.\s:;-]+/, "").trim();
-}
-
-let sharedFeedbackAudioCtx = null;
-
-function getFeedbackAudioContext() {
-    if (typeof window === "undefined") return null;
-    try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return null;
-        if (!sharedFeedbackAudioCtx || sharedFeedbackAudioCtx.state === "closed") {
-            sharedFeedbackAudioCtx = new AudioCtx();
-        }
-        if (sharedFeedbackAudioCtx.state === "suspended") {
-            void sharedFeedbackAudioCtx.resume().catch(() => {});
-        }
-        return sharedFeedbackAudioCtx;
-    } catch {
-        return null;
-    }
-}
-
-function playWakeChime() {
-    try {
-        const ctx = getFeedbackAudioContext();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(587.33, now); // D5
-        osc.frequency.setValueAtTime(880, now + 0.08); // A5
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.16, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-        osc.start(now);
-        osc.stop(now + 0.33);
-    } catch {
-        // ignore
-    }
-}
-
-function playWakeEnableSound() {
-    try {
-        const ctx = getFeedbackAudioContext();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const master = ctx.createGain();
-        master.gain.setValueAtTime(0.9, now);
-        master.connect(ctx.destination);
-
-        // Rising 3-note crystalline chime (G5 -> B5 -> D6) with subtle airy harmonic
-        const notes = [
-            { freq: 783.99, harmonic: 1567.98, start: 0.0, dur: 0.15, peak: 0.11 },
-            { freq: 987.77, harmonic: 1975.53, start: 0.065, dur: 0.17, peak: 0.12 },
-            { freq: 1174.66, harmonic: 2349.32, start: 0.135, dur: 0.28, peak: 0.13 },
-        ];
-
-        for (const n of notes) {
-            const t0 = now + n.start;
-            const osc = ctx.createOscillator();
-            const overtone = ctx.createOscillator();
-            const env = ctx.createGain();
-            const overEnv = ctx.createGain();
-
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(n.freq, t0);
-
-            overtone.type = "triangle";
-            overtone.frequency.setValueAtTime(n.harmonic, t0);
-
-            env.gain.setValueAtTime(0.0001, t0);
-            env.gain.linearRampToValueAtTime(n.peak, t0 + 0.012);
-            env.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
-
-            overEnv.gain.setValueAtTime(0.0001, t0);
-            overEnv.gain.linearRampToValueAtTime(n.peak * 0.2, t0 + 0.01);
-            overEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur * 0.72);
-
-            osc.connect(env);
-            overtone.connect(overEnv);
-            env.connect(master);
-            overEnv.connect(master);
-
-            osc.start(t0);
-            overtone.start(t0);
-            osc.stop(t0 + n.dur + 0.02);
-            overtone.stop(t0 + n.dur + 0.02);
-        }
-    } catch {
-        // ignore
-    }
-}
-
-function playWakeDisableSound() {
-    try {
-        const ctx = getFeedbackAudioContext();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-
-        const filter = ctx.createBiquadFilter();
-        filter.type = "lowpass";
-        filter.frequency.setValueAtTime(1450, now);
-        filter.connect(ctx.destination);
-
-        // Soft descending 2-step standby chime (A5 -> E5 -> C5 glide)
-        const steps = [
-            { fStart: 880.0, fEnd: 783.99, start: 0.0, dur: 0.11, peak: 0.095 },
-            { fStart: 659.25, fEnd: 523.25, start: 0.075, dur: 0.21, peak: 0.09 },
-        ];
-
-        for (const s of steps) {
-            const t0 = now + s.start;
-            const osc = ctx.createOscillator();
-            const env = ctx.createGain();
-
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(s.fStart, t0);
-            osc.frequency.exponentialRampToValueAtTime(s.fEnd, t0 + s.dur);
-
-            env.gain.setValueAtTime(0.0001, t0);
-            env.gain.linearRampToValueAtTime(s.peak, t0 + 0.012);
-            env.gain.exponentialRampToValueAtTime(0.0001, t0 + s.dur);
-
-            osc.connect(env);
-            env.connect(filter);
-
-            osc.start(t0);
-            osc.stop(t0 + s.dur + 0.02);
-        }
-    } catch {
-        // ignore
-    }
 }
 
 function isMobileDevice() {
@@ -539,7 +406,7 @@ export function useWakeWord({
         lastTriggeredAtRef.current = now;
 
         const trailingCommand = extractTrailingCommand(rollingTranscript || transcript);
-        playWakeChime();
+        playLiveSessionStartSound();
         setWakeWordDetected(true);
         setLastHeardSnippet("");
         teardownRecognition();

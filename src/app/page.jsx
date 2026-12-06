@@ -8,6 +8,7 @@ import { IndicaLandingPage } from "@/components/indica-landing-page";
 import { IndicaSplashLoader } from "@/components/indica-splash-loader";
 import { IndicaLiveAssistant } from "@/components/indica-live-assistant";
 import { useWakeWord } from "@/hooks/use-wake-word";
+import { playLiveSessionStartSound, playLiveSessionEndSound } from "@/lib/audio-cues";
 
 export default function HomePage() {
     const { isAuthenticated, isInitialized, openAuthModal } = useAuth();
@@ -93,8 +94,11 @@ export default function HomePage() {
         prevAuthRef.current = isAuthenticated;
     }, [isAuthenticated, isInitialized, clearViewTimers]);
 
-    const openLiveWithTransition = useCallback((prompt = "", clearResumeId = false) => {
+    const openLiveWithTransition = useCallback((prompt = "", clearResumeId = false, playStartAudio = true) => {
         clearLiveTimers();
+        if (playStartAudio) {
+            playLiveSessionStartSound();
+        }
         setInitialLivePrompt(prompt);
         if (clearResumeId) setResumedLiveSessionId(null);
         setIsLiveOpen(true);
@@ -106,6 +110,7 @@ export default function HomePage() {
 
     const closeLiveWithTransition = useCallback((afterClose) => {
         clearLiveTimers();
+        playLiveSessionEndSound();
         setLiveStagePhase("closing");
         liveTimerRef.current = setTimeout(() => {
             setIsLiveOpen(false);
@@ -118,7 +123,7 @@ export default function HomePage() {
     // Global "Hey Indica" / "Hay Indica" wake-word activation (with optional trailing command)
     const handleWakeWordTrigger = useCallback((transcript, trailingCommand = "") => {
         console.log("Wake word triggered:", transcript, "Trailing:", trailingCommand);
-        openLiveWithTransition(trailingCommand || "", false);
+        openLiveWithTransition(trailingCommand || "", false, false);
     }, [openLiveWithTransition]);
 
     const {
