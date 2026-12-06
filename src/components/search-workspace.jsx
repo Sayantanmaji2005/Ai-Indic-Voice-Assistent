@@ -64,7 +64,7 @@ import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
 
-function LiquidModePill({ children, className = "", onClick, title, ...props }) {
+function LiquidModePill({ children, baseClass = "search-mode-pill", className = "", onClick, title, ...props }) {
   const btnRef = useRef(null);
   const textRef = useRef(null);
   const [hovered, setHovered] = useState(false);
@@ -107,7 +107,7 @@ function LiquidModePill({ children, className = "", onClick, title, ...props }) 
       onMouseEnter={handleMouseEnter}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className={`search-mode-pill t-liquid-btn ${hovered ? "is-liquid-hover" : ""} ${className}`.trim()}
+      className={`${baseClass} t-liquid-btn ${hovered ? "is-liquid-hover" : ""} ${className}`.trim()}
       {...props}
     >
       <span ref={textRef} className="t-text search-mode-pill-content">
@@ -1136,18 +1136,29 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
           </div>
 
           <div className="topbar-actions">
-            <button
-              type="button"
+            <LiquidModePill
+              baseClass=""
               onClick={onLaunchLiveAssistant}
               className="launch-live-assistant-btn"
               title="Say 'Hay Indica' anytime to launch automatically, or click here"
               aria-label="Launch Your Live Assistant"
             >
-              <span className="live-assistant-status-dot" />
-              <span className="launch-btn-desktop-text">Say &ldquo;Hay Indica&rdquo; or Launch Assistant</span>
+              <span className="live-assistant-orb" aria-hidden="true">
+                <span className="live-orb-eq-bar eq-bar-1" />
+                <span className="live-orb-eq-bar eq-bar-2" />
+                <span className="live-orb-eq-bar eq-bar-3" />
+              </span>
+              <span className="launch-btn-desktop-text">
+                <span className="live-prompt-muted">Say</span>
+                <span className="live-wake-keycap">&ldquo;Hay Indica&rdquo;</span>
+                <span className="live-assistant-divider" aria-hidden="true" />
+                <span className="live-launch-label">Launch Assistant</span>
+              </span>
               <span className="launch-btn-mobile-text">Live Voice</span>
-              <ChevronRight size={14} strokeWidth={2.2} className="live-assistant-arrow-icon" />
-            </button>
+              <span className="live-assistant-launch-chip" aria-hidden="true">
+                <ArrowUpRight size={13} strokeWidth={2.25} className="live-assistant-arrow-icon" />
+              </span>
+            </LiquidModePill>
             <button type="button" onClick={handleGoHome} className="help-button" title="Home - Return to Landing Page" aria-label="Home">
               <Home size={14} strokeWidth={1.75} className="black-outline-icon"/> Home
             </button>

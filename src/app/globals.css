@@ -1710,46 +1710,204 @@ a {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
 }
 
-/* Executive "Launch Your Live Assistant" Topbar Button */
-.launch-live-assistant-btn {
+/* Executive Signature "Launch Your Live Assistant" Topbar Capsule (Sonic Orb + Frosted Wake Keycap + Liquid Hover) */
+.launch-live-assistant-btn,
+.launch-live-assistant-btn.t-liquid-btn {
+  --t-btn-bg: linear-gradient(135deg, rgba(11, 37, 42, 0.94) 0%, rgba(18, 56, 63, 0.92) 60%, rgba(11, 37, 42, 0.96) 100%);
+  --t-btn-color: #ffffff;
+  --t-btn-border-color: rgba(16, 185, 129, 0.34);
+  --t-blob-color: #d9532f;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 18px;
+  padding: 4px 5px 4px 6px;
   border-radius: 9999px;
-  background: #0b252a;
-  color: #ffffff;
-  border: 1px solid #0b252a;
-  box-shadow: 0 2px 8px rgba(11, 37, 42, 0.2);
-  font-size: 13px;
+  background: var(--t-btn-bg) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(16, 185, 129, 0.34) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 8px 22px -6px rgba(11, 37, 42, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 1px rgba(255, 255, 255, 0.24) !important;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: -0.2px;
+  letter-spacing: -0.015em;
   white-space: nowrap;
   cursor: pointer;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease, border-color 0.28s ease !important;
 }
 
-.launch-live-assistant-btn:hover {
-  background: #174a52;
-  border-color: #174a52;
-  box-shadow: 0 4px 14px rgba(11, 37, 42, 0.28);
-  transform: translateY(-1px);
+.launch-live-assistant-btn .search-mode-pill-content {
+  gap: 8px;
+}
+
+.launch-live-assistant-btn:hover,
+.launch-live-assistant-btn.t-liquid-btn:hover,
+.launch-live-assistant-btn.t-liquid-btn.is-liquid-hover {
+  background: var(--t-btn-bg) !important;
+  border-color: rgba(217, 83, 47, 0.72) !important;
+  box-shadow:
+    0 12px 28px -6px rgba(217, 83, 47, 0.36),
+    0 2px 8px rgba(11, 37, 42, 0.2),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3) !important;
+  transform: translateY(-1px) !important;
+  color: #ffffff !important;
+}
+
+.launch-live-assistant-btn:active,
+.launch-live-assistant-btn.t-liquid-btn:active {
+  transform: translateY(0) scale(0.985) !important;
+  box-shadow: 0 3px 10px rgba(11, 37, 42, 0.28) !important;
+}
+
+/* Pulsing Sonic Equalizer Orb */
+.live-assistant-orb {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+  box-shadow:
+    0 0 12px rgba(16, 185, 129, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+
+.live-assistant-orb::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(16, 185, 129, 0.48);
+  animation: liveOrbRipple 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.live-orb-eq-bar {
+  width: 2px;
+  border-radius: 9999px;
+  background: #ffffff;
+  animation: liveOrbEq 1.15s ease-in-out infinite;
+}
+
+.live-orb-eq-bar.eq-bar-1 {
+  height: 6px;
+  animation-delay: 0s;
+}
+
+.live-orb-eq-bar.eq-bar-2 {
+  height: 11px;
+  animation-delay: 0.18s;
+}
+
+.live-orb-eq-bar.eq-bar-3 {
+  height: 7px;
+  animation-delay: 0.34s;
+}
+
+@keyframes liveOrbEq {
+  0%, 100% {
+    transform: scaleY(0.55);
+    opacity: 0.82;
+  }
+  50% {
+    transform: scaleY(1.15);
+    opacity: 1;
+  }
+}
+
+@keyframes liveOrbRipple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  75%, 100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+/* Split Voice Prompt + Frosted Wake-Word Keycap */
+.launch-btn-desktop-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-prompt-muted {
+  color: rgba(255, 255, 255, 0.68);
+  font-weight: 500;
+}
+
+.live-wake-keycap {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #a7f3d0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+.launch-live-assistant-btn:hover .live-wake-keycap {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.42);
   color: #ffffff;
 }
 
-.launch-live-assistant-btn:active {
-  transform: translateY(0);
-  box-shadow: 0 1px 3px rgba(11, 37, 42, 0.2);
+.live-assistant-divider {
+  width: 1px;
+  height: 13px;
+  background: rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.live-launch-label {
+  color: #ffffff;
+  font-weight: 600;
+  padding-right: 2px;
+}
+
+/* Right Circular Magnetic Arrow Chip */
+.live-assistant-launch-chip {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.launch-live-assistant-btn:hover .live-assistant-launch-chip {
+  background: #ffffff;
+  border-color: #ffffff;
+  transform: scale(1.06);
 }
 
 .launch-live-assistant-btn .live-assistant-arrow-icon {
-  color: rgba(255, 255, 255, 0.7);
-  transition: transform 0.15s ease, color 0.15s ease;
+  color: rgba(255, 255, 255, 0.9);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s ease;
 }
 
 .launch-live-assistant-btn:hover .live-assistant-arrow-icon {
-  color: #ffffff;
-  transform: translateX(2px);
+  color: #d9532f;
+  transform: translate(1.5px, -1.5px);
 }
 
 .live-assistant-status-dot {
@@ -1769,7 +1927,7 @@ a {
 }
 
 .live-assistant-arrow-icon {
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.85);
   transition: transform 0.2s ease, color 0.2s ease;
   flex-shrink: 0;
 }
@@ -1785,14 +1943,21 @@ a {
   .launch-btn-mobile-text {
     display: inline;
     font-weight: 600;
+    padding-right: 2px;
   }
-  .launch-live-assistant-btn {
-    padding: 6px 11px;
+  .launch-live-assistant-btn,
+  .launch-live-assistant-btn.t-liquid-btn {
+    padding: 4px 5px 4px 5px;
     font-size: 12px;
     gap: 6px;
   }
-  .launch-live-assistant-btn .live-assistant-arrow-icon {
-    display: none;
+  .live-assistant-orb {
+    width: 22px;
+    height: 22px;
+  }
+  .live-assistant-launch-chip {
+    width: 22px;
+    height: 22px;
   }
 }
 
@@ -16074,8 +16239,9 @@ body:has(.simple-landing-wrapper) {
     height: 30px;
   }
 
-  .launch-live-assistant-btn {
-    padding: 5px 9px;
+  .launch-live-assistant-btn,
+  .launch-live-assistant-btn.t-liquid-btn {
+    padding: 3px 4px 3px 4px;
     font-size: 11.5px;
   }
 }
