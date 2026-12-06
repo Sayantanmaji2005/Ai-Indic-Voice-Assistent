@@ -130,7 +130,7 @@ const modes = [
     { id: "news", label: "Live News", desc: "Latest regional and national reports", icon: Newspaper },
     { id: "deep", label: "Deep Research", desc: "Comprehensive fact analysis", icon: Compass },
 ];
-export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuery = "", initialLanguage = "auto", onReturnHome, onLaunchLiveAssistant, onMicStateChange, } = {}) {
+export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuery = "", initialLanguage = "auto", initialSessionId = null, onReturnHome, onLaunchLiveAssistant, onMicStateChange, } = {}) {
     const [query, setQuery] = useState(initialQuery);
     const [language, setLanguage] = useState(initialLanguage);
     const [mode, setMode] = useState("ai");
@@ -260,6 +260,33 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             void submitSearch(initialQuery.trim(), "ai", false, initialLanguage || "auto");
         }
     }, [initialQuery, initialLanguage]);
+
+    // When returning automatically from a Live Voice call, open that live conversation right inside the chat window
+    const openedInitialSessionRef = useRef(null);
+    useEffect(() => {
+        if (!initialSessionId || openedInitialSessionRef.current === initialSessionId) return;
+        const found = history.find((item) => item.id === initialSessionId);
+        if (!found) return;
+        openedInitialSessionRef.current = initialSessionId;
+        const itemMessages = Array.isArray(found.messages) ? found.messages : [];
+        stopAudio();
+        setError("");
+        setIsLoading(false);
+        setQuery("");
+        setLanguage(found.language || "auto");
+        setActiveChatId(found.id);
+        setResult(null);
+        setUnarchivedLegacyItem(null);
+        setActiveMessages(itemMessages);
+        setActiveSessionMeta({
+            id: found.id,
+            title: found.title || found.query,
+            query: found.query,
+            type: "live",
+            language: found.language || "auto",
+            timestamp: found.timestamp,
+        });
+    }, [initialSessionId, history, stopAudio]);
     async function submitSearch(nextQuery = query, nextMode = mode, shouldAutoSpeak = false, nextLang = language, fileToAnalyze = attachedFile, overrideChatId = null) {
         const trimmed = nextQuery.trim();
         if (!trimmed && !fileToAnalyze)

@@ -14,6 +14,7 @@ export default function HomePage() {
     const [initialLaunchQuery, setInitialLaunchQuery] = useState(undefined);
     const [initialLaunchLang, setInitialLaunchLang] = useState(undefined);
     const [initialLivePrompt, setInitialLivePrompt] = useState("");
+    const [resumedLiveSessionId, setResumedLiveSessionId] = useState(null);
     const [showSplash, setShowSplash] = useState(true);
     const [splashKey, setSplashKey] = useState(0);
     const [currentView, setCurrentView] = useState("workspace");
@@ -59,6 +60,7 @@ export default function HomePage() {
 
     const handleLaunchLiveAssistant = useCallback(() => {
         setInitialLivePrompt("");
+        setResumedLiveSessionId(null);
         setIsLiveOpen(true);
     }, []);
 
@@ -66,6 +68,17 @@ export default function HomePage() {
         setIsLiveOpen(false);
         setInitialLivePrompt("");
     }, []);
+
+    const handleEndCallToChat = useCallback((sessionId) => {
+        setIsLiveOpen(false);
+        setInitialLivePrompt("");
+        if (isAuthenticated) {
+            setCurrentView("workspace");
+            if (sessionId) {
+                setResumedLiveSessionId(sessionId);
+            }
+        }
+    }, [isAuthenticated]);
 
     // If user is NOT authenticated with Google, clicking any app launch prompt opens Google Sign-In
     const handleLaunchApp = useCallback((query, language) => {
@@ -110,6 +123,7 @@ export default function HomePage() {
                 <IndicaLiveAssistant
                     isOpen={isLiveOpen}
                     onClose={handleCloseLiveAssistant}
+                    onReturnToChat={handleEndCallToChat}
                     initialLanguage={initialLaunchLang || "auto"}
                     initialPrompt={initialLivePrompt}
                     onOpenInWorkspace={handleOpenInWorkspace}
@@ -121,6 +135,7 @@ export default function HomePage() {
                 <SearchWorkspace
                     initialQuery={initialLaunchQuery}
                     initialLanguage={initialLaunchLang}
+                    initialSessionId={resumedLiveSessionId}
                     onReturnHome={handleReturnHome}
                     onLaunchLiveAssistant={handleLaunchLiveAssistant}
                     onMicStateChange={setIsWorkspaceMicActive}

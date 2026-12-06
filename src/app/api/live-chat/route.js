@@ -6,8 +6,36 @@ import {
     buildLiveBrainSystemPrompt,
     buildWorkingMemoryContext,
     detectCorrectionOrMemoryIntent,
+    detectEndCallIntent,
     parseCognitiveBrainOutput,
 } from "@/lib/live-brain";
+
+function getFarewellFallback(langCode = "en") {
+    switch (langCode) {
+        case "hi":
+            return "ठीक है, बाद में बात करते हैं! अपना ख्याल रखना।";
+        case "bn":
+            return "ঠিক আছে, পরে কথা হবে! ভালো থেকো।";
+        case "mr":
+            return "ठीक आहे, नंतर बोलूया! काळजी घ्या.";
+        case "ta":
+            return "சரி, பிறகு பேசலாம்! கவனமாக இருங்கள்.";
+        case "te":
+            return "సరే, తర్వాత మాట్లాడదాం! జాగ్రత్తగా ఉండండి.";
+        case "gu":
+            return "સારું, પછી વાત કરીએ! તમારું ધ્યાન રાખજો.";
+        case "kn":
+            return "ಸರಿ, ಮುಂದೆ ಮಾತಾಡೋಣ! ಕಾಳಜಿ ವಹಿಸಿ.";
+        case "ml":
+            return "ശരി, പിന്നെ സംസാരിക്കാം! ശ്രദ്ധിക്കണേ.";
+        case "pa":
+            return "ਠੀਕ ਹੈ, ਫਿਰ ਗੱਲ ਕਰਦੇ ਹਾਂ! ਆਪਣਾ ਧਿਆਨ ਰੱਖਣਾ।";
+        case "ur":
+            return "ٹھیک ہے، پھر بات کرتے ہیں! اپنا خیال رکھیے گا۔";
+        default:
+            return "Alright, talk to you later! Take care.";
+    }
+}
 
 // Casual greetings and identity inquiries that must respond immediately without web search delay
 const CASUAL_OR_IDENTITY_QUERY = /^(?:(?:hello|hi|hey|hallo|namaste|namaskar|kemon\s+acho|kemon\s+achen|kaise\s+ho|kya\s+haal|tumi\s+ke|aap\s+kaun\s+ho|tum\s+kaun\s+ho|who\s+are\s+you|what\s+is\s+your\s+name|apnar\s+naam\s+ki|tomar\s+naam\s+ki|kya\s+naam\s+hai|shunte\s+pachho|sun\s+rahe\s+ho|good\s+morning|good\s+evening|good\s+night|shuvo\s+sokal|suprabhat|thanks|thank\s+you|dhanyawad|dhonnobad|how\s+are\s+you|what\s+can\s+you\s+do|ki\s+korte\s+paro|kya\s+kar\s+sakte\s+ho|bhalo\s+achi|theek\s+hoon|aur\s+batao|bolun|shunun)\b)/i;
@@ -111,6 +139,7 @@ export async function POST(request) {
         } = buildWorkingMemoryContext(history, memoryNotes);
 
         const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
+        const hasEndCallIntent = detectEndCallIntent(cleanMsg);
 
         const systemPrompt = buildLiveBrainSystemPrompt({
             resolvedLang,
@@ -124,6 +153,7 @@ export async function POST(request) {
             sourceContext,
             preferredLanguage: language,
             hasMemoryOrCorrectionIntent,
+            hasEndCallIntent,
         });
 
         const conversationMessages = [
@@ -238,9 +268,14 @@ export async function POST(request) {
         const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
         const memoryUpdates = parsedBrain.memoryUpdates || [];
         const correctionApplied = parsedBrain.correctionApplied || "";
+        const endCall = Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
 
         if (!replyText) {
-            replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
+            if (endCall) {
+                replyText = getFarewellFallback(resolvedLang);
+            } else {
+                replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
+            }
         }
 
         // 7. Dynamically anchor final language & voice agent to brain detection + actual reply script
@@ -259,6 +294,7 @@ export async function POST(request) {
             detectedLanguage: language === "auto" ? resolvedLang : detectedLang,
             correctionApplied,
             memoryUpdates,
+            endCall,
             agent: {
                 id: agent.id,
                 name: agent.name,

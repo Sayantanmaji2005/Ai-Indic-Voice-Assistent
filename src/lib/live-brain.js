@@ -109,6 +109,38 @@ export function detectCorrectionOrMemoryIntent(text = "") {
 }
 
 /**
+ * Detects natural farewell / end-call intent in any Indian language, Romanized Hinglish/Banglish, or English.
+ * Excludes meta-questions ("what does goodbye mean", "translate bye") so normal queries never hang up accidentally.
+ */
+export function detectEndCallIntent(text = "") {
+    const clean = String(text || "").replace(/[.!?,।]+$/g, "").trim();
+    if (!clean) return false;
+
+    // Never end the call on translation/definition/factual meta-questions mentioning goodbye
+    if (/\b(?:meaning\s+of|what\s+is|what\s+does|translate|synonym|spell|song|movie|story)\b/i.test(clean)) {
+        return false;
+    }
+
+    const endCallPatterns = [
+        // English & universal bye
+        /^(?:ok|okay|alright|fine|accha|achha|theek\s+hai|thikhay|thik\s+hai|ঠিক\s+আছে)?[\s,]*(?:bye|bye\s+bye|good\s*bye|tata|ta\s*ta|see\s+you(?:\s+later|\s+soon)?|talk\s+to\s+you\s+later|catch\s+you\s+later|gotta\s+go|signing\s+off|that'?s\s+all(?:\s+for\s+now)?|end\s+(?:this\s+|the\s+)?(?:call|chat|session|live)|hang\s+up|cut\s+(?:the\s+)?call|close\s+(?:live|call|chat)|disconnect|stop\s+listening)(?:[\s,]+(?:indica|now|for\s+now))?$/i,
+        // Ending phrase at the tail of an utterance ("ok then, bye indica", "thanks, talk to you later")
+        /(?:\b(?:ok(?:ay)?\s+bye|bye\s+bye|good\s*bye|talk\s+to\s+you\s+later|see\s+you\s+later|end\s+(?:the\s+)?call|hang\s+up|cut\s+(?:the\s+)?call)\b(?:\s+indica)?)$/i,
+        // Hindi / Hinglish (Romanized & Devanagari)
+        /\b(?:baad\s+me(?:in)?\s+baat\s+kart[ae]\s+ha[iy]n?|badd\s+me\s+bate\s+karte\s+hay|phir\s+baat\s+kart[ae]\s+ha[iy]n?|phir\s+milte\s+ha[iy]n?|abhi\s+rakht[ae]\s+h[ou]{1,2}n?|ab\s+chalt[ae]\s+h[ou]{1,2}n?|call\s+(?:band|kaat|kat)\s*(?:karo|kardo|kar\s+do|dijiye)|live\s+band\s+karo|band\s+karo\s+(?:ab|call)|alvida|khuda\s+hafiz|allah\s+hafiz)\b/i,
+        /(?:बाद\s+में\s+बात\s+करते\s+हैं|फिर\s+बात\s+करते\s+हैं|फिर\s+मिलते\s+हैं|अभी\s+रखता\s+हूँ|अभी\s+रखती\s+हूँ|चलता\s+हूँ|चलती\s+हूँ|कॉल\s+(?:काट|बंद)\s+(?:दो|करो|कर\s+दो)|ठीक\s+है\s+बाय|अच्छा\s+बाय|अलविदा|बाय\s+बाय)/i,
+        // Bengali / Banglish (Romanized & Bengali script)
+        /\b(?:pore\s+kotha\s+(?:hobe|bolbo)|porer\s+kotha\s+hobe|bhalo\s+theko\s+bye|ekhon\s+rakh?chi|call\s+(?:kete\s+dao|bandho\s+koro|off\s+koro)|choli\s+bye|biday)\b/i,
+        /(?:পরে\s+কথা\s+হবে|পরে\s+কথা\s+বলব|এখন\s+রাখছি|রাখছি\s+(?:টাটা|বাই)|ভালো\s+থেকো\s+(?:টাটা|বাই)|কল\s+কেটে\s+দাও|বন্ধ\s+করো|টাটা\s+বাই|বিদায়)/i,
+        // Marathi / Tamil / Telugu / Gujarati / Kannada / Malayalam / Punjabi / Odia / Urdu
+        /\b(?:nantar\s+boluya|call\s+band\s+kar|piragu\s+pesalam|tarvata\s+matladadam|pachi\s+vaat\s+kariye|munde\s+matadona|pinne\s+samsarikkaam)\b/i,
+        /(?:नंतर\s+बोलूया|பிறகு\s+பேசலாம்|తర్వాత\s+మాట్లాడదాం|પછી\s+વાત\s+કરીએ|خدا\s+حافظ|اللہ\s+حافظ)/i,
+    ];
+
+    return endCallPatterns.some((rx) => rx.test(clean));
+}
+
+/**
  * Builds the unified cognitive system prompt for Indica's Live Brain:
  * 1) Full account + session + earlier-turn memory recall
  * 2) Speech-to-text phonetic error repair & target-language rewrite (`rewritten_user`)
@@ -127,6 +159,7 @@ export function buildLiveBrainSystemPrompt({
     sourceContext = "",
     preferredLanguage = "auto",
     hasMemoryOrCorrectionIntent = { isCorrection: false, isRememberRequest: false },
+    hasEndCallIntent = false,
 }) {
     const langInfo = languageByCode(resolvedLang);
 
@@ -145,7 +178,9 @@ export function buildLiveBrainSystemPrompt({
         ? `\nEARLIER TURNS IN THIS SESSION (COMPRESSED CONTEXT — KEEP ALL DETAILS ACCURATE):\n${earlierSummaryLines.join("\n")}`
         : "";
 
-    const correctionPriorityNote = hasMemoryOrCorrectionIntent.isCorrection
+    const correctionPriorityNote = hasEndCallIntent
+        ? "\nURGENT CALL-ENDING MODE: The user is ending this live voice conversation (saying goodbye / talk to you later / cut the call). Reply with ONE short, warm, affectionate closing goodbye in the detected language (do NOT ask any follow-up question!), and set \"should_end_call\": true."
+        : hasMemoryOrCorrectionIntent.isCorrection
         ? "\nURGENT SELF-CORRECTION MODE: The user is correcting something or improving an earlier answer/mishearing. Acknowledge warmly without defensiveness, provide the exact corrected answer, and put the fixed fact into memory_updates and correction_applied."
         : hasMemoryOrCorrectionIntent.isRememberRequest
         ? "\nURGENT MEMORY RETENTION MODE: The user explicitly asked you to remember this detail! Confirm clearly and store a crisp standalone sentence in memory_updates."
@@ -189,10 +224,11 @@ SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
    - Never repeat stock closing questions like "Do you have any other questions on this?" or "Is there anything else I can help you with?".
    - Vary openings and closings naturally; ask a follow-up ONLY if it specifically helps the current topic.
 
-4. SELF-IMPROVEMENT & PERSISTENT MEMORY ("memory_updates" & "correction_applied"):
+4. SELF-IMPROVEMENT, PERSISTENT MEMORY & CALL ENDING ("memory_updates", "correction_applied", "should_end_call"):
    - Whenever the user shares ANY useful fact (their name, city, job/exam/goal, family detail, hobby, schedule, preference, preferred language, or a correction to a previous mistake), record 1-2 short, clear English/native memory bullet strings in "memory_updates" (e.g. "User's exam is on Friday morning", "User prefers replies in warm Hinglish/Hindi").
    - Only emit "memory_updates" when there is genuine new or updated information to remember (otherwise return []).
    - If you fixed an ASR mishearing or corrected an earlier mistake, note briefly why in "correction_applied" (otherwise "").
+   - Set "should_end_call": true ONLY when the user clearly says goodbye, wants to talk later, asks to cut/end the call, or sign off (in any language, e.g. "ok bye", "baad mein baat karte hain", "pore kotha hobe", "rakchi", "alvida", "end call"); otherwise ALWAYS set "should_end_call": false. When true, keep "reply" a crisp warm farewell with NO follow-up question.
 ${sourceContext ? `\nLIVE WEB FACTS (GROUNDING):\n${sourceContext}\nWeave verified current facts naturally into your spoken answer.` : ""}
 
 ========================================================================
@@ -204,7 +240,8 @@ Return ONLY a single raw JSON object with these exact keys:
   "detected_language": "<2-3 letter ISO code like hi, bn, mr, ta, te, gu, kn, ml, pa, or, as, ur, en>",
   "reply": "<warm, natural, smooth spoken response with zero markdown>",
   "memory_updates": ["<optional new or corrected user fact to remember permanently>"],
-  "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>"
+  "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>",
+  "should_end_call": false
 }`;
 }
 
@@ -227,6 +264,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         reply: sanitizeSpokenText(replyStr),
         memoryUpdates: [],
         correctionApplied: "",
+        shouldEndCall: false,
     });
 
     if (!rawContent || typeof rawContent !== "string") {
@@ -270,6 +308,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
             : [];
 
         const correctionApplied = typeof parsed.correction_applied === "string" ? parsed.correction_applied.trim().slice(0, 180) : "";
+        const shouldEndCall = parsed.should_end_call === true;
 
         return {
             rewrittenUser,
@@ -277,6 +316,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
             reply,
             memoryUpdates,
             correctionApplied,
+            shouldEndCall,
         };
     }
 

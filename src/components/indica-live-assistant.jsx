@@ -32,6 +32,50 @@ function pickSupportedLiveMimeType() {
     return "";
 }
 
+// Synthesizes a crisp modern descending dual-tone phone call disconnect sound via Web Audio API
+async function playCallHangupSound() {
+    if (typeof window === "undefined") return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended") {
+            await Promise.race([
+                ctx.resume().catch(() => {}),
+                new Promise((resolve) => setTimeout(resolve, 120)),
+            ]);
+        }
+        const now = ctx.currentTime;
+
+        const playTone = (freq, startOffset, dur, peakGain) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq, now + startOffset);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + startOffset + dur);
+            gain.gain.setValueAtTime(0.0001, now + startOffset);
+            gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + startOffset);
+            osc.stop(now + startOffset + dur + 0.01);
+        };
+
+        playTone(540, 0.0, 0.14, 0.17);
+        playTone(360, 0.13, 0.24, 0.15);
+
+        await new Promise((resolve) => setTimeout(resolve, 420));
+        try {
+            await ctx.close();
+        } catch {
+            // ignore
+        }
+    } catch {
+        // ignore audio errors cleanly
+    }
+}
+
 // Precompute 3D Fibonacci Sphere + Ambient Sparkle Dust once for true 120 FPS GPU-sprite Canvas rendering
 const ORB_PARTICLES = (() => {
     const pts = [];
@@ -469,6 +513,7 @@ export function IndicaLiveAssistant({
     initialLanguage = "auto",
     initialPrompt = "",
     onOpenInWorkspace,
+    onReturnToChat,
 }) {
     const { saveLiveSessionTurn, userMemory, saveBrainMemoryNotes } = useAuth();
     const userMemoryRef = useRef(userMemory);
@@ -538,6 +583,8 @@ export function IndicaLiveAssistant({
     const consecutiveErrorsRef = useRef(0);
     const sessionTokenRef = useRef(0);
     const initialPromptHandledRef = useRef(false);
+    const pendingEndCallRef = useRef(false);
+    const isEndingCallRef = useRef(false);
 
     useEffect(() => {
         stateRef.current = state;
@@ -698,20 +745,48 @@ export function IndicaLiveAssistant({
         }
     }, []);
 
-    const finishSpeakingAndListen = useCallback(() => {
+    const finishSpeakingAndListen = useCallback(async () => {
         clearSpeechSafetyTimer();
         isProcessingTurnRef.current = false;
-        if (!isMutedRef.current) {
+
+        if (pendingEndCallRef.current && !isEndingCallRef.current) {
+            pendingEndCallRef.current = false;
+            isEndingCallRef.current = true;
+            sessionTokenRef.current += 1;
+            resetIdleTimer();
+            if (recognitionRef.current) {
+                try {
+                    recognitionRef.current.onresult = null;
+                    recognitionRef.current.onend = null;
+                    recognitionRef.current.onerror = null;
+                    recognitionRef.current.abort();
+                } catch {
+                    // ignore
+                }
+                recognitionRef.current = null;
+            }
+            if (micStreamRef.current) {
+                micStreamRef.current.getTracks().forEach((track) => track.stop());
+                micStreamRef.current = null;
+            }
+            setState("idle");
+            await playCallHangupSound();
+            const returnCb = onReturnToChat || onClose;
+            returnCb?.(liveSessionIdRef.current);
+            return;
+        }
+
+        if (!isMutedRef.current && !isEndingCallRef.current) {
             setState("listening");
             setTimeout(() => {
-                if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
+                if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current && !isEndingCallRef.current) {
                     startListeningRef.current?.();
                 }
             }, 140);
         } else {
             setState("idle");
         }
-    }, [clearSpeechSafetyTimer]);
+    }, [clearSpeechSafetyTimer, onClose, onReturnToChat, resetIdleTimer]);
 
     // Fallback SpeechSynthesis
     const fallbackBrowserSpeech = useCallback((text, lang) => {
@@ -982,6 +1057,7 @@ export function IndicaLiveAssistant({
                 });
             }
 
+            pendingEndCallRef.current = Boolean(data.endCall);
             setState("speaking");
             await playAiSpokenResponse(reply, replyLang);
         } catch (err) {
@@ -1944,7 +2020,17 @@ export function IndicaLiveAssistant({
                     <button
                         type="button"
                         className="indica-live-dock-btn end-call"
-                        onClick={onClose}
+                        onClick={async () => {
+                            if (isEndingCallRef.current) return;
+                            isEndingCallRef.current = true;
+                            pendingEndCallRef.current = false;
+                            sessionTokenRef.current += 1;
+                            stopAiSpeech();
+                            stopVadCapture();
+                            setState("idle");
+                            await playCallHangupSound();
+                            (onReturnToChat || onClose)?.(liveSessionIdRef.current);
+                        }}
                         title="End Live Conversation"
                     >
                         <PhoneOff size={18} />
