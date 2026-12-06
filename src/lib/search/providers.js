@@ -1,4 +1,4 @@
-import { extractAttachmentContent } from "@/lib/server/ocr-service";
+import { extractAttachmentContent, classifyDocumentType } from "@/lib/server/ocr-service";
 import { detectLanguage, languageByCode } from "@/lib/languages";
 const fallbackSources = [
     {
@@ -227,18 +227,31 @@ export class RetrievalFirstAiProvider {
             } catch (ocrErr) {
                 console.warn("OCR preprocessing error:", ocrErr);
             }
+        } else if (query && query.length > 90) {
+            // Also detect if user directly pasted a Resume, Health Report, Invoice, or Marksheet into chat
+            const pastedType = classifyDocumentType(query, "");
+            if (pastedType && pastedType !== "general_document" && pastedType !== "none") {
+                ocrResult = {
+                    extractedText: query,
+                    ocrSuccess: true,
+                    detectedType: pastedType,
+                    source: "direct_chat_text",
+                };
+            }
         }
 
-        const fileDirective = file
+        const hasStructuredDocContext = Boolean(file || ocrResult.detectedType !== "none" || isDocComposer);
+
+        const fileDirective = hasStructuredDocContext
             ? `\n\n📄 COMPREHENSIVE DOCUMENT, MEDICAL REPORT & OCR INTELLIGENCE DIRECTIVE:
-The user has attached an image or document: "${file.name}" (${file.type}).
-Detected Document Category: ${ocrResult.detectedType.toUpperCase()}
+Document Source: ${file ? `"${file.name}" (${file.type})` : isDocComposer ? "Composed Document Request" : "Direct Pasted Document Text"}
+Detected Document Category: ${(ocrResult.detectedType !== "none" ? ocrResult.detectedType : isDocComposer ? "general_document" : "none").toUpperCase()}
 OCR Extraction Method: ${ocrResult.source}
 
 ========================================================================
 EXTRACTED DOCUMENT OCR TEXT:
 ========================================================================
-${ocrResult.extractedText || "[No legible text detected on document - analyze visual patterns and file metadata]"}
+${ocrResult.extractedText || (isDocComposer ? query : "[No legible text detected on document - analyze visual patterns and file metadata]")}
 ========================================================================
 
 CRITICAL DOCUMENT-SPECIFIC INSTRUCTIONS BASED ON TYPE:
@@ -252,53 +265,46 @@ CRITICAL DOCUMENT-SPECIFIC INSTRUCTIONS BASED ON TYPE:
      • Key Strengths (What makes this candidate stand out).
      • Concrete Recommendations to Boost Recruiter Attention (Adding quantifiable metrics like % growth/time saved, strong action verbs, ATS keyword alignment).
      • Recommended Job Roles / Career Pathways matching their skillset.
-   - **Empathetic Human Spoken Review ("spokenExplanation")**:
-     • Speak with warmth, encouragement, and high intellect like an experienced senior mentor or tech lead reviewing their resume.
-     • In Bengali: "নমস্কার! আপনার রিজিউমটি আমি খুব যত্ন সহকারে পর্যালোচনা করেছি। আপনার শিক্ষাগত যোগ্যতা, প্রযুক্তিগত দক্ষতা এবং প্রজেক্টের অভিজ্ঞতা সত্যিই প্রশংসনীয়। আপনার প্রোফাইলকে আরও আকর্ষণীয় ও নিখুঁত করতে কিছু দরকারী টিপস নিচে যুক্ত করেছি। আপনি কি নির্দিষ্ট কোনো জবের জন্য প্রস্তুতি নিচ্ছেন?"
-     • In Hindi: "नमस्ते! मैंने आपका रिज़्यूमे बहुत ध्यान से देखा है। आपकी प्रोफाइल बहुत इम्प्रेसिव है, खासकर आपके प्रोजेक्ट्स और टेक्निकल स्किल्स। इसमें आपकी एजुकेशन और वर्क एक्सपीरियंस को काफी अच्छे ढंग से प्रस्तुत किया गया है। रिज़्यूमे को और भी बेहतरीन बनाने और रिक्रूटर्स की नज़र में लाने के लिए कुछ महत्वपूर्ण सुझाव मैंने नीचे लिखे हैं। क्या आप किसी खास जॉब रोल के इंटरव्यू के लिए तैयारी कर रहे हैं?"
-     • In English: "Hello! I've thoroughly reviewed your resume. You have a very solid profile with strong technical skills and well-articulated projects. I have highlighted your key strengths below along with actionable recommendations to help your resume easily pass ATS filters and impress hiring managers. Feel free to ask if you'd like guidance for any specific role!"
+   - **STRUCTURED TEMPLATE POPULATION ("documentTemplate")**:
+     • Set "type": "resume_cv"
+     • "title": Candidate Full Name (e.g. "Sayantan Maji")
+     • "subtitle": Target Role / Headline & Contact summary (e.g. "B.Tech CSE • Full-Stack & AI Developer • Kolkata")
+     • "statusBadge": Realistic ATS Score & Fit badge (e.g. "ATS Score 84/100 • Strong Fit")
+     • "statusTone": "info" or "success"
+     • "highlights": 3-4 concise cards ({ "label": "Experience / Education / Location / Contact", "value": "..." })
+     • "metrics": Top 6-10 verified skills/stack items ({ "name": "Skill Name", "value": "Core / Advanced / Verified", "reference": "Category (e.g. Frontend, Backend, AI/ML, Cloud)", "status": "info" })
+     • "sections": 2-4 crisp cards for "Professional Experience", "Key Projects", and "Education & Credentials" with concise 1-line bullet items
+     • "recommendations": 3-5 high-impact ATS & career improvements
 
 2. 🩺 IF MEDICAL / DIAGNOSTIC LAB REPORT OR PRESCRIPTION:
    - **Document Identification**: State the laboratory / hospital name, doctor name, patient name (if visible), and report date clearly.
-   - **Parameter Analysis**:
-     - Provide a clean, organized table or cards with:
-       • Parameter Name (e.g. Hemoglobin, Fasting Blood Sugar, Serum Creatinine, TSH, Platelet Count)
-       • Observed Value / Patient's Result (with exact units, e.g. 11.2 g/dL, 95 mg/dL)
-       • Biological Reference Range (Normal Range)
-       • Status Badge: 🟢 Normal, 🔴 High, 🟡 Low, or ⚠️ Critical
-   - **Clinical Summary in Plain Words**:
-     - Explain each abnormal or noteworthy parameter in simple, comforting terms without alarming medical jargon.
-     - Tell what a high or low value typically means in everyday terms (e.g., mild anemia, hydration, metabolic health).
-   - **Actionable Steps & Dietary Guidance**:
-     - Practical, wholesome dietary and lifestyle advice (e.g., iron-rich foods, leafy greens, water intake, regular walking).
-     - Recommended questions the patient should ask their consulting doctor.
-   - **Mandatory Medical Disclaimer**:
-     - Always include a prominent, professional safety disclaimer:
-       > ⚠️ **চিকিৎসা পরামর্শ বিজ্ঞপ্তি / स्वास्थ्य अस्वीकरण**: এটি একটি এআই চালিত তথ্যমূলক বিশ্লেষণ। যেকোনো রোগ নির্ণয়, ওষুধ বা চিকিৎসার সিদ্ধান্তের জন্য দয়া করে আপনার রেজিস্টার্ড চিকিৎসক বা স্বাস্থ্যসেবা প্রদানকারীর সাথে পরামর্শ করুন।
+   - **Parameter Analysis & STRUCTURED TEMPLATE ("documentTemplate")**:
+     • Set "type": "medical_report" (or "prescription" for Rx prescriptions)
+     • "title": Lab Report Title / Prescription Title (e.g. "Complete Blood Count (CBC) Panel")
+     • "subtitle": "Hospital / Lab Name • Patient Name • Date"
+     • "statusBadge": Overall status (e.g. "Mostly Normal • 1 Value Low" or "Within Healthy Range" or "Rx • 3 Medicines")
+     • "statusTone": "success" if all normal, "warning" if borderline/low, "danger" if elevated/critical, "info" for general Rx
+     • "highlights": Patient/Visit metadata cards ({ "label": "Patient", "value": "..." }, { "label": "Report Date", "value": "..." }, { "label": "Doctor / Lab", "value": "..." })
+     • "metrics": Every extracted test parameter or prescribed medication:
+       - For Lab Report: { "name": "Hemoglobin", "value": "11.2 g/dL", "reference": "13.0 - 17.0 g/dL", "status": "low" | "normal" | "high" | "critical" }
+       - For Prescription: { "name": "Medicine Name & Dose", "value": "1-0-1 (After food)", "reference": "Duration (e.g. 5 days)", "status": "info" }
+     • "sections": Plain-language clinical summary & dietary/lifestyle plan cards
+     • "recommendations": Practical lifestyle tips & specific questions to ask the doctor
+   - **Clinical Summary in Plain Words**: Explain each abnormal or noteworthy parameter in simple, comforting terms without alarming medical jargon.
+   - **Mandatory Medical Disclaimer**: Always include a clear safety disclaimer in the answer.
 
-2. 🧾 IF INVOICE, BILL, SALARY SLIP OR UTILITY RECEIPT:
-   - Extract Vendor Name, Invoice #, Date, GSTIN / Tax ID.
-   - Itemized breakdown of charges, subtotal, applicable taxes (CGST/SGST/IGST), total amount due, payment status, and due date.
+3. 🧾 IF INVOICE, BILL, SALARY SLIP OR UTILITY RECEIPT:
+   - Populate "documentTemplate" with "type": "invoice_bill", Vendor as "title", Invoice # & Date as "subtitle", statusBadge ("Paid" / "Amount Due" / "Verified"), "highlights" (Total Amount, Tax/GST, Subtotal, Due Date), "metrics" (line-item charges with "name", "value", "reference" qty/category, "status": "info"), and "sections"/"recommendations" for payment breakdown.
 
-3. 🎓 IF ACADEMIC MARKSHEET, DEGREE OR ADMISSION FORM:
-   - Extract Institution Name, Student Name, Roll / Registration Number, Year, Subject-wise Marks, Total Percentage, and Division/Grade.
+4. 🎓 IF ACADEMIC MARKSHEET, DEGREE OR ADMISSION FORM:
+   - Populate "documentTemplate" with "type": "academic_marksheet", Student/Exam title, Board/Institution subtitle, Percentage/CGPA statusBadge, "highlights" (Roll No, Year, Result/Division, Total), and "metrics" for each subject ({ "name": "Subject", "value": "92 / 100", "reference": "Grade A+ / Pass", "status": "normal" }).
 
-4. 🆔 IF OFFICIAL ID, GOVERNMENT CERTIFICATE OR FORM:
-   - Identify Card Type, Name, ID/Card number (masking sensitive digits if appropriate), and validity status.
-
-5. 🖼️ IF GENERAL PHOTO / REAL-WORLD IMAGE:
-   - Analyze subjects, setting, lighting, micro-details, and transcribe any visible signboards, labels, or captions word-for-word.
+5. 🆔/📄 IF OFFICIAL ID OR GENERAL DOCUMENT:
+   - Populate "documentTemplate" with "type": "general_document" (or "id_document"), concise title, highlights metadata, key extracted fields in "metrics", organized summary "sections", and takeaways in "recommendations".
 
 6. 🎙️ HUMAN-GRADE EMPATHETIC SPOKEN EXPLANATION ("spokenExplanation"):
    - The user will LISTEN to this spoken explanation in ${resolvedLangInfo.label} (${resolvedLangInfo.nativeLabel})!
-   - Speak in a WARM, REASSURING, GENTLE, AND EMPATHETIC VOICE like a caring, knowledgeable doctor or trusted friend explaining the report clearly.
-   - In Hindi:
-     "नमस्ते! मैंने आपकी मेडिकल रिपोर्ट को बहुत ध्यानपूर्वक देखा है। अच्छी बात यह है कि आपके ज्यादातर टेस्ट जैसे ब्लड शुगर और किडनी मार्कर बिल्कुल सामान्य हैं। हालांकि, आपका हीमोग्लोबिन थोड़ा कम है। कोई चिंता की बात नहीं है, बस अपनी डाइट में थोड़ा सुधार करें और एक बार अपने डॉक्टर से भी सलाह ज़रूर ले लें।"
-   - In Bengali:
-     "নমস্কার! আপনার মেডিকেল রিপোর্টটি আমি খুব খুঁটিয়ে দেখেছি। খুশির খবর হলো আপনার বেশিরভাগ টেস্ট যেমন সুগার এবং ক্রিয়েটিনিন একদম স্বাভাবিক আছে। শুধু হিমোগ্লোবিনের মাত্রা কিছুটা কম রয়েছে। দুশ্চিন্তার কিছু নেই, ভালো পুষ্টিকর খাবার খান এবং নিশ্চিত হতে একবার আপনার ডাক্তারের সাথে পরামর্শ করে নেবেন।"
-   - In English:
-     "Hello! I've thoroughly reviewed your report. The reassuring news is that most of your markers are well within the healthy range. However, your hemoglobin is slightly lower than normal. There's no cause for worry—just maintain a wholesome diet and share these numbers with your doctor."
-   - Keep the spoken explanation soothing, natural (35-75 words), with natural pauses (8-14 words per phrase).`
+   - Speak warmly like a wise mentor (for resumes) or caring doctor/advisor (for health reports & documents), keeping it natural (35-70 words).`
             : "";
         const targetLangDirective = `PAN-INDIA MULTILINGUAL FIDELITY DIRECTIVE (STRICT SINGLE LANGUAGE ADHERENCE):
 Target Language Mandated: ${resolvedLangInfo.label.toUpperCase()} (${resolvedLangInfo.nativeLabel}, code: "${resolvedLangInfo.code}").
@@ -447,13 +453,35 @@ JSON SCHEMA (Respond ONLY with valid JSON):
     "High-value follow-up inquiry 3"
   ],
   "confidence": "high",
-  "whyThisAnswer": "Synthesized with Indica Super-Intelligence grounded against live multi-engine sources."
+  "whyThisAnswer": "Synthesized with Indica Super-Intelligence grounded against live multi-engine sources."${hasStructuredDocContext ? `,
+  "documentCategory": "resume_cv | medical_report | prescription | invoice_bill | academic_marksheet | id_document | formal_letter | general_document",
+  "documentTitle": "Concise document title",
+  "documentTemplate": {
+    "type": "resume_cv | medical_report | prescription | invoice_bill | academic_marksheet | id_document | general_document",
+    "title": "Candidate Name / Report Title / Vendor / Exam Name",
+    "subtitle": "Role & Contact / Hospital & Date / Invoice # & Date",
+    "statusBadge": "Short status pill text",
+    "statusTone": "success | warning | danger | info | neutral",
+    "highlights": [
+      { "label": "Short metric label", "value": "Concise extracted value" }
+    ],
+    "metrics": [
+      { "name": "Skill / Test Parameter / Item / Subject", "value": "Observed value / Mark / Amount", "reference": "Range / Category / Grade", "status": "normal | high | low | critical | info" }
+    ],
+    "sections": [
+      { "heading": "Structured section heading", "items": ["Point 1", "Point 2"] }
+    ],
+    "recommendations": ["Concrete takeaway or improvement 1", "Takeaway 2"]
+  }` : ""}
 }`;
         let finalUserPrompt = isAuto
             ? `User Query: "${query}"\nLanguage Preference: Auto Detect (Inspect query, identify language e.g. Bengali/Hindi/English, and reply 100% in that exact language)\n\nSearch Evidence:\n${sourceContext}`
             : `User Query: "${query}"\nSelected Language Preference: ${langInfo.label} (${langInfo.nativeLabel})\n\nSearch Evidence:\n${sourceContext}`;
         if (file) {
             finalUserPrompt += `\n\n--- ATTACHED FILE / OCR TEXT (${file.name}) ---\nType: ${ocrResult.detectedType}\nSource: ${ocrResult.source}\n\n${ocrResult.extractedText || "[Binary or Visual Data]"}\n--- END ATTACHED FILE ---`;
+        }
+        if (hasStructuredDocContext) {
+            finalUserPrompt += `\n\n[MANDATORY TEMPLATE JSON DIRECTIVE]: Detected category "${ocrResult.detectedType !== "none" ? ocrResult.detectedType : "general_document"}". In your JSON output, you MUST fill BOTH the rich descriptive "answer" markdown AND a complete "documentTemplate" object ({ "type", "title", "subtitle", "statusBadge", "statusTone", "highlights", "metrics", "sections", "recommendations" }).`;
         }
         const isImageUpload = Boolean(file && file.type.startsWith("image/"));
         const openAiUserMessage = isImageUpload
@@ -509,8 +537,16 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                 confidence: "high",
                                 whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence via Gemini Flash in ${langInfo.label}.`,
                                 extractedOcrText: ocrResult.extractedText,
-                                documentCategory: parsed.documentCategory || ocrResult.detectedType,
+                                documentCategory: parsed.documentCategory || (ocrResult.detectedType !== "none" ? ocrResult.detectedType : undefined),
                                 documentTitle: parsed.documentTitle || query,
+                                documentTemplate: normalizeDocumentTemplate(
+                                    parsed.documentTemplate,
+                                    parsed.documentCategory || (ocrResult.detectedType !== "none" ? ocrResult.detectedType : ""),
+                                    parsed.documentTitle || file?.name || query,
+                                    parsed.answer || ocrResult.extractedText || "",
+                                    hasStructuredDocContext,
+                                    parsed.keyFacts
+                                ),
                                 isGeneratedDocument: isDocComposer,
                                 ocrSource: ocrResult.source || "gemini_multimodal_vision",
                             };
@@ -526,6 +562,7 @@ JSON SCHEMA (Respond ONLY with valid JSON):
         if (groqKey) {
             const groqModels = [
                 process.env.GROQ_MODEL,
+                "openai/gpt-oss-20b",
                 "qwen/qwen3.8-27b",
                 "openai/gpt-oss-120b",
                 "allam-2-7b",
@@ -546,7 +583,9 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                             ],
                             response_format: { type: "json_object" },
                             temperature: 0.25,
+                            max_tokens: 4096,
                         }),
+                        signal: AbortSignal.timeout(16000),
                     });
                     if (res.ok) {
                         const completionData = (await res.json());
@@ -565,8 +604,16 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                 confidence: "high",
                                 whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence in ${langInfo.label}.`,
                                 extractedOcrText: ocrResult.extractedText,
-                                documentCategory: parsed.documentCategory || ocrResult.detectedType,
+                                documentCategory: parsed.documentCategory || (ocrResult.detectedType !== "none" ? ocrResult.detectedType : undefined),
                                 documentTitle: parsed.documentTitle || query,
+                                documentTemplate: normalizeDocumentTemplate(
+                                    parsed.documentTemplate,
+                                    parsed.documentCategory || (ocrResult.detectedType !== "none" ? ocrResult.detectedType : ""),
+                                    parsed.documentTitle || file?.name || query,
+                                    parsed.answer || ocrResult.extractedText || "",
+                                    hasStructuredDocContext,
+                                    parsed.keyFacts
+                                ),
                                 isGeneratedDocument: isDocComposer,
                                 ocrSource: ocrResult.source,
                             };
@@ -614,8 +661,16 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                             confidence: "high",
                             whyThisAnswer: parsed.whyThisAnswer || `Synthesized with Indica Super-Intelligence via OpenAI in ${langInfo.label}.`,
                             extractedOcrText: ocrResult.extractedText,
-                            documentCategory: parsed.documentCategory || ocrResult.detectedType,
+                            documentCategory: parsed.documentCategory || (ocrResult.detectedType !== "none" ? ocrResult.detectedType : undefined),
                             documentTitle: parsed.documentTitle || query,
+                            documentTemplate: normalizeDocumentTemplate(
+                                parsed.documentTemplate,
+                                parsed.documentCategory || (ocrResult.detectedType !== "none" ? ocrResult.detectedType : ""),
+                                parsed.documentTitle || file?.name || query,
+                                ocrResult.extractedText || parsed.answer || "",
+                                hasStructuredDocContext,
+                                parsed.keyFacts
+                            ),
                             isGeneratedDocument: isDocComposer,
                             ocrSource: ocrResult.source,
                         };
@@ -629,15 +684,199 @@ JSON SCHEMA (Respond ONLY with valid JSON):
         return localAnswer(query, language, sources, preferredLanguage, ocrResult, file);
     }
 }
+function normalizeDocumentTemplate(
+    rawTemplate,
+    category = "",
+    fallbackTitle = "",
+    fallbackText = "",
+    hasDocContext = false,
+    fallbackKeyFacts = []
+) {
+    const cleanCat = String(category || "").toLowerCase().trim();
+    const isDocCat = Boolean(cleanCat && cleanCat !== "none");
+
+    if (!rawTemplate && !hasDocContext && !isDocCat) {
+        return undefined;
+    }
+
+    const baseType = String(rawTemplate?.type || (isDocCat ? cleanCat : "general_document")).toLowerCase().trim();
+    const normalizedType = [
+        "resume_cv",
+        "medical_report",
+        "prescription",
+        "invoice_bill",
+        "academic_marksheet",
+        "id_document",
+        "formal_letter",
+        "business_proposal",
+        "study_notes",
+        "general_document",
+    ].includes(baseType)
+        ? baseType
+        : "general_document";
+
+    const highlights = Array.isArray(rawTemplate?.highlights)
+        ? rawTemplate.highlights
+              .filter((h) => h && (h.label || h.value))
+              .slice(0, 6)
+              .map((h) => ({
+                  label: String(h.label || "").trim(),
+                  value: String(h.value || "").trim(),
+              }))
+        : Array.isArray(fallbackKeyFacts)
+        ? fallbackKeyFacts
+              .filter((f) => f && f.label && f.value)
+              .slice(0, 4)
+              .map((f) => ({ label: String(f.label), value: String(f.value) }))
+        : [];
+
+    const parsedMdSections = [];
+    const parsedTableMetrics = [];
+    const parsedRecs = [];
+    let currentHeading = "";
+    let currentBullets = [];
+
+    if (fallbackText) {
+        const lines = String(fallbackText).split(/\r?\n/);
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+
+            // Markdown table rows -> metrics
+            if (line.startsWith("|") && line.endsWith("|")) {
+                const cells = line.slice(1, -1).split("|").map((c) => c.replace(/\*\*/g, "").trim());
+                if (cells.length >= 2 && !cells.every((c) => /^[-:]+$/.test(c)) && !/^(parameter|test|item|subject|skill|category)/i.test(cells[0])) {
+                    parsedTableMetrics.push({
+                        name: cells[0],
+                        value: cells[1] || "",
+                        reference: cells[2] || "",
+                        status: /high|elevated|critical|🔴/i.test(line)
+                            ? "high"
+                            : /low|deficient|🟡/i.test(line)
+                            ? "low"
+                            : /normal|within|healthy|🟢|pass/i.test(line)
+                            ? "normal"
+                            : "info",
+                    });
+                }
+                continue;
+            }
+
+            if (/^#{1,4}\s+/.test(line)) {
+                if (currentHeading && currentBullets.length > 0) {
+                    if (/recommend|suggestion|improve|tip|ats|advice|question|next\s+step/i.test(currentHeading)) {
+                        parsedRecs.push(...currentBullets);
+                    } else {
+                        parsedMdSections.push({ heading: currentHeading, items: currentBullets.slice(0, 6) });
+                    }
+                }
+                currentHeading = line.replace(/^#{1,4}\s+/, "").replace(/[*_`]/g, "").trim();
+                currentBullets = [];
+            } else if (/^(?:[-*•]|\d+\.)\s+/.test(line)) {
+                const cleaned = line.replace(/^(?:[-*•]|\d+\.)\s+/, "").replace(/\*\*/g, "").trim();
+                if (cleaned.length > 4) currentBullets.push(cleaned);
+            }
+        }
+        if (currentHeading && currentBullets.length > 0) {
+            if (/recommend|suggestion|improve|tip|ats|advice|question|next\s+step/i.test(currentHeading)) {
+                parsedRecs.push(...currentBullets);
+            } else {
+                parsedMdSections.push({ heading: currentHeading, items: currentBullets.slice(0, 6) });
+            }
+        }
+    }
+
+    const metrics = Array.isArray(rawTemplate?.metrics) && rawTemplate.metrics.length > 0
+        ? rawTemplate.metrics
+              .filter((m) => m && m.name)
+              .slice(0, 18)
+              .map((m) => ({
+                  name: String(m.name || "").trim(),
+                  value: String(m.value || "").trim(),
+                  reference: String(m.reference || "").trim(),
+                  status: ["normal", "high", "low", "critical", "info"].includes(String(m.status || "").toLowerCase())
+                      ? String(m.status).toLowerCase()
+                      : "info",
+              }))
+        : parsedTableMetrics.slice(0, 16);
+
+    const sections = Array.isArray(rawTemplate?.sections) && rawTemplate.sections.length > 0
+        ? rawTemplate.sections
+              .filter((s) => s && s.heading && Array.isArray(s.items) && s.items.length > 0)
+              .slice(0, 6)
+              .map((s) => ({
+                  heading: String(s.heading || "").trim(),
+                  items: s.items.map((it) => String(it || "").trim()).filter(Boolean).slice(0, 8),
+              }))
+        : parsedMdSections.slice(0, 5);
+
+    const recommendations = Array.isArray(rawTemplate?.recommendations) && rawTemplate.recommendations.length > 0
+        ? rawTemplate.recommendations.map((r) => String(r || "").trim()).filter(Boolean).slice(0, 6)
+        : parsedRecs.slice(0, 6);
+
+    const excerptLines = !sections.length && fallbackText
+        ? String(fallbackText)
+              .split(/\r?\n/)
+              .map((ln) => ln.replace(/^#+\s*/, "").replace(/\*\*/g, "").trim())
+              .filter((ln) => ln.length > 8)
+              .slice(0, 5)
+        : [];
+
+    if (!sections.length && excerptLines.length > 0) {
+        sections.push({
+            heading: normalizedType === "resume_cv" ? "Profile Highlights" : "Extracted Key Details",
+            items: excerptLines,
+        });
+    }
+
+    if (!rawTemplate && highlights.length === 0 && metrics.length === 0 && sections.length === 0) {
+        return undefined;
+    }
+
+    const defaultTone =
+        normalizedType === "medical_report"
+            ? "info"
+            : normalizedType === "resume_cv"
+            ? "info"
+            : "neutral";
+
+    const cleanFallbackTitle = fallbackTitle && fallbackTitle.length > 68
+        ? (normalizedType === "resume_cv"
+            ? "Candidate Resume Profile"
+            : normalizedType === "medical_report"
+            ? "Clinical Lab Report"
+            : normalizedType === "invoice_bill"
+            ? "Invoice & Billing Breakdown"
+            : normalizedType === "academic_marksheet"
+            ? "Academic Scorecard"
+            : `${fallbackTitle.slice(0, 56).trim()}...`)
+        : fallbackTitle;
+
+    return {
+        type: normalizedType,
+        title: String(rawTemplate?.title || cleanFallbackTitle || "Structured Document").trim(),
+        subtitle: String(rawTemplate?.subtitle || "").trim(),
+        statusBadge: String(rawTemplate?.statusBadge || "").trim(),
+        statusTone: ["success", "warning", "danger", "info", "neutral"].includes(String(rawTemplate?.statusTone || "").toLowerCase())
+            ? String(rawTemplate.statusTone).toLowerCase()
+            : defaultTone,
+        highlights,
+        metrics,
+        sections,
+        recommendations,
+    };
+}
+
 function localAnswer(query, language, sources, preferredLanguage = "auto", ocrResult = null, file = null) {
     const isAuto = !preferredLanguage || preferredLanguage === "auto" || language === "auto";
     const langCode = isAuto ? detectLanguage(query) : language;
     const langInfo = languageByCode(langCode);
 
-    // If an uploaded document or photo was analyzed
-    if (file) {
-        const docType = ocrResult?.detectedType || "general_document";
-        const textSample = ocrResult?.extractedText ? ocrResult.extractedText.slice(0, 2000) : "";
+    // If an uploaded document/photo OR structured pasted document (Resume / Lab Report / Invoice / Marksheet) was analyzed
+    if (file || (ocrResult?.detectedType && ocrResult.detectedType !== "none")) {
+        const docLabel = file?.name || "Submitted Text";
+        const docType = ocrResult?.detectedType !== "none" ? (ocrResult?.detectedType || "general_document") : "general_document";
+        const textSample = (ocrResult?.extractedText || query || "").slice(0, 2000);
         const isBn = langCode === "bn";
         const isHi = langCode === "hi";
 
@@ -647,10 +886,10 @@ function localAnswer(query, language, sources, preferredLanguage = "auto", ocrRe
         const sampleBlock = textSample ? "\n\n```text\n" + textSample + "\n```\n\n" : "\n\n";
         if (docType === "resume_cv") {
             answer = isBn
-                ? "### 💼 রিজিউম ও বায়োডাটা বিশ্লেষণ (" + file.name + ")\n\nআপনার সংযুক্ত রিজিউমটি সফলভাবে বিশ্লেষণ করা হয়েছে।" + sampleBlock + "#### 🌟 মূল যোগ্যতা ও কেরিয়ার পরামর্শ:\n- আপনার প্রোফাইলের বিস্তারিত তথ্য ও প্রযুক্তিগত দক্ষতা চিহ্নিত করা হয়েছে।\n- রিক্রুটারদের কাছে রিজিউমটিকে আরও কার্যকর করতে পরিমাপযোগ্য ফলাফল (metrics) এবং অ্যাকশন ভার্ব যুক্ত করুন।"
+                ? "### 💼 রিজিউম ও বায়োডাটা বিশ্লেষণ (" + docLabel + ")\n\nআপনার সংযুক্ত রিজিউমটি সফলভাবে বিশ্লেষণ করা হয়েছে।" + sampleBlock + "#### 🌟 মূল যোগ্যতা ও কেরিয়ার পরামর্শ:\n- আপনার প্রোফাইলের বিস্তারিত তথ্য ও প্রযুক্তিগত দক্ষতা চিহ্নিত করা হয়েছে।\n- রিক্রুটারদের কাছে রিজিউমটিকে আরও কার্যকর করতে পরিমাপযোগ্য ফলাফল (metrics) এবং অ্যাকশন ভার্ব যুক্ত করুন।"
                 : isHi
-                ? "### 💼 रिज़्यूमे एवं करियर विश्लेषण (" + file.name + ")\n\nआपके संलग्न रिज़्यूमे का सफलतापूर्वक विश्लेषण किया गया है।" + sampleBlock + "#### 🌟 मुख्य योग्यताएँ एवं करियर सुझाव:\n- आपकी प्रोफाइल की प्रमुख विशेषताएँ और टेक्निकल स्किल्स दर्ज कर ली गई हैं।\n- रिज़्यूमे को अधिक प्रभावशाली बनाने के लिए प्रोजेक्ट्स में मापने योग्य परिणाम (metrics) जोड़ें।"
-                : "### 💼 Resume & Career Analysis (" + file.name + ")\n\nYour uploaded resume has been analyzed." + sampleBlock + "#### 🌟 Key Profile Highlights & Career Guidance:\n- Profile credentials and core skills have been indexed.\n- Consider adding quantifiable impact metrics and action verbs for maximum recruiter impact.";
+                ? "### 💼 रिज़्यूमे एवं करियर विश्लेषण (" + docLabel + ")\n\nआपके संलग्न रिज़्यूमे का सफलतापूर्वक विश्लेषण किया गया है।" + sampleBlock + "#### 🌟 मुख्य योग्यताएँ एवं करियर सुझाव:\n- आपकी प्रोफाइल की प्रमुख विशेषताएँ और टेक्निकल स्किल्स दर्ज कर ली गई हैं।\n- रिज़्यूमे को अधिक प्रभावशाली बनाने के लिए प्रोजेक्ट्स में मापने योग्य परिणाम (metrics) जोड़ें।"
+                : "### 💼 Resume & Career Analysis (" + docLabel + ")\n\nYour uploaded resume has been analyzed." + sampleBlock + "#### 🌟 Key Profile Highlights & Career Guidance:\n- Profile credentials and core skills have been indexed.\n- Consider adding quantifiable impact metrics and action verbs for maximum recruiter impact.";
 
             spoken = isBn
                 ? "নমস্কার! আপনার রিজিউমটি আমি খুব ভালো করে দেখেছি। আপনার শিক্ষাগত যোগ্যতা ও প্রজেক্টের অভিজ্ঞতা সত্যিই দারুণ। ক্যারিয়ার আরও সমৃদ্ধ করতে কিছু দরকারি পরামর্শ নিচে সাজিয়ে দিয়েছি।"
@@ -659,10 +898,10 @@ function localAnswer(query, language, sources, preferredLanguage = "auto", ocrRe
                 : "Hello! I have reviewed your resume. You have strong credentials and impressive project experience. Some career tips and highlights are detailed below.";
         } else if (docType === "medical_report") {
             answer = isBn
-                ? "### 🩺 মেডিকেল ল্যাব রিপোর্ট বিশ্লেষণ (" + file.name + ")\n\nআপনার সংযুক্ত মেডিকেল রিপোর্টটি সফলভাবে বিশ্লেষণ করা হয়েছে।" + sampleBlock + "> ⚠️ **চিকিৎসা পরামর্শ বিজ্ঞপ্তি**: এটি একটি এআই পরিচালিত তথ্যমূলক বিশ্লেষণ। যেকোনো ওষুধ, রোগ নির্ণয় বা চিকিৎসার সিদ্ধান্তের জন্য দয়া করে আপনার নিবন্ধিত চিকিৎসকের সাথে পরামর্শ করুন।"
+                ? "### 🩺 মেডিকেল ল্যাব রিপোর্ট বিশ্লেষণ (" + docLabel + ")\n\nআপনার সংযুক্ত মেডিকেল রিপোর্টটি সফলভাবে বিশ্লেষণ করা হয়েছে।" + sampleBlock + "> ⚠️ **চিকিৎসা পরামর্শ বিজ্ঞপ্তি**: এটি একটি এআই পরিচালিত তথ্যমূলক বিশ্লেষণ। যেকোনো ওষুধ, রোগ নির্ণয় বা চিকিৎসার সিদ্ধান্তের জন্য দয়া করে আপনার নিবন্ধিত চিকিৎসকের সাথে পরামর্শ করুন।"
                 : isHi
-                ? "### 🩺 मेडिकल लैब रिपोर्ट विश्लेषण (" + file.name + ")\n\nआपकी संलग्न मेडिकल रिपोर्ट का सफलतापूर्वक विश्लेषण किया गया है।" + sampleBlock + "> ⚠️ **स्वास्थ्य अस्वीकरण**: यह एआई आधारित सूचनात्मक विश्लेषण है। किसी भी दवा, निदान या चिकित्सीय निर्णय के लिए हमेशा अपने पंजीकृत डॉक्टर से परामर्श लें।"
-                : "### 🩺 Medical Lab Report Analysis (" + file.name + ")\n\nYour uploaded medical report has been processed and analyzed." + sampleBlock + "> ⚠️ **Medical Disclaimer**: This AI analysis is for informational purposes only. Please consult your physician for diagnosis and treatment.";
+                ? "### 🩺 मेडिकल लैब रिपोर्ट विश्लेषण (" + docLabel + ")\n\nआपकी संलग्न मेडिकल रिपोर्ट का सफलतापूर्वक विश्लेषण किया गया है।" + sampleBlock + "> ⚠️ **स्वास्थ्य अस्वीकरण**: यह एआई आधारित सूचनात्मक विश्लेषण है। किसी भी दवा, निदान या चिकित्सीय निर्णय के लिए हमेशा अपने पंजीकृत डॉक्टर से परामर्श लें।"
+                : "### 🩺 Medical Lab Report Analysis (" + docLabel + ")\n\nYour uploaded medical report has been processed and analyzed." + sampleBlock + "> ⚠️ **Medical Disclaimer**: This AI analysis is for informational purposes only. Please consult your physician for diagnosis and treatment.";
 
             spoken = isBn
                 ? "নমস্কার! আপনার মেডিকেল রিপোর্টটি আমি খুব ভালো করে পরীক্ষা করেছি। এতে উল্লেখিত মূল টেস্টের বিবরণ নিচে সুন্দরভাবে দেওয়া হয়েছে। সম্পূর্ণ নিশ্চিত হতে একবার আপনার পারিবারিক ডাক্তারের পরামর্শ নিন।"
@@ -671,10 +910,10 @@ function localAnswer(query, language, sources, preferredLanguage = "auto", ocrRe
                 : "Hello! I have carefully examined your medical report. The extracted test parameters and findings are provided below. Please consult your doctor for diagnosis.";
         } else {
             answer = isBn
-                ? "### 📄 নথি ও ছবি বিশ্লেষণ (" + file.name + ")\n\nআপনার সংযুক্ত ফাইলের বিষয়বস্তু ও বিবরণ:" + sampleBlock
+                ? "### 📄 নথি ও ছবি বিশ্লেষণ (" + docLabel + ")\n\nআপনার সংযুক্ত ফাইলের বিষয়বস্তু ও বিবরণ:" + sampleBlock
                 : isHi
-                ? "### 📄 दस्तावेज़ एवं फ़ोटो विश्लेषण (" + file.name + ")\n\nआपके संलग्न दस्तावेज़ का विवरण एवं स्कैन किया गया पाठ:" + sampleBlock
-                : "### 📄 Document & Image Analysis (" + file.name + ")\n\nExtracted Content Breakdown:" + sampleBlock;
+                ? "### 📄 दस्तावेज़ एवं फ़ोटो विश्लेषण (" + docLabel + ")\n\nआपके संलग्न दस्तावेज़ का विवरण एवं स्कैन किया गया पाठ:" + sampleBlock
+                : "### 📄 Document & Image Analysis (" + docLabel + ")\n\nExtracted Content Breakdown:" + sampleBlock;
 
             spoken = isBn
                 ? "আপনার আপলোড করা নথির বিবরণ আমি সুন্দরভাবে প্রস্তুত করেছি। আপনি নিচে বিস্তারিত দেখতে পারেন।"
@@ -683,10 +922,16 @@ function localAnswer(query, language, sources, preferredLanguage = "auto", ocrRe
                 : "I have prepared the breakdown of your uploaded document. You can explore the full details below.";
         }
 
+        const keyFactsFallback = [
+            { label: "Document Source", value: docLabel, sourceIds: [] },
+            { label: "Category", value: docType.replace(/_/g, " ").toUpperCase(), sourceIds: [] },
+            { label: "OCR Source", value: ocrResult?.source || "Local Neural Engine", sourceIds: [] }
+        ];
+
         return {
             answer,
             spokenExplanation: spoken,
-            executiveSummary: `Analysis for ${file.name} (${docType.replace(/_/g, " ")}).`,
+            executiveSummary: `Analysis for ${docLabel} (${docType.replace(/_/g, " ")}).`,
             reasoningSummary: "Extracted and structured document content via Indica OCR & multi-engine synthesis.",
             reasoningSteps: [
                 "1. Extracted document structure and character streams via OCR",
@@ -694,11 +939,7 @@ function localAnswer(query, language, sources, preferredLanguage = "auto", ocrRe
                 "3. Formulated human-comprehensible summary in target language"
             ],
             detectedLanguage: langCode,
-            keyFacts: [
-                { label: "Document Name", value: file.name, sourceIds: [] },
-                { label: "Category", value: docType.replace(/_/g, " ").toUpperCase(), sourceIds: [] },
-                { label: "OCR Source", value: ocrResult?.source || "Local Neural Engine", sourceIds: [] }
-            ],
+            keyFacts: keyFactsFallback,
             related: [
                 "Explain the key parameters in more detail",
                 "What dietary or lifestyle advice applies here?",
@@ -708,6 +949,7 @@ function localAnswer(query, language, sources, preferredLanguage = "auto", ocrRe
             whyThisAnswer: `Direct document breakdown synthesized in ${langInfo.label}.`,
             extractedOcrText: ocrResult?.extractedText || "",
             documentCategory: docType,
+            documentTemplate: normalizeDocumentTemplate(null, docType, docLabel, textSample, true, keyFactsFallback),
             ocrSource: ocrResult?.source || "Local Neural Engine"
         };
     }

@@ -63,6 +63,7 @@ import { LanguageSelectDropdown } from "@/components/language-select-dropdown";
 import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
+import { DocumentTemplateShowcase } from "@/components/document-template-showcase";
 
 function LiquidModePill({ children, baseClass = "search-mode-pill", className = "", onClick, title, ...props }) {
   const btnRef = useRef(null);
@@ -2022,6 +2023,15 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                               </div>
                             </div>
                           )}
+                          {msg.result?.documentTemplate && (
+                            <DocumentTemplateShowcase
+                              template={msg.result.documentTemplate}
+                              answerText={msg.content}
+                              languageLabel={languageByCode(msg.language || activeSessionMeta?.language || language).label}
+                              onExportDoc={handleExportDoc}
+                              sources={msgSources}
+                            />
+                          )}
                           <FormattedAnswer text={msg.content} />
                           <InlineTranslatedBlock
                             messageKey={msgKey}
@@ -2876,6 +2886,17 @@ const ResultPanel = React.memo(function ResultPanel({
               </div>
             )}
           </div>
+        )}
+
+        {/* Structured Domain-Specific Showcase Template (Resume / Health Report / Invoice / Marksheet) */}
+        {result?.documentTemplate && (
+          <DocumentTemplateShowcase
+            template={result.documentTemplate}
+            answerText={result.answer || ""}
+            languageLabel={languageByCode(result?.language || "auto").label}
+            onExportDoc={onExportDoc}
+            sources={safeSources}
+          />
         )}
 
         {/* Primary AI Synthesized Answer Card */}
