@@ -64,7 +64,7 @@ import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
 
-// Precomputed 3D Rainbow Molecule Particle Sphere for Chat Workspace Background (120 FPS Zero-GC)
+// Precomputed 3D AI Atomic Molecule Sphere for Chat Workspace Background (120 FPS Zero-GC)
 const WORKSPACE_RAINBOW_PARTICLES = (() => {
     const pts = [];
     let seed = 424291;
@@ -74,13 +74,13 @@ const WORKSPACE_RAINBOW_PARTICLES = (() => {
     };
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-    // 1. Complete Spherical Shell (960 colorful molecules)
-    const shellCount = 960;
+    // 1. Complete 3D Atomic Molecule Shell (1,120 crisp molecules)
+    const shellCount = 1120;
     for (let i = 0; i < shellCount; i++) {
         const y = 1 - (i / (shellCount - 1)) * 2;
         const rBase = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = goldenAngle * i + (rand() - 0.5) * 0.14;
-        const radialDepth = 0.86 + rand() * 0.16;
+        const radialDepth = 0.88 + rand() * 0.14;
         pts.push({
             x: Math.cos(theta) * rBase * radialDepth,
             y: y * radialDepth,
@@ -88,21 +88,22 @@ const WORKSPACE_RAINBOW_PARTICLES = (() => {
             lat: Math.asin(Math.max(-1, Math.min(1, y))),
             lon: theta % (Math.PI * 2),
             phase: rand() * Math.PI * 2,
-            size: 1.7 + rand() * 1.45,
+            size: 1.95 + rand() * 1.45,
             isDense: false,
             isFlow: false,
+            colorMix: rand(),
         });
     }
 
-    // 2. Asymmetric Dense Crescent Cluster (480 colorful molecules giving depth & live AI core rhythm)
-    const denseCount = 480;
+    // 2. Asymmetric Dense Atomic Core Crescent Cluster (620 molecules)
+    const denseCount = 620;
     for (let i = 0; i < denseCount; i++) {
-        const angleBias = (rand() + rand() - 1) * 1.3;
-        const theta = angleBias + (rand() - 0.5) * 0.48;
+        const angleBias = (rand() + rand() - 1) * 1.25;
+        const theta = angleBias + (rand() - 0.5) * 0.45;
         const yRaw = (rand() + rand() - 1) * 0.92;
         const phi = Math.asin(Math.max(-1, Math.min(1, yRaw)));
         const cosPhi = Math.cos(phi);
-        const radialShell = 0.74 + Math.pow(rand(), 0.7) * 0.28;
+        const radialShell = 0.78 + Math.pow(rand(), 0.72) * 0.24;
         pts.push({
             x: Math.cos(theta) * cosPhi * radialShell,
             y: Math.sin(phi) * radialShell,
@@ -110,13 +111,14 @@ const WORKSPACE_RAINBOW_PARTICLES = (() => {
             lat: phi,
             lon: theta,
             phase: rand() * Math.PI * 2,
-            size: 1.9 + rand() * 1.65,
+            size: 2.15 + rand() * 1.65,
             isDense: true,
             isFlow: false,
+            colorMix: rand(),
         });
     }
 
-    // 3. Outward-Flowing & Returning Rainbow Rim Molecules (260 molecules)
+    // 3. Controlled Out-and-Back Breathing Atomic Rim Molecules (260 molecules)
     const flowCount = 260;
     for (let j = 0; j < flowCount; j++) {
         const theta = rand() * Math.PI * 2;
@@ -129,30 +131,14 @@ const WORKSPACE_RAINBOW_PARTICLES = (() => {
             lat: phi,
             lon: theta,
             phase: rand() * Math.PI * 2,
-            size: 1.5 + rand() * 1.35,
+            size: 1.75 + rand() * 1.35,
             isDense: false,
             isFlow: true,
+            colorMix: rand(),
         });
     }
 
     return pts;
-})();
-
-const WORKSPACE_RAINBOW_SPARKS = (() => {
-    let seed = 77319;
-    const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-    };
-    return Array.from({ length: 20 }, (_, i) => ({
-        angle: (i / 20) * Math.PI * 2 + rand() * 0.35,
-        orbitMult: 1.12 + rand() * 0.34,
-        speed: (rand() < 0.5 ? 1 : -1) * (0.14 + rand() * 0.16),
-        bobPhase: rand() * Math.PI * 2,
-        size: 1.45 + rand() * 1.25,
-        alpha: 0.35 + rand() * 0.35,
-        colorIdx: i % 6,
-    }));
 })();
 
 function createWorkspaceMoleculeSprite(rgbStr) {
@@ -162,9 +148,9 @@ function createWorkspaceMoleculeSprite(rgbStr) {
     c.height = 24;
     const g = c.getContext("2d");
     if (!g) return null;
-    const grad = g.createRadialGradient(12, 12, 1, 12, 12, 11);
+    const grad = g.createRadialGradient(12, 12, 1.5, 12, 12, 11);
     grad.addColorStop(0, `rgba(${rgbStr}, 1)`);
-    grad.addColorStop(0.55, `rgba(${rgbStr}, 0.85)`);
+    grad.addColorStop(0.58, `rgba(${rgbStr}, 0.9)`);
     grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
     g.fillStyle = grad;
     g.beginPath();
@@ -192,14 +178,15 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
         let height = 0;
         let dpr = 1;
 
-        // 6-color Google / NeuralKinetics rainbow spectrum sprites
+        // Crisp high-contrast AI obsidian-graphite core + rich saturated Google/Rainbow chromatic molecule sprites
+        const darkCoreSprite = createWorkspaceMoleculeSprite("14, 22, 34");
         const rainbowSprites = [
-            createWorkspaceMoleculeSprite("234, 88, 56"),   // Coral Red-Orange
-            createWorkspaceMoleculeSprite("245, 166, 35"),  // Golden Amber
-            createWorkspaceMoleculeSprite("34, 179, 108"),  // Emerald Mint
-            createWorkspaceMoleculeSprite("45, 190, 235"),  // Cyan Sky
-            createWorkspaceMoleculeSprite("66, 133, 244"),  // Sapphire Blue
-            createWorkspaceMoleculeSprite("139, 92, 246"),  // Violet Indigo
+            createWorkspaceMoleculeSprite("225, 72, 42"),   // Rich Coral Red-Orange
+            createWorkspaceMoleculeSprite("217, 119, 6"),   // Rich Golden Amber
+            createWorkspaceMoleculeSprite("16, 155, 92"),   // Rich Emerald Green
+            createWorkspaceMoleculeSprite("14, 145, 200"),  // Rich Cyan Sky
+            createWorkspaceMoleculeSprite("37, 99, 235"),   // Rich Sapphire Blue
+            createWorkspaceMoleculeSprite("109, 40, 217"),  // Rich Violet Indigo
         ].filter(Boolean);
 
         const count = WORKSPACE_RAINBOW_PARTICLES.length;
@@ -253,8 +240,8 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
         window.addEventListener("resize", resize, { passive: true });
 
         let prevTime = performance.now();
-        let rotY = -0.25;
-        let smoothActiveDim = isChatActiveRef.current ? 0.42 : 1.0;
+        let rotY = -0.35;
+        let smoothActiveDim = isChatActiveRef.current ? 0.34 : 1.0;
         const startTime = performance.now();
 
         const drawFrame = (now) => {
@@ -263,70 +250,57 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
             const t = prefersReducedMotion ? 0 : (now - startTime) * 0.001;
             ctx.clearRect(0, 0, width, height);
 
-            const targetDim = isChatActiveRef.current ? 0.42 : 1.0;
+            const targetDim = isChatActiveRef.current ? 0.34 : 1.0;
             smoothActiveDim += (targetDim - smoothActiveDim) * (1 - Math.exp(-dt * 6));
 
             const targetPtrStrength = pointer.active ? 1 : 0;
             pointer.strength += (targetPtrStrength - pointer.strength) * (1 - Math.exp(-dt * 10));
 
             const isDesktop = width > 768;
-            // Compact, well-proportioned background molecule sphere centered cleanly behind hero
+            // Balanced AI Atomic Sphere size framing the hero & top bar crisply (neither tiny nor overwhelming)
             const baseR = isDesktop
-                ? Math.max(106, Math.min(148, Math.min(width, height) * 0.185))
-                : Math.max(76, Math.min(104, width * 0.24));
+                ? Math.max(152, Math.min(220, Math.min(width, height) * 0.275))
+                : Math.max(98, Math.min(134, width * 0.30));
 
-            const cx = width * 0.5 + Math.sin(t * 0.28) * 4;
-            const cy = height * (isDesktop ? 0.39 : 0.35) + Math.cos(t * 0.24) * 4;
+            const cx = width * 0.5 + Math.sin(t * 0.26) * 4;
+            const cy = height * (isDesktop ? 0.43 : 0.37) + Math.cos(t * 0.22) * 4;
 
             const rhythm = 0.5 + 0.5 * Math.sin(t * 1.65);
             const subWave = 0.5 + 0.5 * Math.cos(t * 2.9 + 0.6);
-            const sphereR = baseR * (0.94 + rhythm * 0.09 + subWave * 0.025);
+            const sphereR = baseR * (0.94 + rhythm * 0.08 + subWave * 0.025);
 
-            rotY += dt * 0.32;
-            const rotX = 0.22 + Math.sin(t * 0.45) * 0.15;
+            rotY += dt * 0.30;
+            const rotX = 0.24 + Math.sin(t * 0.45) * 0.15;
             const cosY = Math.cos(rotY);
             const sinY = Math.sin(rotY);
             const cosX = Math.cos(rotX);
             const sinX = Math.sin(rotX);
             const fov = sphereR * 3.2;
 
-            const repelRadius = Math.max(72, Math.min(115, baseR * 0.85));
+            const repelRadius = Math.max(84, Math.min(135, baseR * 0.72));
             const repelRadiusSq = repelRadius * repelRadius;
-            const repelStrength = 5200;
+            const repelStrength = 5400;
             const springK = 40;
             const damping = Math.exp(-dt * 8.2);
 
-            if (rainbowSprites.length >= 6) {
-                // Orbiting outer rainbow electrode motes
-                for (let s = 0; s < WORKSPACE_RAINBOW_SPARKS.length; s++) {
-                    const spark = WORKSPACE_RAINBOW_SPARKS[s];
-                    const ang = spark.angle + t * spark.speed;
-                    const radialDist = sphereR * (spark.orbitMult + 0.08 * Math.sin(t * 1.5 + spark.bobPhase));
-                    const sx = cx + Math.cos(ang) * radialDist;
-                    const sy = cy + Math.sin(ang) * radialDist * 0.94;
-                    const sprite = rainbowSprites[(spark.colorIdx + Math.floor(t * 0.6)) % 6];
-                    const drawSz = spark.size * 3.2;
-                    ctx.globalAlpha = spark.alpha * smoothActiveDim;
-                    ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
-                }
-
-                // Colorful 3D Rainbow Molecule Sphere with smooth swirling prism wave & cursor parting
+            if (darkCoreSprite && rainbowSprites.length >= 6) {
+                // 1. Crisp 3D Atomic Molecule Sphere (Dark structural nodes + vibrant rainbow molecules)
                 for (let i = 0; i < count; i++) {
                     const p = WORKSPACE_RAINBOW_PARTICLES[i];
-                    const swirlWave = Math.sin(p.lat * 4.2 + p.lon * 2.5 - t * 2.3 + p.phase * 0.3);
-                    const flowY = Math.cos(p.lon * 2.0 - t * 1.6 + p.phase) * 0.022;
+                    const swirlWave = Math.sin(p.lat * 4.2 + p.lon * 2.5 - t * 2.2 + p.phase * 0.3);
+                    const flowY = Math.cos(p.lon * 2.0 - t * 1.6 + p.phase) * 0.02;
 
                     let radialFactor = 1.0;
                     let flowDrift = 0;
                     let flowVisibility = 1.0;
                     if (p.isFlow) {
                         const outCycle = Math.pow(0.5 + 0.5 * Math.sin(t * 1.3 + p.phase + p.lon * 1.3), 1.5);
-                        radialFactor = 0.87 + outCycle * 0.44;
-                        flowDrift = outCycle * 0.16;
-                        flowVisibility = 0.38 + (1 - Math.abs(outCycle - 0.45)) * 0.52;
+                        radialFactor = 0.90 + outCycle * 0.24;
+                        flowDrift = outCycle * 0.14;
+                        flowVisibility = 0.42 + (1 - Math.abs(outCycle - 0.45)) * 0.5;
                     } else {
-                        const asymBoost = p.isDense ? 0.04 * rhythm : 0.02 * rhythm;
-                        radialFactor = 1 + swirlWave * (0.04 + rhythm * 0.028) + asymBoost;
+                        const asymBoost = p.isDense ? 0.038 * rhythm : 0.02 * rhythm;
+                        radialFactor = 1 + swirlWave * (0.036 + rhythm * 0.024) + asymBoost;
                     }
 
                     const cosD = Math.cos(flowDrift);
@@ -394,21 +368,65 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
                     const sy = baseSy + dyNow;
 
                     const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
-                    // Rim-biased emphasis keeps center clean for typography while rainbow perimeter glows vibrantly
-                    const rimWeight = Math.min(1, Math.hypot(rx1, ry2) * 0.92);
-                    const centerEase = 0.34 + rimWeight * 0.66;
-                    let alpha = (0.18 + depthNorm * 0.46 + (p.isDense ? 0.14 : 0.02)) * centerEase * smoothActiveDim;
+                    // Keep inner typography crisp while giving the 3D atomic rim vivid molecular presence
+                    const rimWeight = Math.min(1, Math.hypot(rx1, ry2) * 0.96);
+                    const centerEase = 0.20 + rimWeight * 0.80;
+                    let alpha = (0.24 + depthNorm * 0.52 + (p.isDense ? 0.16 : 0.02)) * centerEase * smoothActiveDim;
                     if (p.isFlow) alpha *= flowVisibility;
-                    alpha = Math.max(0.06, Math.min(0.84, alpha));
+                    alpha = Math.max(0.08, Math.min(0.88, alpha));
 
-                    // Smooth rainbow spectrum mapping continuously flowing around the circle
-                    const rawHue = ((Math.atan2(ry2, rx1) + Math.PI) / (Math.PI * 2) + t * 0.08 + p.phase * 0.02) % 1;
-                    const spriteIdx = Math.floor(((rawHue + 1) % 1) * 6) % 6;
-                    const sprite = rainbowSprites[spriteIdx];
+                    // Mix 62% vibrant rainbow prism molecules + 38% crisp dark graphite core molecules for true AI atomic structure
+                    const useDarkAnchor = p.colorMix > 0.62;
+                    let sprite = darkCoreSprite;
+                    if (!useDarkAnchor) {
+                        const rawHue = ((Math.atan2(ry2, rx1) + Math.PI) / (Math.PI * 2) + t * 0.06 + p.phase * 0.02) % 1;
+                        const spriteIdx = Math.floor(((rawHue + 1) % 1) * 6) % 6;
+                        sprite = rainbowSprites[spriteIdx];
+                    }
 
-                    const drawSz = p.size * (0.72 + depthNorm * 0.62) * (isDesktop ? 1.72 : 1.55);
+                    const drawSz = Math.max(2.6, p.size * persp * (0.95 + depthNorm * 0.55) * (isDesktop ? 1.55 : 1.38));
                     ctx.globalAlpha = alpha;
                     ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
+                }
+
+                // 2. Structured 3D AI Atomic Electron Orbital Streams (clean circular rings + glowing rainbow electrons)
+                const atomicOrbits = [
+                    { rScale: 1.07, tiltX: 0.78, tiltZ: 0.34, speed: 1.35, phase: 0.0, colorIdx: 0 },
+                    { rScale: 1.11, tiltX: -0.66, tiltZ: 0.86, speed: -1.18, phase: 1.6, colorIdx: 4 },
+                    { rScale: 1.15, tiltX: 0.42, tiltZ: -0.92, speed: 1.02, phase: 3.1, colorIdx: 2 },
+                    { rScale: 1.18, tiltX: -0.88, tiltZ: -0.44, speed: -0.92, phase: 4.5, colorIdx: 5 },
+                ];
+
+                const trailSteps = 14;
+                for (let oIdx = 0; oIdx < atomicOrbits.length; oIdx++) {
+                    const orb = atomicOrbits[oIdx];
+                    const orbR = sphereR * orb.rScale;
+                    const cTX = Math.cos(orb.tiltX + Math.sin(t * 0.4 + oIdx) * 0.06);
+                    const sTX = Math.sin(orb.tiltX + Math.sin(t * 0.4 + oIdx) * 0.06);
+                    const cTZ = Math.cos(orb.tiltZ + Math.cos(t * 0.35 + oIdx) * 0.06);
+                    const sTZ = Math.sin(orb.tiltZ + Math.cos(t * 0.35 + oIdx) * 0.06);
+                    const headAng = orb.phase + t * orb.speed;
+                    const orbSprite = rainbowSprites[(orb.colorIdx + Math.floor(t * 0.25)) % 6];
+
+                    for (let step = trailSteps - 1; step >= 0; step--) {
+                        const a = headAng - step * 0.11 * Math.sign(orb.speed);
+                        const ox0 = Math.cos(a) * orbR;
+                        const oy0 = Math.sin(a) * orbR;
+
+                        const oy1 = oy0 * cTX;
+                        const oz1 = oy0 * sTX;
+                        const ox2 = ox0 * cTZ - oy1 * sTZ;
+                        const oy2 = ox0 * sTZ + oy1 * cTZ;
+
+                        const perspOrb = fov / Math.max(40, fov - oz1);
+                        const sx = cx + ox2 * perspOrb;
+                        const sy = cy + oy2 * perspOrb;
+                        const fade = (1 - step / trailSteps);
+                        const dotSz = step === 0 ? 11.5 : 3.4 + fade * 4.2;
+
+                        ctx.globalAlpha = (step === 0 ? 0.92 : fade * 0.56) * smoothActiveDim;
+                        ctx.drawImage(orbSprite, sx - dotSz * 0.5, sy - dotSz * 0.5, dotSz, dotSz);
+                    }
                 }
                 ctx.globalAlpha = 1;
             }
