@@ -63,6 +63,378 @@ import { LanguageSelectDropdown } from "@/components/language-select-dropdown";
 import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
+
+// Precomputed 3D Rainbow Molecule Particle Sphere for Chat Workspace Background (120 FPS Zero-GC)
+const WORKSPACE_RAINBOW_PARTICLES = (() => {
+    const pts = [];
+    let seed = 424291;
+    const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+    };
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+    // 1. Complete Spherical Shell (960 colorful molecules)
+    const shellCount = 960;
+    for (let i = 0; i < shellCount; i++) {
+        const y = 1 - (i / (shellCount - 1)) * 2;
+        const rBase = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i + (rand() - 0.5) * 0.14;
+        const radialDepth = 0.86 + rand() * 0.16;
+        pts.push({
+            x: Math.cos(theta) * rBase * radialDepth,
+            y: y * radialDepth,
+            z: Math.sin(theta) * rBase * radialDepth,
+            lat: Math.asin(Math.max(-1, Math.min(1, y))),
+            lon: theta % (Math.PI * 2),
+            phase: rand() * Math.PI * 2,
+            size: 1.7 + rand() * 1.45,
+            isDense: false,
+            isFlow: false,
+        });
+    }
+
+    // 2. Asymmetric Dense Crescent Cluster (480 colorful molecules giving depth & live AI core rhythm)
+    const denseCount = 480;
+    for (let i = 0; i < denseCount; i++) {
+        const angleBias = (rand() + rand() - 1) * 1.3;
+        const theta = angleBias + (rand() - 0.5) * 0.48;
+        const yRaw = (rand() + rand() - 1) * 0.92;
+        const phi = Math.asin(Math.max(-1, Math.min(1, yRaw)));
+        const cosPhi = Math.cos(phi);
+        const radialShell = 0.74 + Math.pow(rand(), 0.7) * 0.28;
+        pts.push({
+            x: Math.cos(theta) * cosPhi * radialShell,
+            y: Math.sin(phi) * radialShell,
+            z: Math.sin(theta) * cosPhi * radialShell,
+            lat: phi,
+            lon: theta,
+            phase: rand() * Math.PI * 2,
+            size: 1.9 + rand() * 1.65,
+            isDense: true,
+            isFlow: false,
+        });
+    }
+
+    // 3. Outward-Flowing & Returning Rainbow Rim Molecules (260 molecules)
+    const flowCount = 260;
+    for (let j = 0; j < flowCount; j++) {
+        const theta = rand() * Math.PI * 2;
+        const phi = Math.asin(Math.max(-1, Math.min(1, (rand() - 0.5) * 1.96)));
+        const cosPhi = Math.cos(phi);
+        pts.push({
+            x: Math.cos(theta) * cosPhi,
+            y: Math.sin(phi),
+            z: Math.sin(theta) * cosPhi,
+            lat: phi,
+            lon: theta,
+            phase: rand() * Math.PI * 2,
+            size: 1.5 + rand() * 1.35,
+            isDense: false,
+            isFlow: true,
+        });
+    }
+
+    return pts;
+})();
+
+const WORKSPACE_RAINBOW_SPARKS = (() => {
+    let seed = 77319;
+    const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+    };
+    return Array.from({ length: 20 }, (_, i) => ({
+        angle: (i / 20) * Math.PI * 2 + rand() * 0.35,
+        orbitMult: 1.12 + rand() * 0.34,
+        speed: (rand() < 0.5 ? 1 : -1) * (0.14 + rand() * 0.16),
+        bobPhase: rand() * Math.PI * 2,
+        size: 1.45 + rand() * 1.25,
+        alpha: 0.35 + rand() * 0.35,
+        colorIdx: i % 6,
+    }));
+})();
+
+function createWorkspaceMoleculeSprite(rgbStr) {
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.width = 24;
+    c.height = 24;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    const grad = g.createRadialGradient(12, 12, 1, 12, 12, 11);
+    grad.addColorStop(0, `rgba(${rgbStr}, 1)`);
+    grad.addColorStop(0.55, `rgba(${rgbStr}, 0.85)`);
+    grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(12, 12, 11, 0, Math.PI * 2);
+    g.fill();
+    return c;
+}
+
+const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCanvas({ isChatActive = false }) {
+    const canvasRef = useRef(null);
+    const isChatActiveRef = useRef(isChatActive);
+    useEffect(() => {
+        isChatActiveRef.current = isChatActive;
+    }, [isChatActive]);
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas || typeof window === "undefined") return;
+        const ctx = canvas.getContext("2d", { alpha: true });
+        if (!ctx) return;
+
+        const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        let rafId = null;
+        let width = 0;
+        let height = 0;
+        let dpr = 1;
+
+        // 6-color Google / NeuralKinetics rainbow spectrum sprites
+        const rainbowSprites = [
+            createWorkspaceMoleculeSprite("234, 88, 56"),   // Coral Red-Orange
+            createWorkspaceMoleculeSprite("245, 166, 35"),  // Golden Amber
+            createWorkspaceMoleculeSprite("34, 179, 108"),  // Emerald Mint
+            createWorkspaceMoleculeSprite("45, 190, 235"),  // Cyan Sky
+            createWorkspaceMoleculeSprite("66, 133, 244"),  // Sapphire Blue
+            createWorkspaceMoleculeSprite("139, 92, 246"),  // Violet Indigo
+        ].filter(Boolean);
+
+        const count = WORKSPACE_RAINBOW_PARTICLES.length;
+        const dispX = new Float32Array(count);
+        const dispY = new Float32Array(count);
+        const velX = new Float32Array(count);
+        const velY = new Float32Array(count);
+
+        const pointer = { x: -9999, y: -9999, active: false, strength: 0 };
+        const workspaceEl = canvas.closest(".workspace") || canvas.parentElement;
+
+        const updatePointer = (clientX, clientY) => {
+            const rect = canvas.getBoundingClientRect();
+            pointer.x = clientX - rect.left;
+            pointer.y = clientY - rect.top;
+            pointer.active = true;
+        };
+
+        const handlePointerMove = (e) => updatePointer(e.clientX, e.clientY);
+        const handlePointerLeave = () => { pointer.active = false; };
+        const handleTouchMove = (e) => {
+            const touch = e.touches?.[0];
+            if (touch) updatePointer(touch.clientX, touch.clientY);
+        };
+        const handleTouchEnd = () => { pointer.active = false; };
+
+        if (workspaceEl) {
+            workspaceEl.addEventListener("pointermove", handlePointerMove, { passive: true });
+            workspaceEl.addEventListener("pointerleave", handlePointerLeave, { passive: true });
+            workspaceEl.addEventListener("touchmove", handleTouchMove, { passive: true });
+            workspaceEl.addEventListener("touchend", handleTouchEnd, { passive: true });
+        }
+
+        const resize = () => {
+            const parent = canvas.parentElement;
+            if (!parent) return;
+            const rect = parent.getBoundingClientRect();
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = Math.max(280, rect.width);
+            height = Math.max(280, rect.height);
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            canvas.style.width = `${width}px`;
+            canvas.style.height = `${height}px`;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+
+        resize();
+        const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+        if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+        window.addEventListener("resize", resize, { passive: true });
+
+        let prevTime = performance.now();
+        let rotY = -0.25;
+        let smoothActiveDim = isChatActiveRef.current ? 0.42 : 1.0;
+        const startTime = performance.now();
+
+        const drawFrame = (now) => {
+            const dt = Math.min((now - prevTime) / 1000, 0.05);
+            prevTime = now;
+            const t = prefersReducedMotion ? 0 : (now - startTime) * 0.001;
+            ctx.clearRect(0, 0, width, height);
+
+            const targetDim = isChatActiveRef.current ? 0.42 : 1.0;
+            smoothActiveDim += (targetDim - smoothActiveDim) * (1 - Math.exp(-dt * 6));
+
+            const targetPtrStrength = pointer.active ? 1 : 0;
+            pointer.strength += (targetPtrStrength - pointer.strength) * (1 - Math.exp(-dt * 10));
+
+            const isDesktop = width > 768;
+            // Compact, well-proportioned background molecule sphere centered cleanly behind hero
+            const baseR = isDesktop
+                ? Math.max(106, Math.min(148, Math.min(width, height) * 0.185))
+                : Math.max(76, Math.min(104, width * 0.24));
+
+            const cx = width * 0.5 + Math.sin(t * 0.28) * 4;
+            const cy = height * (isDesktop ? 0.39 : 0.35) + Math.cos(t * 0.24) * 4;
+
+            const rhythm = 0.5 + 0.5 * Math.sin(t * 1.65);
+            const subWave = 0.5 + 0.5 * Math.cos(t * 2.9 + 0.6);
+            const sphereR = baseR * (0.94 + rhythm * 0.09 + subWave * 0.025);
+
+            rotY += dt * 0.32;
+            const rotX = 0.22 + Math.sin(t * 0.45) * 0.15;
+            const cosY = Math.cos(rotY);
+            const sinY = Math.sin(rotY);
+            const cosX = Math.cos(rotX);
+            const sinX = Math.sin(rotX);
+            const fov = sphereR * 3.2;
+
+            const repelRadius = Math.max(72, Math.min(115, baseR * 0.85));
+            const repelRadiusSq = repelRadius * repelRadius;
+            const repelStrength = 5200;
+            const springK = 40;
+            const damping = Math.exp(-dt * 8.2);
+
+            if (rainbowSprites.length >= 6) {
+                // Orbiting outer rainbow electrode motes
+                for (let s = 0; s < WORKSPACE_RAINBOW_SPARKS.length; s++) {
+                    const spark = WORKSPACE_RAINBOW_SPARKS[s];
+                    const ang = spark.angle + t * spark.speed;
+                    const radialDist = sphereR * (spark.orbitMult + 0.08 * Math.sin(t * 1.5 + spark.bobPhase));
+                    const sx = cx + Math.cos(ang) * radialDist;
+                    const sy = cy + Math.sin(ang) * radialDist * 0.94;
+                    const sprite = rainbowSprites[(spark.colorIdx + Math.floor(t * 0.6)) % 6];
+                    const drawSz = spark.size * 3.2;
+                    ctx.globalAlpha = spark.alpha * smoothActiveDim;
+                    ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
+                }
+
+                // Colorful 3D Rainbow Molecule Sphere with smooth swirling prism wave & cursor parting
+                for (let i = 0; i < count; i++) {
+                    const p = WORKSPACE_RAINBOW_PARTICLES[i];
+                    const swirlWave = Math.sin(p.lat * 4.2 + p.lon * 2.5 - t * 2.3 + p.phase * 0.3);
+                    const flowY = Math.cos(p.lon * 2.0 - t * 1.6 + p.phase) * 0.022;
+
+                    let radialFactor = 1.0;
+                    let flowDrift = 0;
+                    let flowVisibility = 1.0;
+                    if (p.isFlow) {
+                        const outCycle = Math.pow(0.5 + 0.5 * Math.sin(t * 1.3 + p.phase + p.lon * 1.3), 1.5);
+                        radialFactor = 0.87 + outCycle * 0.44;
+                        flowDrift = outCycle * 0.16;
+                        flowVisibility = 0.38 + (1 - Math.abs(outCycle - 0.45)) * 0.52;
+                    } else {
+                        const asymBoost = p.isDense ? 0.04 * rhythm : 0.02 * rhythm;
+                        radialFactor = 1 + swirlWave * (0.04 + rhythm * 0.028) + asymBoost;
+                    }
+
+                    const cosD = Math.cos(flowDrift);
+                    const sinD = Math.sin(flowDrift);
+                    const pxRaw = p.x * cosD - p.z * sinD;
+                    const pzRaw = p.x * sinD + p.z * cosD;
+
+                    const px = pxRaw * radialFactor;
+                    const py = (p.y + flowY) * radialFactor;
+                    const pz = pzRaw * radialFactor;
+
+                    const rx1 = px * cosY - pz * sinY;
+                    const rz1 = px * sinY + pz * cosY;
+                    const ry2 = py * cosX - rz1 * sinX;
+                    const rz2 = py * sinX + rz1 * cosX;
+
+                    const persp = fov / Math.max(40, fov - rz2 * sphereR);
+                    const baseSx = cx + rx1 * sphereR * persp;
+                    const baseSy = cy + ry2 * sphereR * persp;
+
+                    let dxNow = dispX[i];
+                    let dyNow = dispY[i];
+                    let vxNow = velX[i];
+                    let vyNow = velY[i];
+
+                    let ax = -springK * dxNow;
+                    let ay = -springK * dyNow;
+
+                    if (pointer.strength > 0.02) {
+                        const curX = baseSx + dxNow;
+                        const curY = baseSy + dyNow;
+                        const offX = curX - pointer.x;
+                        const offY = curY - pointer.y;
+                        const distSq = offX * offX + offY * offY;
+                        if (distSq < repelRadiusSq) {
+                            const dist = Math.sqrt(distSq) || 0.5;
+                            const falloff = 1 - dist / repelRadius;
+                            const pushMag = falloff * falloff * repelStrength * pointer.strength;
+                            const nx = offX / dist;
+                            const ny = offY / dist;
+                            ax += (nx - ny * 0.25) * pushMag;
+                            ay += (ny + nx * 0.25) * pushMag;
+                        }
+                    }
+
+                    vxNow = (vxNow + ax * dt) * damping;
+                    vyNow = (vyNow + ay * dt) * damping;
+                    dxNow += vxNow * dt;
+                    dyNow += vyNow * dt;
+
+                    const dispMag = Math.hypot(dxNow, dyNow);
+                    const maxDisp = repelRadius * 1.18;
+                    if (dispMag > maxDisp) {
+                        const sc = maxDisp / dispMag;
+                        dxNow *= sc;
+                        dyNow *= sc;
+                    }
+
+                    dispX[i] = dxNow;
+                    dispY[i] = dyNow;
+                    velX[i] = vxNow;
+                    velY[i] = vyNow;
+
+                    const sx = baseSx + dxNow;
+                    const sy = baseSy + dyNow;
+
+                    const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
+                    // Rim-biased emphasis keeps center clean for typography while rainbow perimeter glows vibrantly
+                    const rimWeight = Math.min(1, Math.hypot(rx1, ry2) * 0.92);
+                    const centerEase = 0.34 + rimWeight * 0.66;
+                    let alpha = (0.18 + depthNorm * 0.46 + (p.isDense ? 0.14 : 0.02)) * centerEase * smoothActiveDim;
+                    if (p.isFlow) alpha *= flowVisibility;
+                    alpha = Math.max(0.06, Math.min(0.84, alpha));
+
+                    // Smooth rainbow spectrum mapping continuously flowing around the circle
+                    const rawHue = ((Math.atan2(ry2, rx1) + Math.PI) / (Math.PI * 2) + t * 0.08 + p.phase * 0.02) % 1;
+                    const spriteIdx = Math.floor(((rawHue + 1) % 1) * 6) % 6;
+                    const sprite = rainbowSprites[spriteIdx];
+
+                    const drawSz = p.size * (0.72 + depthNorm * 0.62) * (isDesktop ? 1.72 : 1.55);
+                    ctx.globalAlpha = alpha;
+                    ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
+                }
+                ctx.globalAlpha = 1;
+            }
+
+            if (!prefersReducedMotion) {
+                rafId = requestAnimationFrame(drawFrame);
+            }
+        };
+
+        rafId = requestAnimationFrame(drawFrame);
+
+        return () => {
+            if (rafId) cancelAnimationFrame(rafId);
+            window.removeEventListener("resize", resize);
+            if (ro) ro.disconnect();
+            if (workspaceEl) {
+                workspaceEl.removeEventListener("pointermove", handlePointerMove);
+                workspaceEl.removeEventListener("pointerleave", handlePointerLeave);
+                workspaceEl.removeEventListener("touchmove", handleTouchMove);
+                workspaceEl.removeEventListener("touchend", handleTouchEnd);
+            }
+        };
+    }, []);
+
+    return <canvas ref={canvasRef} className="workspace-rainbow-molecule-canvas" />;
+});
 async function compressImageThumbnail(dataUrl, maxDim = 480, quality = 0.72) {
     if (typeof window === "undefined" || !dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
         return undefined;
@@ -578,13 +950,14 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
       {/* Main Container */}
       <section className="workspace">
-        {/* Animated Google/NeuralKinetics-Style Chromatic Halo Circle Backdrop */}
+        {/* Compact Google/NeuralKinetics Rainbow Halo Aura + 120 FPS Colorful Molecule Sphere */}
         <div className={`workspace-chromatic-stage ${hasConversationView ? "is-chat-active" : ""}`} aria-hidden="true">
           <div className="workspace-chromatic-orbit">
             <div className="workspace-chromatic-ring" />
             <div className="workspace-chromatic-ring-inner" />
             <div className="workspace-chromatic-core" />
           </div>
+          <WorkspaceRainbowMoleculeCanvas isChatActive={hasConversationView} />
         </div>
 
         {/* Top Header */}
