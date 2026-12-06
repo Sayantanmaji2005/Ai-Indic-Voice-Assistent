@@ -1300,9 +1300,10 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           </p>
 
           <div className="editorial-hero-actions">
-            <button
+            <LiquidNavControl
+              as="button"
               type="button"
-              className="editorial-pill-btn-black"
+              className="editorial-pill-btn-black editorial-liquid-hero-btn"
               onClick={() => {
                 if (onLaunchLiveAssistant) onLaunchLiveAssistant();
                 else handleLaunchWithAuth();
@@ -1310,16 +1311,17 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             >
               <Mic size={16} />
               <span>Talk to Indica Live</span>
-            </button>
+            </LiquidNavControl>
 
-            <button
+            <LiquidNavControl
+              as="button"
               type="button"
-              className="editorial-pill-btn-outline-black"
+              className="editorial-pill-btn-outline-black editorial-liquid-hero-btn"
               onClick={() => handleLaunchWithAuth()}
             >
               <span>Open Search Workspace</span>
               <ArrowRight size={15} />
-            </button>
+            </LiquidNavControl>
           </div>
         </div>
 
@@ -1404,14 +1406,15 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                   <div className="editorial-worker-role">{worker.role}</div>
                   <p className="editorial-worker-desc">{worker.bio}</p>
 
-                  <button
+                  <LiquidNavControl
+                    as="button"
                     type="button"
-                    className="editorial-pill-btn-outline-black"
+                    className="editorial-pill-btn-outline-black editorial-liquid-card-btn"
                     onClick={() => handleLaunchWithAuth(worker.sampleQuery, worker.lang)}
                   >
                     <span>Converse with {worker.name}</span>
                     <ArrowRight size={14} />
-                  </button>
+                  </LiquidNavControl>
                 </div>
               </div>
             ))}
@@ -1580,15 +1583,16 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                 <p className="solution-body">{sol.body}</p>
                 <div className="solution-footer">
                   <span className="solution-badge">{sol.badge}</span>
-                  <button
+                  <LiquidNavControl
+                    as="button"
                     type="button"
-                    className="editorial-pill-btn-outline-black"
+                    className="editorial-pill-btn-outline-black editorial-liquid-compact-btn"
                     style={{ padding: "6px 14px", fontSize: "12px" }}
                     onClick={() => handleLaunchWithAuth(`Tell me about Indica solutions for ${sol.sector}`, "en")}
                   >
                     <span>Explore Use Case</span>
                     <ArrowRight size={13} />
-                  </button>
+                  </LiquidNavControl>
                 </div>
               </div>
             ))}
@@ -1763,14 +1767,15 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                 </div>
               </div>
 
-              <button
+              <LiquidNavControl
+                as="button"
                 type="button"
-                className="editorial-pill-btn-outline-black"
+                className="editorial-pill-btn-outline-black editorial-liquid-card-btn"
                 onClick={() => handleLaunchWithAuth(currentPrompt.text, currentPrompt.lang)}
               >
                 <span>Ask this in Workspace</span>
                 <ArrowRight size={14} />
-              </button>
+              </LiquidNavControl>
             </div>
           </div>
         </div>

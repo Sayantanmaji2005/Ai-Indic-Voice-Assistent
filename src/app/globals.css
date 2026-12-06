@@ -14123,29 +14123,46 @@ input {
   opacity: 0.65;
 }
 
-/* Pill Buttons */
-.editorial-pill-btn-black {
-  background-color: var(--ed-obsidian);
-  color: var(--ed-paper);
-  border-radius: 999px;
+/* Pill Buttons + Frosted Liquid Glass & Gooey Hover */
+.editorial-pill-btn-black,
+.editorial-pill-btn-black.t-liquid-btn {
+  --t-btn-bg: rgba(11, 37, 42, 0.88);
+  --t-btn-color: #fbfaf7;
+  --t-btn-border-color: rgba(255, 255, 255, 0.24);
+  --t-blob-color: #e85d38;
+  background: var(--t-btn-bg) !important;
+  color: var(--t-btn-color) !important;
+  border-radius: 9999px !important;
   padding: 12px 26px;
   font-family: var(--ed-sans);
   font-size: 14.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  border: 1px solid var(--ed-obsidian);
+  border: 1.5px solid var(--t-btn-border-color) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: transform 0.2s ease, opacity 0.2s ease;
-  box-shadow: none !important;
+  transition: border-color 0.3s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease !important;
+  box-shadow:
+    0 12px 28px -8px rgba(11, 37, 42, 0.34),
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.28) !important;
 }
 
-.editorial-pill-btn-black:hover {
-  opacity: 0.88;
-  transform: translateY(-1px);
+.editorial-pill-btn-black:hover,
+.editorial-pill-btn-black.t-liquid-btn:hover,
+.editorial-pill-btn-black.t-liquid-btn.is-liquid-hover {
+  background: var(--t-btn-bg) !important;
+  color: #ffffff !important;
+  border-color: #e85d38 !important;
+  transform: translateY(-1.5px) !important;
+  box-shadow:
+    0 14px 32px -6px rgba(232, 93, 56, 0.38),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.34) !important;
 }
 
 .editorial-pill-btn-white {
@@ -14194,26 +14211,55 @@ input {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
-.editorial-pill-btn-outline-black {
-  background-color: transparent;
-  color: var(--ed-obsidian);
-  border-radius: 999px;
+.editorial-pill-btn-outline-black,
+.editorial-pill-btn-outline-black.t-liquid-btn {
+  --t-btn-bg: rgba(255, 255, 255, 0.66);
+  --t-btn-color: #0b252a;
+  --t-btn-border-color: rgba(255, 255, 255, 0.94);
+  --t-blob-color: #0b252a;
+  background: var(--t-btn-bg) !important;
+  color: var(--t-btn-color) !important;
+  border-radius: 9999px !important;
   padding: 11px 24px;
   font-family: var(--ed-sans);
   font-size: 14.5px;
   font-weight: 600;
-  border: 1px solid var(--ed-iron);
+  border: 1.5px solid var(--t-btn-border-color) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  box-shadow:
+    0 10px 24px -8px rgba(11, 37, 42, 0.14),
+    0 0 0 1px rgba(11, 37, 42, 0.06),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98) !important;
+  transition: border-color 0.3s ease, color 0.3s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease !important;
 }
 
-.editorial-pill-btn-outline-black:hover {
-  border-color: var(--ed-obsidian);
-  background-color: var(--ed-bone);
+.editorial-pill-btn-outline-black:hover,
+.editorial-pill-btn-outline-black.t-liquid-btn:hover,
+.editorial-pill-btn-outline-black.t-liquid-btn.is-liquid-hover {
+  background: var(--t-btn-bg) !important;
+  color: #ffffff !important;
+  border-color: #0b252a !important;
+  transform: translateY(-1.5px) !important;
+  box-shadow:
+    0 12px 26px -6px rgba(11, 37, 42, 0.26),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.3) !important;
+}
+
+/* Edge-to-edge full liquid blob scale for wider hero & card CTAs */
+.editorial-liquid-hero-btn.t-liquid-btn.is-liquid-hover .t-blob-base,
+.editorial-liquid-card-btn.t-liquid-btn.is-liquid-hover .t-blob-base {
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(3.6);
+}
+
+.editorial-liquid-hero-btn.t-liquid-btn.is-liquid-hover .t-blob:not(.t-blob-base),
+.editorial-liquid-card-btn.t-liquid-btn.is-liquid-hover .t-blob:not(.t-blob-base) {
+  transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(3.0);
 }
 
 /* Clean Google / ChatGPT Light Editorial Hero Canvas */
