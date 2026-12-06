@@ -113,6 +113,8 @@ export default function HomePage() {
         setCurrentView("landing");
     }, []);
 
+    const isWorkspaceView = isInitialized && isAuthenticated && currentView === "workspace";
+
     return (
         <>
             {/* Global 7-second Splash Loader on page refresh, login, and logout */}
@@ -131,7 +133,7 @@ export default function HomePage() {
             )}
 
             {/* 1. Authenticated users in workspace view go straight to SearchWorkspace */}
-            {isInitialized && isAuthenticated && currentView === "workspace" ? (
+            {isWorkspaceView ? (
                 <SearchWorkspace
                     initialQuery={initialLaunchQuery}
                     initialLanguage={initialLaunchLang}
@@ -139,6 +141,12 @@ export default function HomePage() {
                     onReturnHome={handleReturnHome}
                     onLaunchLiveAssistant={handleLaunchLiveAssistant}
                     onMicStateChange={setIsWorkspaceMicActive}
+                    wakeSupported={wakeModeSupported}
+                    isWakeListening={isListeningForWakeWord}
+                    wakeNeedsTapToArm={needsTapToArm}
+                    wakePermissionDenied={permissionDenied}
+                    wakeHearingAudio={isHearingAudio}
+                    onToggleWake={toggleWakeWordListener}
                 />
             ) : (
                 /* 2. Unauthenticated landing page OR user clicked Home */
@@ -153,7 +161,7 @@ export default function HomePage() {
                 <FloatingVoiceLauncher
                     isListening={isListeningForWakeWord}
                     isTriggered={wakeWordDetected}
-                    wakeSupported={wakeModeSupported}
+                    wakeSupported={wakeModeSupported && !isWorkspaceView}
                     needsTapToArm={needsTapToArm}
                     permissionDenied={permissionDenied}
                     isHearingAudio={isHearingAudio}

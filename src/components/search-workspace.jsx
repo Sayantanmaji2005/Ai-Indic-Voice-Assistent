@@ -662,7 +662,20 @@ const modes = [
     { id: "news", label: "Live News", desc: "Latest regional and national reports", icon: Newspaper },
     { id: "deep", label: "Deep Research", desc: "Comprehensive fact analysis", icon: Compass },
 ];
-export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuery = "", initialLanguage = "auto", initialSessionId = null, onReturnHome, onLaunchLiveAssistant, onMicStateChange, } = {}) {
+export const SearchWorkspace = React.memo(function SearchWorkspace({
+    initialQuery = "",
+    initialLanguage = "auto",
+    initialSessionId = null,
+    onReturnHome,
+    onLaunchLiveAssistant,
+    onMicStateChange,
+    wakeSupported = false,
+    isWakeListening = false,
+    wakeNeedsTapToArm = false,
+    wakePermissionDenied = false,
+    wakeHearingAudio = false,
+    onToggleWake,
+} = {}) {
     const [query, setQuery] = useState(initialQuery);
     const [language, setLanguage] = useState(initialLanguage);
     const [mode, setMode] = useState("ai");
@@ -1136,29 +1149,34 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
           </div>
 
           <div className="topbar-actions">
-            <LiquidModePill
-              baseClass=""
-              onClick={onLaunchLiveAssistant}
-              className="launch-live-assistant-btn"
-              title="Say 'Hay Indica' anytime to launch automatically, or click here"
-              aria-label="Launch Your Live Assistant"
-            >
-              <span className="live-assistant-orb" aria-hidden="true">
-                <span className="live-orb-eq-bar eq-bar-1" />
-                <span className="live-orb-eq-bar eq-bar-2" />
-                <span className="live-orb-eq-bar eq-bar-3" />
-              </span>
-              <span className="launch-btn-desktop-text">
-                <span className="live-prompt-muted">Say</span>
-                <span className="live-wake-keycap">&ldquo;Hay Indica&rdquo;</span>
-                <span className="live-assistant-divider" aria-hidden="true" />
-                <span className="live-launch-label">Launch Assistant</span>
-              </span>
-              <span className="launch-btn-mobile-text">Live Voice</span>
-              <span className="live-assistant-launch-chip" aria-hidden="true">
-                <ArrowUpRight size={13} strokeWidth={2.25} className="live-assistant-arrow-icon" />
-              </span>
-            </LiquidModePill>
+            {wakeSupported && onToggleWake && (
+              <LiquidModePill
+                baseClass=""
+                onClick={onToggleWake}
+                className={`topbar-wake-arm-btn ${isWakeListening ? "armed" : ""} ${wakePermissionDenied ? "denied" : ""} ${wakeHearingAudio ? "hearing" : ""}`}
+                title={
+                  wakePermissionDenied
+                    ? "Microphone blocked in browser settings — allow mic & click here"
+                    : isWakeListening
+                    ? "Hands-free 'Hay Indica' wake-up is ON (Click to pause)"
+                    : "Tap to enable hands-free 'Hay Indica' voice wake-up"
+                }
+                aria-label="Toggle Hay Indica hands-free wake word"
+              >
+                <Radio size={14} strokeWidth={1.9} className={isWakeListening ? "wake-radio-pulse" : ""} />
+                <span>
+                  {wakePermissionDenied
+                    ? "Allow Mic"
+                    : isWakeListening
+                    ? wakeHearingAudio
+                      ? "Hearing..."
+                      : "Hay Indica ON"
+                    : wakeNeedsTapToArm
+                    ? "Enable Hay Indica"
+                    : "Hay Indica OFF"}
+                </span>
+              </LiquidModePill>
+            )}
             <button type="button" onClick={handleGoHome} className="help-button" title="Home - Return to Landing Page" aria-label="Home">
               <Home size={14} strokeWidth={1.75} className="black-outline-icon"/> Home
             </button>
