@@ -157,6 +157,30 @@ function isMobileDevice() {
     return Boolean(isMobileUA || isTouchScreen);
 }
 
+const WAKE_PREF_STORAGE_KEY = "indica_wake_armed";
+
+function readPersistedWakePref() {
+    if (typeof window === "undefined") return null;
+    try {
+        return window.localStorage?.getItem(WAKE_PREF_STORAGE_KEY) || null;
+    } catch {
+        return null;
+    }
+}
+
+function writePersistedWakePref(value) {
+    if (typeof window === "undefined") return;
+    try {
+        if (value === null) {
+            window.localStorage?.removeItem(WAKE_PREF_STORAGE_KEY);
+        } else {
+            window.localStorage?.setItem(WAKE_PREF_STORAGE_KEY, value);
+        }
+    } catch {
+        // ignore storage quota / privacy mode errors
+    }
+}
+
 function pickSupportedWakeMimeType() {
     if (typeof MediaRecorder === "undefined") return "";
     const candidates = [
@@ -232,6 +256,22 @@ export function useWakeWord({
             const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             const hasMedia = Boolean(navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
             setWakeModeSupported(Boolean(Recognition || hasMedia));
+
+            // Hydrate persisted user preference so refresh preserves ON or OFF state cleanly
+            const savedPref = readPersistedWakePref();
+            if (savedPref === "1") {
+                userMutedWakeRef.current = false;
+                userArmedRef.current = true;
+                setNeedsTapToArm(false);
+            } else if (savedPref === "0") {
+                userMutedWakeRef.current = true;
+                userArmedRef.current = false;
+                setNeedsTapToArm(false);
+            } else {
+                userMutedWakeRef.current = false;
+                userArmedRef.current = false;
+                setNeedsTapToArm(true);
+            }
         }
     }, []);
 
@@ -926,11 +966,7 @@ export function useWakeWord({
         setNeedsTapToArm(false);
         consecutiveErrorsRef.current = 0;
 
-        try {
-            window.localStorage?.setItem("indica_wake_armed", "1");
-        } catch {
-            // ignore
-        }
+        writePersistedWakePref("1");
 
         // Release any stale recognizer and unlock Web Audio synchronously inside tap
         teardownRecognition();
@@ -947,13 +983,9 @@ export function useWakeWord({
         if (isListeningForWakeWord) {
             userMutedWakeRef.current = true;
             userArmedRef.current = false;
-            try {
-                window.localStorage?.removeItem("indica_wake_armed");
-            } catch {
-                // ignore
-            }
+            writePersistedWakePref("0");
             stopWakeWordListener();
-            setNeedsTapToArm(true);
+            setNeedsTapToArm(false);
         } else {
             startWakeWordListener();
         }
@@ -966,21 +998,23 @@ export function useWakeWord({
             return;
         }
 
-        if (userMutedWakeRef.current) return;
+        const savedPref = readPersistedWakePref();
+        if (savedPref !== "1" || userMutedWakeRef.current) {
+            isExplicitlyStoppedRef.current = true;
+            setIsListeningForWakeWord(false);
+            setNeedsTapToArm(savedPref !== "0");
+            return;
+        }
 
         isExplicitlyStoppedRef.current = false;
         needsUserGestureRef.current = false;
+        userArmedRef.current = true;
 
         let cancelled = false;
         const attemptAutoStart = async () => {
             if (cancelled) return;
+            if (readPersistedWakePref() !== "1" || userMutedWakeRef.current) return;
             const mobile = isMobileDevice();
-            let wasPreviouslyArmed = false;
-            try {
-                wasPreviouslyArmed = window.localStorage?.getItem("indica_wake_armed") === "1";
-            } catch {
-                wasPreviouslyArmed = false;
-            }
 
             if (navigator.permissions?.query) {
                 try {
@@ -991,10 +1025,11 @@ export function useWakeWord({
                         hasMicPermissionRef.current = true;
                         setHasMicPermission(true);
                         setPermissionDenied(false);
+                        setNeedsTapToArm(false);
                         if (mobile) {
                             void startWhisperVadFallback();
                         } else {
-                            initSpeechRecognition(userArmedRef.current);
+                            initSpeechRecognition(true);
                         }
                         return;
                     }
@@ -1003,38 +1038,27 @@ export function useWakeWord({
                         setNeedsTapToArm(true);
                         return;
                     }
-                    if (mobile && !wasPreviouslyArmed && !userArmedRef.current) {
-                        setIsListeningForWakeWord(false);
-                        setNeedsTapToArm(true);
-                        return;
-                    }
-                    // 'prompt': Wait cleanly for user interaction / click on "Enable Hay Indica"
+                    // 'prompt': Wait cleanly for user interaction (auto-arms on next tap since savedPref === "1")
                     needsUserGestureRef.current = true;
                     setNeedsTapToArm(true);
                     return;
                 } catch {
-                    // Permissions API unsupported -> try starting if armed or desktop
+                    // Permissions API unsupported -> try starting directly when savedPref === "1"
                 }
-            }
-
-            if (mobile && !wasPreviouslyArmed && !userArmedRef.current && !hasMicPermissionRef.current) {
-                setIsListeningForWakeWord(false);
-                setNeedsTapToArm(true);
-                return;
             }
 
             if (mobile) {
                 void startWhisperVadFallback();
             } else {
-                initSpeechRecognition(userArmedRef.current);
+                initSpeechRecognition(true);
             }
         };
 
         const timer = setTimeout(() => {
-            if (enabledRef.current && !isExplicitlyStoppedRef.current) {
+            if (enabledRef.current && !isExplicitlyStoppedRef.current && readPersistedWakePref() === "1") {
                 void attemptAutoStart();
             }
-        }, 420);
+        }, 280);
 
         return () => {
             cancelled = true;
@@ -1042,32 +1066,26 @@ export function useWakeWord({
         };
     }, [enabled, initSpeechRecognition, startWhisperVadFallback, stopWakeWordListener]);
 
-    // Unlock AudioContext + auto-arm wake-word on first touch/click anywhere when mic is allowed or armed
+    // Unlock AudioContext + auto-arm wake-word on gesture ONLY when user has persisted Enable ("1")
     useEffect(() => {
         if (!enabled) return;
 
         const handleUserGesture = (event) => {
-            if (userMutedWakeRef.current) return;
-            // Let dedicated floating wake/launcher buttons handle their own onClick cleanly
-            if (event?.target?.closest?.(".floating-wake-arm-btn, .floating-launcher-btn")) {
+            const savedPref = readPersistedWakePref();
+            if (savedPref !== "1" || userMutedWakeRef.current) return;
+            // Let dedicated floating/topbar wake & launcher buttons handle their own onClick cleanly
+            if (event?.target?.closest?.(".floating-wake-arm-btn, .topbar-wake-arm-btn, .floating-launcher-btn")) {
                 return;
             }
             ensureWakeAudioContext();
 
             const mobile = isMobileDevice();
-            let wasPreviouslyArmed = false;
-            try {
-                wasPreviouslyArmed = window.localStorage?.getItem("indica_wake_armed") === "1";
-            } catch {
-                wasPreviouslyArmed = false;
-            }
-
             const canAutoArmOnMobile =
                 !mobile ||
                 userArmedRef.current ||
                 hasMicPermissionRef.current ||
                 permissionStateRef.current === "granted" ||
-                wasPreviouslyArmed;
+                savedPref === "1";
 
             if (!canAutoArmOnMobile) return;
 
