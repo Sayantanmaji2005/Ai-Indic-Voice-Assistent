@@ -13123,8 +13123,14 @@ input {
 /* Editorial Magazine Footer */
 .editorial-footer {
   background-color: var(--ed-paper);
-  border-top: 1px solid var(--ed-iron);
-  padding: 80px 0 40px;
+  border: 1.5px solid #0b1216;
+  border-radius: 28px;
+  margin: 16px auto 24px;
+  width: calc(100% - 32px);
+  max-width: 1360px;
+  padding: 64px 0 34px;
+  box-shadow: 0 12px 34px rgba(11, 18, 22, 0.05);
+  overflow: hidden;
 }
 
 .editorial-footer-grid {
@@ -13189,6 +13195,12 @@ input {
     border-right: none;
     border-bottom: 1px solid var(--ed-iron);
     padding-bottom: 20px;
+  }
+  .editorial-footer {
+    width: calc(100% - 20px);
+    margin: 12px auto 16px;
+    border-radius: 22px;
+    padding: 44px 0 26px;
   }
   .editorial-footer-grid {
     grid-template-columns: 1fr;
