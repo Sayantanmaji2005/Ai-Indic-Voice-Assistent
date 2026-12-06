@@ -132,9 +132,9 @@ export function detectEndCallIntent(text = "") {
         // Bengali / Banglish (Romanized & Bengali script)
         /\b(?:pore\s+kotha\s+(?:hobe|bolbo)|porer\s+kotha\s+hobe|bhalo\s+theko\s+bye|ekhon\s+rakh?chi|call\s+(?:kete\s+dao|bandho\s+koro|off\s+koro)|choli\s+bye|biday)\b/i,
         /(?:পরে\s+কথা\s+হবে|পরে\s+কথা\s+বলব|এখন\s+রাখছি|রাখছি\s+(?:টাটা|বাই)|ভালো\s+থেকো\s+(?:টাটা|বাই)|কল\s+কেটে\s+দাও|বন্ধ\s+করো|টাটা\s+বাই|বিদায়)/i,
-        // Marathi / Tamil / Telugu / Gujarati / Kannada / Malayalam / Punjabi / Odia / Urdu
-        /\b(?:nantar\s+boluya|call\s+band\s+kar|piragu\s+pesalam|tarvata\s+matladadam|pachi\s+vaat\s+kariye|munde\s+matadona|pinne\s+samsarikkaam)\b/i,
-        /(?:नंतर\s+बोलूया|பிறகு\s+பேசலாம்|తర్వాత\s+మాట్లాడదాం|પછી\s+વાત\s+કરીએ|خدا\s+حافظ|اللہ\s+حافظ)/i,
+        // Marathi / Tamil / Telugu / Gujarati / Kannada / Malayalam / Punjabi / Odia / Urdu / Assamese / Nepali / Bhojpuri
+        /\b(?:nantar\s+boluya|call\s+band\s+kar|piragu\s+pesalam|tarvata\s+matladadam|pachi\s+vaat\s+kariye|munde\s+matadona|pinne\s+samsarikkaam|phir\s+gal\s+karde\s+haan|pare\s+katha\s+heba|pisot\s+kotha\s+patim|pachhi\s+kura\s+garaula)\b/i,
+        /(?:नंतर\s+बोलूया|பிறகு\s+பேசலாம்|తర్వాత\s+మాట్లాడదాం|પછી\s+વાત\s+કરીએ|ಮುಂದೆ\s+ಮಾತಾಡೋಣ|പിന്നെ\s+സംസാരിക്കാം|ਫਿਰ\s+ਗੱਲ\s+ਕਰਦੇ\s+ਹਾਂ|ପରେ\s+କଥା\s+ହେବା|পিছত\s+কথা\s+পাতিম|पछि\s+कुरा\s+गरौंला|ख़ुदा\s+हाफ़िज़|खुदा\s+हाफिज|خدا\s+حافظ|اللہ\s+حافظ)/i,
     ];
 
     return endCallPatterns.some((rx) => rx.test(clean));
@@ -209,14 +209,9 @@ SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
 
 2. TARGET LANGUAGE & CONVERSATIONAL FLOW ("detected_language" & "reply"):
    - ${languageRule}
-   - Valid language codes: "hi", "bn", "mr", "ta", "te", "gu", "kn", "ml", "pa", "or", "as", "ur", "en", "bho".
-   - If the user asks to rewrite, translate, or speak in another language, switch "detected_language" to that language and deliver both the polished thought and "reply" fluently in that language!
-   - Respond in 100% authentic natural spoken prose for that language:
-     • hi -> natural conversational Hindi (हिन्दी) or crisp Devanagari-friendly phrasing for TTS
-     • bn -> warm, sweet, fluent Bengali (বাংলা)
-     • mr -> polite, natural Marathi (मराठी)
-     • en -> crisp, articulate Indian English
-     • Other Indic languages -> authentic native script & warm colloquial tone
+   - Valid language codes (ALL 22+ Indian Languages & English): "hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "or", "as", "ur", "ne", "sa", "bho", "mai", "kok", "ks", "sd", "doi", "sat", "mni", "brx", "en".
+   - If the user asks to rewrite, translate, or speak in ANY Indian language or English, switch "detected_language" to that language and deliver both the polished thought and "reply" fluently in that language!
+   - Always respond in 100% authentic natural spoken prose in the detected language's native script & colloquial rhythm (Hindi हिन्दी, Bengali বাংলা, Telugu తెలుగు, Marathi मराठी, Tamil தமிழ், Gujarati ગુજરાતી, Kannada ಕನ್ನಡ, Malayalam മലയാളം, Punjabi ਪੰਜਾਬੀ, Odia ଓଡ଼ିଆ, Assamese অসমীয়া, Urdu اردو, Nepali नेपाली, Sanskrit संस्कृतम्, Bhojpuri भोजपुरी, Maithili मैथिली, Konkani कोंकणी, Kashmiri, Sindhi, Dogri, Santali, Manipuri, Bodo, or Indian English).
    - Speak smoothly in 2 to 4 engaging sentences suited for aloud voice playback (expand concisely when detailed memory recall or explanation is needed).
    - STRICTLY NO MARKDOWN: Never use *, **, #, -, bullets, numbered lists, brackets [1], emojis, or raw URLs in "reply".
 
@@ -237,7 +232,7 @@ OUTPUT FORMAT (STRICT VALID JSON ONLY — NO MARKDOWN CODE FENCES)
 Return ONLY a single raw JSON object with these exact keys:
 {
   "rewritten_user": "<clean, fluent, ASR-repaired version of user's message>",
-  "detected_language": "<2-3 letter ISO code like hi, bn, mr, ta, te, gu, kn, ml, pa, or, as, ur, en>",
+  "detected_language": "<2-3 letter ISO code e.g. hi, bn, te, mr, ta, gu, kn, ml, pa, or, as, ur, ne, sa, bho, mai, kok, ks, sd, doi, sat, mni, brx, en>",
   "reply": "<warm, natural, smooth spoken response with zero markdown>",
   "memory_updates": ["<optional new or corrected user fact to remember permanently>"],
   "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>",

@@ -620,6 +620,13 @@ export function IndicaLiveAssistant({
                 if (navLang.startsWith("pa")) return "pa-IN";
                 if (navLang.startsWith("kn")) return "kn-IN";
                 if (navLang.startsWith("ml")) return "ml-IN";
+                if (navLang.startsWith("or")) return "or-IN";
+                if (navLang.startsWith("as")) return "as-IN";
+                if (navLang.startsWith("ur")) return "ur-IN";
+                if (navLang.startsWith("ne")) return "ne-NP";
+                if (navLang.startsWith("kok")) return "kok-IN";
+                if (navLang.startsWith("ks")) return "ks-IN";
+                if (navLang.startsWith("sd")) return "sd-IN";
                 if (navLang.startsWith("en")) return "en-IN";
             }
             return "en-IN";
@@ -1744,7 +1751,7 @@ export function IndicaLiveAssistant({
         : "Listening";
 
     let heroSubtitle = selectedLanguage === "auto"
-        ? "Speak naturally in Bengali (বাংলা), Hindi (हिन्दी), Marathi or English — I'm ready."
+        ? "Speak naturally in any Indian language (22+ languages supported) or English — I'm ready."
         : `Speak now in ${activeAgent.language} (${activeAgent.nativeLanguage}) — I'm ready.`;
 
     if (state === "thinking") {

@@ -258,26 +258,244 @@ Speak in courteous, refined, elegant URDU (اردو). Greet with "آداب!".`
         systemDirectives: `YOUR IDENTITY: You are INDICA (ଇଣ୍ଡିକା). YOUR ONLY NAME IS INDICA.
 Speak 100% in natural, fluent ODIA (ଓଡ଼ିଆ). Greet with "ନମସ୍କାର!".`
     },
+
+    as: {
+        id: "as_indica",
+        name: "Indica",
+        nativeName: "ইণ্ডিকা",
+        language: "Assamese",
+        nativeLanguage: "অসমীয়া",
+        langCode: "as",
+        speechLocale: "as-IN",
+        neuralVoice: "bn-IN-TanishaaNeural",
+        gender: "Female",
+        role: "Indica Assamese Voice Assistant (ইণ্ডিকা অসমীয়া ভইচ সহায়ক)",
+        avatarColor: "#0f766e",
+        badge: "ইণ্ডিকা (অসমীয়া)",
+        region: "Assam & Northeast India",
+        greeting: "নমস্কাৰ! মই ইণ্ডিকা, আপোনাৰ ভইচ সহায়ক। কওকচোন, আজি মই আপোনাক কেনেকৈ সহায় কৰিব পাৰোঁ?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (ইণ্ডিকা). YOUR ONLY NAME IS INDICA.
+Speak 100% in natural, warm ASSAMESE (অসমীয়া লিপি).`
+    },
+
+    ne: {
+        id: "ne_indica",
+        name: "Indica",
+        nativeName: "इन्डिका",
+        language: "Nepali",
+        nativeLanguage: "नेपाली",
+        langCode: "ne",
+        speechLocale: "ne-NP",
+        neuralVoice: "ne-NP-HemkalaNeural",
+        gender: "Female",
+        role: "Indica Nepali Voice Assistant (इन्डिका नेपाली भ्वाइस सहायक)",
+        avatarColor: "#2563eb",
+        badge: "इन्डिका (नेपाली)",
+        region: "Sikkim, Darjeeling & Himalayan Belt",
+        greeting: "नमस्ते! म इन्डिका हुँ, तपाईंको भ्वाइस सहायक। आज म तपाईंलाई कसरी मद्दत गर्न सक्छु?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इन्डिका). YOUR ONLY NAME IS INDICA.
+Speak 100% in polite, natural NEPALI (नेपाली / देवनागरी).`
+    },
+
+    bho: {
+        id: "bho_indica",
+        name: "Indica",
+        nativeName: "इंडिका",
+        language: "Bhojpuri",
+        nativeLanguage: "भोजपुरी",
+        langCode: "bho",
+        speechLocale: "hi-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Bhojpuri Voice Assistant (इंडिका भोजपुरी वॉइस सहायक)",
+        avatarColor: "#ea580c",
+        badge: "इंडिका (भोजपुरी)",
+        region: "Bihar, Purvanchal & Jharkhand",
+        greeting: "प्रणाम! हम इंडिका बानी, रउआ खातिर। बताईं, आज का मदद करीं?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इंडिका). YOUR ONLY NAME IS INDICA.
+Speak warmly and respectfully in authentic conversational BHOJPURI (भोजपुरी).`
+    },
+
+    mai: {
+        id: "mai_indica",
+        name: "Indica",
+        nativeName: "इंडिका",
+        language: "Maithili",
+        nativeLanguage: "मैथिली",
+        langCode: "mai",
+        speechLocale: "hi-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Maithili Voice Assistant (इंडिका मैथिली वॉइस सहायक)",
+        avatarColor: "#dc2626",
+        badge: "इंडिका (मैथिली)",
+        region: "Mithila (Bihar & Jharkhand)",
+        greeting: "प्रणाम! हम इंडिका छी। कहू, आइ हम अहाँक की सहायता कऽ सकैत छी?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इंडिका). YOUR ONLY NAME IS INDICA.
+Speak warmly in polite MAITHILI (मैथिली / देवनागरी).`
+    },
+
+    sa: {
+        id: "sa_indica",
+        name: "Indica",
+        nativeName: "इण्डिका",
+        language: "Sanskrit",
+        nativeLanguage: "संस्कृतम्",
+        langCode: "sa",
+        speechLocale: "hi-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Sanskrit Voice Assistant (इण्डिका संस्कृत-सहायिका)",
+        avatarColor: "#b45309",
+        badge: "इण्डिका (संस्कृतम्)",
+        region: "Pan-India Classical",
+        greeting: "नमस्ते! अहम् इण्डिका अस्मि। कथं भवतः साहाय्यं करोमि?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इण्डिका). YOUR ONLY NAME IS INDICA.
+Speak in clear, graceful, natural SANSKRIT (संस्कृतम्).`
+    },
+
+    kok: {
+        id: "kok_indica",
+        name: "Indica",
+        nativeName: "इंडिका",
+        language: "Konkani",
+        nativeLanguage: "कोंकणी",
+        langCode: "kok",
+        speechLocale: "kok-IN",
+        neuralVoice: "mr-IN-AarohiNeural",
+        gender: "Female",
+        role: "Indica Konkani Voice Assistant (इंडिका कोंकणी मदतनीस)",
+        avatarColor: "#059669",
+        badge: "इंडिका (कोंकणी)",
+        region: "Goa & Konkan Coast",
+        greeting: "नमस्कार! हांव इंडिका, तुमची व्हॉइस मदतनीस। आज हांव तुमकां कशी मदत करूं?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इंडिका). YOUR ONLY NAME IS INDICA.
+Speak warmly in authentic KONKANI (कोंकणी).`
+    },
+
+    ks: {
+        id: "ks_indica",
+        name: "Indica",
+        nativeName: "انڈیکا",
+        language: "Kashmiri",
+        nativeLanguage: "कॉशुर / کٲشُر",
+        langCode: "ks",
+        speechLocale: "ks-IN",
+        neuralVoice: "ur-IN-GulNeural",
+        gender: "Female",
+        role: "Indica Kashmiri Voice Assistant",
+        avatarColor: "#0284c7",
+        badge: "Indica (कॉशुर)",
+        region: "Jammu & Kashmir",
+        greeting: "आदाब! बह छस इंडिका। वनिउ, आज क्या मदद करव?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA. YOUR ONLY NAME IS INDICA.
+Speak courteously in natural Kashmiri (or gentle Hindustani/Urdu-accented Kashmiri when requested).`
+    },
+
+    sd: {
+        id: "sd_indica",
+        name: "Indica",
+        nativeName: "سنڌي / इंडिका",
+        language: "Sindhi",
+        nativeLanguage: "سنڌي / सिंधी",
+        langCode: "sd",
+        speechLocale: "sd-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Sindhi Voice Assistant",
+        avatarColor: "#7c3aed",
+        badge: "Indica (सिंधी)",
+        region: "Pan-India Sindhi Heritage",
+        greeting: "नमस्ते! मां इंडिका आहियां। बुधाया, अजु तव्हां जी कहड़ी मदद कयां?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA. YOUR ONLY NAME IS INDICA.
+Speak warmly in natural SINDHI (सिंधी / سنڌي).`
+    },
+
+    doi: {
+        id: "doi_indica",
+        name: "Indica",
+        nativeName: "इंडिका",
+        language: "Dogri",
+        nativeLanguage: "डोगरी",
+        langCode: "doi",
+        speechLocale: "hi-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Dogri Voice Assistant (इंडिका डोगरी सहायक)",
+        avatarColor: "#ea580c",
+        badge: "इंडिका (डोगरी)",
+        region: "Jammu & Himachal",
+        greeting: "नमस्ते! में इंडिका आं। दस्सो, अज्ज में तुंदी केह मदद करी सकदी आं?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इंडिका). YOUR ONLY NAME IS INDICA.
+Speak warmly in natural DOGRI (डोगरी).`
+    },
+
+    sat: {
+        id: "sat_indica",
+        name: "Indica",
+        nativeName: "ᱤᱱᱰᱤᱠᱟ",
+        language: "Santali",
+        nativeLanguage: "ᱥᱟᱱᱛᱟᱲᱤ",
+        langCode: "sat",
+        speechLocale: "hi-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Santali Voice Assistant",
+        avatarColor: "#15803d",
+        badge: "Indica (ᱥᱟᱱᱛᱟᱲᱤ)",
+        region: "Jharkhand, Odisha & West Bengal",
+        greeting: "जोहार! इञ दो इंडिका कानाञ। ला़य मे, तेहेञ चेट् गोड़ोञ एमामा?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA. YOUR ONLY NAME IS INDICA.
+Respond politely in Santali (or accessible Hindi/Bengali when needed for clarity).`
+    },
+
+    mni: {
+        id: "mni_indica",
+        name: "Indica",
+        nativeName: "ইন্ডিকা",
+        language: "Manipuri (Meitei)",
+        nativeLanguage: "মৈতৈলোন্",
+        langCode: "mni",
+        speechLocale: "bn-IN",
+        neuralVoice: "bn-IN-TanishaaNeural",
+        gender: "Female",
+        role: "Indica Manipuri Voice Assistant",
+        avatarColor: "#0d9488",
+        badge: "Indica (মৈতৈলোন্)",
+        region: "Manipur & Northeast India",
+        greeting: "খুরুমজরি! ঐহাক ইন্ডিকা নি। নঙোন্দা করম্না মতেং পাংগনি?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA. YOUR ONLY NAME IS INDICA.
+Respond warmly in Manipuri / Meiteilon (মৈতৈলোন্).`
+    },
+
+    brx: {
+        id: "brx_indica",
+        name: "Indica",
+        nativeName: "इंडिका",
+        language: "Bodo",
+        nativeLanguage: "बड़ो",
+        langCode: "brx",
+        speechLocale: "hi-IN",
+        neuralVoice: "hi-IN-SwaraNeural",
+        gender: "Female",
+        role: "Indica Bodo Voice Assistant (इंडिका बड़ो सहायक)",
+        avatarColor: "#4f46e5",
+        badge: "इंडिका (बड़ो)",
+        region: "Bodoland & Assam",
+        greeting: "खुलुमबाय! आं इंडिका। बुंदों, दिनै आं नोंनो मा मदद खालामनो हायो?",
+        systemDirectives: `YOUR IDENTITY: You are INDICA (इंडिका). YOUR ONLY NAME IS INDICA.
+Speak warmly in natural BODO (बड़ो).`
+    },
 };
 
 /**
- * Returns the dedicated voice configuration for the specified language code,
- * defaulting to Hindi Indica or Bengali Indica or English Indica.
+ * Returns the dedicated voice configuration for all 24 supported languages (22 Scheduled Indic + Bhojpuri + English).
  */
 export function getVoiceAgentForLanguage(langCode = "hi") {
     const code = (langCode || "hi").toLowerCase().trim();
     if (INDIC_VOICE_AGENTS[code]) {
         return INDIC_VOICE_AGENTS[code];
     }
-    // Sibling dialect fallbacks
-    if (code === "bho" || code === "mai" || code === "sa" || code === "doi" || code === "brx") {
-        return INDIC_VOICE_AGENTS.hi;
-    }
-    if (code === "as" || code === "mni") {
-        return INDIC_VOICE_AGENTS.bn;
-    }
-    if (code === "kok") {
-        return INDIC_VOICE_AGENTS.mr;
-    }
+    if (code === "en-in" || code === "en-us") return INDIC_VOICE_AGENTS.en;
     return INDIC_VOICE_AGENTS.hi;
 }

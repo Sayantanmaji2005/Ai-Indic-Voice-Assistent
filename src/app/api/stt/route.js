@@ -1,11 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-    analyzeLanguageSignals,
-    cleanVoiceTranscript,
-    isBengaliPhoneticsInDevanagari,
-    isBhojpuriPhoneticsInDevanagari,
-    isMarathiPhoneticsInDevanagari,
-} from "@/lib/languages";
+import { analyzeLanguageSignals, cleanVoiceTranscript } from "@/lib/languages";
 
 const WHISPER_INDIAN_PROMPT = "Hey Indica, Hi Indica, ইন্ডিকা, इंडिका. বাংলা, हिन्दी, Hinglish, Banglish, Tanglish, English, தமிழ், తెలుగు, मराठी, ગુજરાતી, ಕನ್ನಡ, മലയാളം, ਪੰਜਾਬੀ, ଓଡ଼ିଆ, اردو. Everyday Indian conversational voice: weather, news, recipes, trains, gold price, coding, studies, reminders, personal notes, corrections.";
 const WAKE_WORD_PROMPT = "Hey Indica, Hay Indica, Hi Indica, Indica, Hey Indica what is, হে ইন্ডিকা, हे इंडिका.";
@@ -63,7 +57,44 @@ const NATIVE_INDIC_PROMPTS = {
         regex: /[\u0900-\u097F]/,
         prompt: "भोजपुरी बातचीत, का हाल बा, आज के मौसम, ताजा खबर।",
     },
+    ne: {
+        regex: /[\u0900-\u097F]/,
+        prompt: "नेपाली भाषा, आजको मौसम कस्तो छ, ताजा समाचार, दैनिक कुराकानी।",
+    },
+    sa: {
+        regex: /[\u0900-\u097F]/,
+        prompt: "संस्कृतम् संभाषणम्, अद्य किं समाचारम्, नमस्ते।",
+    },
+    mai: {
+        regex: /[\u0900-\u097F]/,
+        prompt: "मैथिली बातचीत, अहाँ केहेन छी, आइ के मौसम।",
+    },
+    kok: {
+        regex: /[\u0900-\u097F]/,
+        prompt: "कोंकणी संभाषण, आयचें हवामान कशें आसा।",
+    },
+    sd: {
+        regex: /[\u0600-\u06FF\u0900-\u097F]/,
+        prompt: "सिंधी سنڌي ڳالهه ٻولهه، اڄ جي موسم।",
+    },
 };
+
+const WHISPER_ISO_ALIAS = {
+    bho: "hi",
+    mai: "hi",
+    doi: "hi",
+    brx: "hi",
+    sat: "hi",
+    kok: "mr",
+    mni: "bn",
+    ks: "ur",
+};
+
+function toWhisperIsoLanguage(code) {
+    const clean = String(code || "").toLowerCase().trim();
+    if (!clean || clean === "auto" || clean === "en") return null;
+    return WHISPER_ISO_ALIAS[clean] || (clean.length === 2 ? clean : "hi");
+}
 
 // Whisper famously hallucinates generic YouTube/caption strings on silence or faint room hum
 const WHISPER_HALLUCINATIONS = [
@@ -111,48 +142,31 @@ const whisperLanguageMap = {
     nepali: "ne",
     sanskrit: "sa",
     bhojpuri: "bho",
+    maithili: "mai",
+    konkani: "kok",
+    kashmiri: "ks",
+    sindhi: "sd",
+    dogri: "doi",
+    santali: "sat",
+    manipuri: "mni",
+    bodo: "brx",
 };
 
 function refineSpokenLanguage(text, whisperDetectedLang, preferredLang, lastLang = "en") {
     if (preferredLang && preferredLang !== "auto") {
         return { language: preferredLang, confidence: 0.94 };
     }
-    // 1. High-precision Bengali script check
-    if (/[\u0980-\u09FF]/.test(text)) {
-        return { language: "bn", confidence: 0.98 };
+    const signal = analyzeLanguageSignals(
+        text,
+        "auto",
+        whisperDetectedLang && whisperDetectedLang !== "auto" ? whisperDetectedLang : lastLang
+    );
+    if (signal.method && signal.method.startsWith("script-") || signal.method.startsWith("phonetic-") || signal.method === "explicit-command") {
+        return { language: signal.language, confidence: signal.confidence };
     }
-    // 2. Check if Devanagari contains Bengali speech phonetics
-    if (isBengaliPhoneticsInDevanagari(text)) {
-        return { language: "bn", confidence: 0.94 };
-    }
-    // 3. Check for Marathi in Devanagari
-    if (isMarathiPhoneticsInDevanagari(text)) {
-        return { language: "mr", confidence: 0.95 };
-    }
-    // 4. Check for Bhojpuri markers
-    if (isBhojpuriPhoneticsInDevanagari(text)) {
-        return { language: "bho", confidence: 0.91 };
-    }
-    // 5. Pure Hindi Devanagari
-    if (/[\u0900-\u097F]/.test(text)) {
-        return { language: "hi", confidence: 0.96 };
-    }
-    // 6. Other Dravidian and Regional scripts
-    if (/[\u0B80-\u0BFF]/.test(text)) return { language: "ta", confidence: 0.98 };
-    if (/[\u0C00-\u0C7F]/.test(text)) return { language: "te", confidence: 0.98 };
-    if (/[\u0D00-\u0D7F]/.test(text)) return { language: "ml", confidence: 0.98 };
-    if (/[\u0C80-\u0CFF]/.test(text)) return { language: "kn", confidence: 0.98 };
-    if (/[\u0A80-\u0AFF]/.test(text)) return { language: "gu", confidence: 0.98 };
-    if (/[\u0A00-\u0A7F]/.test(text)) return { language: "pa", confidence: 0.98 };
-    if (/[\u0B00-\u0B7F]/.test(text)) return { language: "or", confidence: 0.98 };
-    if (/[\u0600-\u06FF]/.test(text)) return { language: "ur", confidence: 0.96 };
-
-    // 7. Weighted Romanized vocabulary & command detection (Banglish, Hinglish, Tanglish, etc.)
-    const signal = analyzeLanguageSignals(text, "auto", whisperDetectedLang && whisperDetectedLang !== "auto" ? whisperDetectedLang : lastLang);
     if (signal.language && signal.language !== "en") {
         return { language: signal.language, confidence: signal.confidence };
     }
-    // 8. If Whisper's acoustic head confidently picked an Indic language even when text was Romanized
     if (whisperDetectedLang && whisperDetectedLang !== "auto" && whisperDetectedLang !== "en" && signal.method !== "english-indicators") {
         return { language: whisperDetectedLang, confidence: 0.8 };
     }
@@ -194,8 +208,9 @@ export async function POST(request) {
                     groqForm.append("response_format", "verbose_json");
                     groqForm.append("prompt", basePrompt);
                     groqForm.append("temperature", "0");
-                    if (preferredLanguage && preferredLanguage !== "auto" && preferredLanguage !== "en") {
-                        groqForm.append("language", preferredLanguage);
+                    const preferredWhisperLang = toWhisperIsoLanguage(preferredLanguage);
+                    if (preferredWhisperLang) {
+                        groqForm.append("language", preferredWhisperLang);
                     }
                     const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
                         method: "POST",
@@ -231,7 +246,8 @@ export async function POST(request) {
                                 refineForm.append("file", file, file.name || "audio.webm");
                                 refineForm.append("model", model);
                                 refineForm.append("response_format", "verbose_json");
-                                refineForm.append("language", langAnalysis.language === "bho" ? "hi" : langAnalysis.language);
+                                const refineLangParam = toWhisperIsoLanguage(langAnalysis.language) || "hi";
+                                refineForm.append("language", refineLangParam);
                                 refineForm.append("prompt", contextHint ? `${indicInfo.prompt} (${contextHint})` : indicInfo.prompt);
                                 refineForm.append("temperature", "0");
                                 const refineRes = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
@@ -285,8 +301,9 @@ export async function POST(request) {
                 openAiForm.append("response_format", "verbose_json");
                 openAiForm.append("prompt", basePrompt);
                 openAiForm.append("temperature", "0");
-                if (preferredLanguage && preferredLanguage !== "auto" && preferredLanguage !== "en") {
-                    openAiForm.append("language", preferredLanguage);
+                const fallbackWhisperLang = toWhisperIsoLanguage(preferredLanguage);
+                if (fallbackWhisperLang) {
+                    openAiForm.append("language", fallbackWhisperLang);
                 }
                 const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
                     method: "POST",

@@ -30,8 +30,34 @@ function getFarewellFallback(langCode = "en") {
             return "ശരി, പിന്നെ സംസാരിക്കാം! ശ്രദ്ധിക്കണേ.";
         case "pa":
             return "ਠੀਕ ਹੈ, ਫਿਰ ਗੱਲ ਕਰਦੇ ਹਾਂ! ਆਪਣਾ ਧਿਆਨ ਰੱਖਣਾ।";
+        case "or":
+            return "ଠିକ୍ ଅଛି, ପରେ କଥା ହେବା! ଭଲରେ ରୁହନ୍ତୁ।";
+        case "as":
+            return "ঠিক আছে, পিছত কথা পাতিম! ভালে থাকিব।";
+        case "ne":
+            return "हुन्छ, पछि कुरा गरौंला! आफ्नो ख्याल राख्नुहोला।";
+        case "bho":
+            return "ठीक बा, फेर बात कइल जाई! आपन ख्याल रखीं।";
+        case "mai":
+            return "ठीक अछि, बाद मे बात करब! अपन ध्यान राखू।";
+        case "sa":
+            return "अस्तु, पुनः मिलामः! शुभं भवतु।";
+        case "kok":
+            return "बरें आसा, उपरांत उलोवया! काळजी घे।";
         case "ur":
             return "ٹھیک ہے، پھر بات کرتے ہیں! اپنا خیال رکھیے گا۔";
+        case "ks":
+            return "ٹھیک چھُ، پتہ کرو کَتھ! پنُن خیال تھاوِزیو۔";
+        case "sd":
+            return "ٺيڪ آهي، پوءِ ڳالهائينداسين! پنهنجو خيال رکجو.";
+        case "doi":
+            return "ठीक ऐ, फ्ही गल्ल करगे! अपना ख्याल रक्खो।";
+        case "sat":
+            return "ᱴᱷᱤᱠ ᱜᱮᱭᱟ, ᱛᱟᱭᱚᱢ ᱛᱮ ᱵᱚᱱ ᱜᱟᱞᱢᱟᱨᱟᱣᱟ! ᱱᱟᱯᱟᱭ ᱛᱮ ᱛᱟᱦᱮᱸᱱ ᱢᱮ᱾";
+        case "mni":
+            return "ꯐꯖꯔꯦ, ꯃꯇꯨꯡꯗꯥ ꯋꯥꯔꯤ ꯁꯥꯅꯔꯁꯤ! ꯅꯤꯡꯊꯤꯅꯥ ꯂꯩꯌꯨ꯫";
+        case "brx":
+            return "थिक दं, उनाव रायलायगोन! मोजांङै था।";
         default:
             return "Alright, talk to you later! Take care.";
     }
@@ -45,12 +71,16 @@ const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|m
 
 function resolveScriptAnchorLanguage(text, currentLang) {
     if (!text) return currentLang;
-    if (/[\u0980-\u09FF]/.test(text)) return "bn";
+    if (/[\u0980-\u09FF]/.test(text)) {
+        return ["bn", "as", "mni"].includes(currentLang) ? currentLang : "bn";
+    }
     if (/[\u0900-\u097F]/.test(text)) {
         if (text.includes("आहे") || text.includes("नाही") || text.includes("काय") || text.includes("कसा") || text.includes("तुम्ही")) {
             return "mr";
         }
-        return currentLang === "bho" ? "bho" : "hi";
+        return ["hi", "mr", "bho", "mai", "ne", "sa", "kok", "doi", "brx", "sd"].includes(currentLang)
+            ? currentLang
+            : "hi";
     }
     if (/[\u0B80-\u0BFF]/.test(text)) return "ta";
     if (/[\u0C00-\u0C7F]/.test(text)) return "te";
@@ -59,7 +89,11 @@ function resolveScriptAnchorLanguage(text, currentLang) {
     if (/[\u0D00-\u0D7F]/.test(text)) return "ml";
     if (/[\u0A00-\u0A7F]/.test(text)) return "pa";
     if (/[\u0B00-\u0B7F]/.test(text)) return "or";
-    if (/[\u0600-\u06FF]/.test(text)) return "ur";
+    if (/[\u0600-\u06FF]/.test(text)) {
+        return ["ur", "ks", "sd"].includes(currentLang) ? currentLang : "ur";
+    }
+    if (/\p{Script=Ol_Chiki}/u.test(text)) return "sat";
+    if (/\p{Script=Meetei_Mayek}/u.test(text)) return "mni";
     return currentLang;
 }
 

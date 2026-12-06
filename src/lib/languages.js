@@ -41,7 +41,7 @@ const scriptMatchers = [
 ];
 export const SUPPORTED_LIVE_LANGUAGE_CODES = [
     "hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "or", "as", "ur", "en",
-    "bho", "mai", "ne", "sa", "kok",
+    "sa", "bho", "mai", "ks", "ne", "kok", "sd", "doi", "sat", "mni", "brx",
 ];
 
 // Helper to detect Bengali speech phonetics transcribed into Devanagari script by Whisper
@@ -133,6 +133,22 @@ const ROMANIZED_LANGUAGE_RULES = {
         { weight: 4, regex: /\b(?:kaisan\s+bani|ka\s+haal\s+ba|raua|hamra|tohra|kahe|bhojpuri\s+mein)\b/gi },
         { weight: 2, regex: /\b(?:bani|baate|jaaeb|hamni)\b/gi },
     ],
+    ne: [
+        { weight: 4, regex: /\b(?:kasto\s+chha|tapai|tapaiko|sanchai|dhanyabad|nepali\s+ma|chhaina)\b/gi },
+        { weight: 2, regex: /\b(?:kasto|chha|chhu|hoina|tapai|mero|timro)\b/gi },
+    ],
+    mai: [
+        { weight: 4, regex: /\b(?:maithili\s+mein|aahan|kahan\s+chhi|kehen\s+chhi|hamar|tohar)\b/gi },
+        { weight: 2, regex: /\b(?:chhi|achhi|kahlak)\b/gi },
+    ],
+    kok: [
+        { weight: 4, regex: /\b(?:konkani|koso\s+asa|mhaka|tuka|dev\s+borem\s+korum)\b/gi },
+        { weight: 2, regex: /\b(?:asa|kitem|mhaka)\b/gi },
+    ],
+    sa: [
+        { weight: 4, regex: /\b(?:sanskrit|katham\s+asti|bhavatah|namaskarah|dhanyavadah|shubham)\b/gi },
+        { weight: 2, regex: /\b(?:asti|bhavati|tvam|aham|katham)\b/gi },
+    ],
 };
 
 const ENGLISH_STRONG_INDICATORS = /\b(?:what|where|when|why|how|which|who|whose|whom|please|could|would|should|can\s+you|tell\s+me|show\s+me|explain|describe|calculate|summarize|rewrite|remember|earlier|mistake|weather|temperature|forecast|morning|evening|tonight|tomorrow|yesterday|because|between|through|without|about|something|anything|everything|question|answer|english|assistant|conversation|understand|thanks|thank\s+you|hello|actually|sorry|correct|update|improve)\b/gi;
@@ -158,6 +174,16 @@ export function detectExplicitLanguageSwitch(query) {
         { code: "ur", regex: /\b(?:urdu)\b|اردو/i },
         { code: "as", regex: /\b(?:assamese)\b|অসমীয়া/i },
         { code: "bho", regex: /\b(?:bhojpuri)\b|भोजपुरी/i },
+        { code: "mai", regex: /\b(?:maithili)\b|मैथिली/i },
+        { code: "ne", regex: /\b(?:nepali)\b|नेपाली/i },
+        { code: "sa", regex: /\b(?:sanskrit|sanskritam)\b|संस्कृत/i },
+        { code: "kok", regex: /\b(?:konkani)\b|कोंकणी/i },
+        { code: "ks", regex: /\b(?:kashmiri|koshur)\b|कॉशुर|کٲشُر/i },
+        { code: "sd", regex: /\b(?:sindhi)\b|सिंधी|سنڌي/i },
+        { code: "doi", regex: /\b(?:dogri)\b|डोगरी/i },
+        { code: "sat", regex: /\b(?:santali|santhali)\b|ᱥᱟᱱᱛᱟᱲᱤ|संताली/i },
+        { code: "mni", regex: /\b(?:manipuri|meitei|meetei)\b|মৈতৈলোন্|ꯃꯩꯇꯩꯂꯣꯟ/i },
+        { code: "brx", regex: /\b(?:bodo)\b|बड़ो|बोड़ो/i },
         { code: "en", regex: /\b(?:english|angrezi|ingreji)\b|अंग्रेजी|ইংরেজি/i },
     ];
     for (const entry of languageMentions) {
@@ -177,8 +203,8 @@ export function cleanVoiceTranscript(raw) {
 
     // Fix common Indian/English ASR mishearings of "Indica" when greeting or addressing
     text = text
-        .replace(/\b(hey|hi|hello|hay|ok|okay|dear|sun|suno|shuno|arey)\s+(?:in\s*dika|indika|endika|handika|in\s+the\s+car|indigo|indica\s+ai)\b/gi, (_, greet) => `${greet} Indica`)
-        .replace(/\b(?:indika|endika|handika|in\s*deca)\b/gi, "Indica")
+        .replace(/\b(hey|hi|hello|hay|ok|okay|dear|sun|suno|shuno|arey|good\s+(?:morning|afternoon|evening|night))\s+(?:in\s*dika|indika|indiga|endika|endiga|handika|in\s+the\s+car|indigo|indica\s+ai)\b/gi, (_, greet) => `${greet} Indica`)
+        .replace(/\b(?:indika|indiga|endika|endiga|handika|in\s*deca)\b/gi, "Indica")
         .replace(/\bइंडिका\s+को\b/g, "इंडिका को");
 
     // Collapse unintentional immediate word echo stutters from choppy mics ("hello hello", "kya kya")
@@ -209,10 +235,13 @@ export function analyzeLanguageSignals(query, preferred = "auto", fallbackLang =
         }
     }
 
-    // 1. Script-based Unicode detection (Bengali, Devanagari, Telugu, Tamil, Gujarati, etc.)
+    // 1. Script-based Unicode detection (Bengali/Assamese, Devanagari, Telugu, Tamil, Gujarati, Ol Chiki, Meetei Mayek, etc.)
     if (/[\u0980-\u09FF]/.test(text)) {
-        if (preferred === "as" || (preferred === "auto" && /\b(?:অসম|মই|আপুনি|কেনে|ধন্যবাদ)\b/.test(text))) {
-            return { language: "as", confidence: 0.95, method: "script-assamese" };
+        if (preferred === "as" || (preferred === "auto" && (/[ৰৱ]/.test(text) || /(?:অসম|মই|আপুনি|কেনে|ধন্যবাদ|প্ৰধানমন্ত্ৰী)/.test(text)))) {
+            return { language: "as", confidence: 0.96, method: "script-assamese" };
+        }
+        if (preferred === "mni" || (preferred === "auto" && /(?:মৈতৈ|ইম্ফাল|মণিপুরী)/.test(text))) {
+            return { language: "mni", confidence: 0.92, method: "script-manipuri-bengali" };
         }
         return { language: "bn", confidence: 0.98, method: "script-bengali" };
     }
@@ -226,6 +255,18 @@ export function analyzeLanguageSignals(query, preferred = "auto", fallbackLang =
         }
         if (isBhojpuriPhoneticsInDevanagari(text)) {
             return { language: "bho", confidence: 0.9, method: "phonetic-bho-in-devanagari" };
+        }
+        if (preferred === "ne" || /(?:तपाईं|कस्तो|छैन|होइन|गर्नुहुन्छ|नेपाली)/.test(text)) {
+            return { language: "ne", confidence: 0.93, method: "phonetic-ne-in-devanagari" };
+        }
+        if (preferred === "kok" || /(?:म्हाका|तुका|आसा|कोंकणी)/.test(text)) {
+            return { language: "kok", confidence: 0.92, method: "phonetic-kok-in-devanagari" };
+        }
+        if (preferred === "mai" || /(?:अछि|हमर|तोहर|मैथिली|अहाँ)/.test(text)) {
+            return { language: "mai", confidence: 0.92, method: "phonetic-mai-in-devanagari" };
+        }
+        if (preferred === "sa" || /(?:भवति|कथम्|नमः|संस्कृतम्|धन्यवादः)/.test(text)) {
+            return { language: "sa", confidence: 0.93, method: "phonetic-sa-in-devanagari" };
         }
         if (preferred && preferred !== "auto" && ["hi", "mr", "sa", "bho", "mai", "ne", "kok", "doi", "brx"].includes(preferred)) {
             return { language: preferred, confidence: 0.95, method: "script-devanagari-preferred" };

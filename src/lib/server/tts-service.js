@@ -137,8 +137,32 @@ const NATIVE_INDIC_NEURAL_VOICES = {
     ml: "ml-IN-SobhanaNeural",       // Authentic Malayalam Female
     pa: "pa-IN-OjasNeural",          // Authentic Punjabi Male
     ur: "ur-IN-GulNeural",           // Authentic Urdu Female
-    or: "bn-IN-TanishaaNeural",      // Odia closest high-fidelity sibling
-    as: "bn-IN-TanishaaNeural",      // Assamese closest high-fidelity sibling
+    ne: "ne-NP-HemkalaNeural",       // Authentic Nepali Female
+    or: "bn-IN-TanishaaNeural",      // Odia closest high-fidelity Eastern Indic neural sibling
+    as: "bn-IN-TanishaaNeural",      // Assamese closest high-fidelity Eastern Indic neural sibling
+    mni: "bn-IN-TanishaaNeural",     // Manipuri Eastern Indic sibling
+    kok: "mr-IN-AarohiNeural",       // Konkani Western Indic neural sibling
+    bho: "hi-IN-SwaraNeural",        // Bhojpuri Devanagari neural sibling
+    mai: "hi-IN-SwaraNeural",        // Maithili Devanagari neural sibling
+    sa: "hi-IN-SwaraNeural",         // Sanskrit Devanagari neural sibling
+    doi: "hi-IN-SwaraNeural",        // Dogri Devanagari neural sibling
+    brx: "hi-IN-SwaraNeural",        // Bodo Devanagari neural sibling
+    sat: "hi-IN-SwaraNeural",        // Santali sibling
+    ks: "ur-IN-GulNeural",           // Kashmiri Perso-Arabic/Hindustani neural sibling
+    sd: "hi-IN-SwaraNeural",         // Sindhi sibling
+};
+
+const GOOGLE_TTS_LANG_FALLBACK = {
+    en: "en-IN",
+    bho: "hi",
+    mai: "hi",
+    doi: "hi",
+    brx: "hi",
+    sat: "hi",
+    ks: "ur",
+    sd: "hi",
+    kok: "mr",
+    mni: "bn",
 };
 
 export class ServerTtsService {
@@ -367,7 +391,8 @@ export class ServerTtsService {
         }
 
         // 4. Google Indic Neural Speech Fallback
-        const nativeAudio = await this.synthesizeNativeIndic(speechText, normLang === "en" ? "en-IN" : normLang);
+        const googleLang = GOOGLE_TTS_LANG_FALLBACK[normLang] || normLang;
+        const nativeAudio = await this.synthesizeNativeIndic(speechText, googleLang);
         if (nativeAudio && nativeAudio.byteLength > 0) {
             return nativeAudio;
         }

@@ -58,7 +58,8 @@ function cleanSnippet(html) {
 }
 async function fetchWikipediaSources(query, lang = "en") {
     try {
-        const wikiLang = lang === "hi" ? "hi" : lang === "bn" ? "bn" : lang === "ta" ? "ta" : lang === "te" ? "te" : "en";
+        const supportedWikiLangs = new Set(["hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "or", "as", "ur", "ne", "sa"]);
+        const wikiLang = supportedWikiLangs.has(lang) ? lang : "en";
         const endpoint = `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&utf8=&format=json&srlimit=3`;
         const res = await fetch(endpoint, { cache: "no-store" });
         if (!res.ok)
