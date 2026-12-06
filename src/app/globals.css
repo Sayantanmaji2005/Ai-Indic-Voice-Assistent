@@ -5012,11 +5012,36 @@ a {
 .history-list {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 12px 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.history-modal-card,
+.history-modal-card *,
+.history-list,
+.history-list * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.history-modal-card::-webkit-scrollbar,
+.history-modal-card *::-webkit-scrollbar,
+.history-list::-webkit-scrollbar,
+.history-list *::-webkit-scrollbar,
+.history-list::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-track,
+.history-list::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+  -webkit-appearance: none !important;
 }
 
 .history-empty {
