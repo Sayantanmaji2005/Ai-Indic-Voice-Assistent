@@ -1710,78 +1710,166 @@ a {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
 }
 
-/* Topbar "Enable Hay Indica" Hands-Free Wake Word Liquid Glass Toggle */
-.topbar-wake-arm-btn,
-.topbar-wake-arm-btn.t-liquid-btn {
-  --t-btn-bg: rgba(255, 255, 255, 0.78);
-  --t-btn-border-color: rgba(11, 37, 42, 0.14);
-  --t-btn-color: #0b252a;
-  --t-blob-color: #0b252a;
+/* Topbar "Hay Indica" Fixed-Width Frosted Liquid Glass Wake Switch (Zero Layout Shift) */
+.topbar-wake-arm-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 7px 14px;
+  justify-content: space-between;
+  gap: 8px;
+  width: 178px;
+  min-width: 178px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 4px 5px 4px 11px;
   border-radius: 9999px;
-  background: var(--t-btn-bg) !important;
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1.5px solid var(--t-btn-border-color) !important;
-  color: var(--t-btn-color) !important;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(11, 37, 42, 0.14);
+  color: #0b252a;
   font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
   box-shadow:
-    0 4px 14px -4px rgba(11, 37, 42, 0.1),
+    0 3px 12px -4px rgba(11, 37, 42, 0.1),
     0 1px 2px rgba(0, 0, 0, 0.03),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.95) !important;
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s ease, color 0.28s ease, box-shadow 0.28s ease !important;
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96);
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
 }
 
-.topbar-wake-arm-btn .search-mode-pill-content {
-  gap: 7px;
+.topbar-wake-arm-btn:hover {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(11, 37, 42, 0.34);
+  box-shadow:
+    0 6px 16px -4px rgba(11, 37, 42, 0.14),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
 }
 
-.topbar-wake-arm-btn.t-liquid-btn:hover,
-.topbar-wake-arm-btn.t-liquid-btn.is-liquid-hover {
-  color: #ffffff !important;
-  border-color: var(--t-blob-color) !important;
-  transform: translateY(-1px) !important;
-  box-shadow: 0 8px 20px -6px rgba(11, 37, 42, 0.26) !important;
+.topbar-wake-arm-btn:active {
+  background: rgba(244, 246, 245, 0.98);
 }
 
-.topbar-wake-arm-btn.t-liquid-btn:hover svg,
-.topbar-wake-arm-btn.t-liquid-btn.is-liquid-hover svg {
-  color: #ffffff !important;
-  stroke: #ffffff !important;
+.topbar-wake-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
-.topbar-wake-arm-btn.t-liquid-btn.armed {
-  --t-btn-bg: rgba(236, 253, 245, 0.92);
-  --t-btn-border-color: rgba(16, 185, 129, 0.75);
-  --t-btn-color: #047857;
-  --t-blob-color: #059669;
-  box-shadow: 0 6px 18px -4px rgba(16, 185, 129, 0.24) !important;
+.topbar-wake-icon {
+  color: #4b5e57;
+  flex-shrink: 0;
+  transition: color 0.2s ease;
 }
 
-.topbar-wake-arm-btn.t-liquid-btn.hearing {
-  --t-btn-bg: rgba(255, 247, 237, 0.94);
-  --t-btn-border-color: rgba(211, 91, 55, 0.78);
-  --t-btn-color: #b45309;
-  --t-blob-color: #d9532f;
-  box-shadow: 0 6px 20px -4px rgba(211, 91, 55, 0.26) !important;
+.topbar-wake-brand-mobile {
+  display: none;
 }
 
-.topbar-wake-arm-btn.t-liquid-btn.denied {
-  --t-btn-bg: rgba(254, 242, 242, 0.92);
-  --t-btn-border-color: rgba(252, 165, 165, 0.85);
-  --t-btn-color: #dc2626;
-  --t-blob-color: #dc2626;
+.topbar-wake-status-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 54px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  background: rgba(11, 37, 42, 0.08);
+  border: 1px solid rgba(11, 37, 42, 0.06);
+  color: #354741;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  flex-shrink: 0;
+  transition: background 0.22s ease, color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.topbar-wake-arm-btn:hover .topbar-wake-status-chip {
+  background: #0b252a;
+  color: #ffffff;
+  border-color: #0b252a;
+}
+
+.topbar-wake-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+  animation: livePingDot 1.6s infinite;
+  flex-shrink: 0;
+}
+
+/* Armed / Listening State */
+.topbar-wake-arm-btn.armed {
+  background: rgba(236, 253, 245, 0.92);
+  border-color: rgba(16, 185, 129, 0.58);
+  color: #064e3b;
+  box-shadow:
+    0 6px 18px -5px rgba(16, 185, 129, 0.22),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.95);
+}
+
+.topbar-wake-arm-btn.armed:hover {
+  background: rgba(226, 251, 240, 0.98);
+  border-color: #059669;
+  box-shadow: 0 8px 20px -5px rgba(16, 185, 129, 0.3);
+}
+
+.topbar-wake-arm-btn.armed .topbar-wake-icon {
+  color: #059669;
+}
+
+.topbar-wake-arm-btn.armed .topbar-wake-status-chip,
+.topbar-wake-arm-btn.armed:hover .topbar-wake-status-chip {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+}
+
+/* Hearing Voice Activity State */
+.topbar-wake-arm-btn.hearing {
+  background: rgba(255, 247, 237, 0.96);
+  border-color: rgba(217, 83, 47, 0.65);
+  color: #9a3412;
+  box-shadow: 0 6px 20px -5px rgba(217, 83, 47, 0.28);
+}
+
+.topbar-wake-arm-btn.hearing .topbar-wake-icon {
+  color: #d9532f;
+}
+
+.topbar-wake-arm-btn.hearing .topbar-wake-status-chip,
+.topbar-wake-arm-btn.hearing:hover .topbar-wake-status-chip {
+  background: linear-gradient(135deg, #e85d38 0%, #d9532f 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(217, 83, 47, 0.38);
+}
+
+/* Mic Permission Denied State */
+.topbar-wake-arm-btn.denied {
+  background: rgba(254, 242, 242, 0.94);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #991b1b;
+}
+
+.topbar-wake-arm-btn.denied .topbar-wake-icon {
+  color: #dc2626;
+}
+
+.topbar-wake-arm-btn.denied .topbar-wake-status-chip,
+.topbar-wake-arm-btn.denied:hover .topbar-wake-status-chip {
+  background: #dc2626;
+  border-color: transparent;
+  color: #ffffff;
 }
 
 @keyframes livePingDot {
@@ -1791,11 +1879,25 @@ a {
 }
 
 @media (max-width: 640px) {
-  .topbar-wake-arm-btn,
-  .topbar-wake-arm-btn.t-liquid-btn {
-    padding: 6px 11px;
-    font-size: 12px;
-    gap: 5px;
+  .topbar-wake-arm-btn {
+    width: 130px;
+    min-width: 130px;
+    height: 32px;
+    padding: 3px 4px 3px 9px;
+    font-size: 11.5px;
+    gap: 6px;
+  }
+  .topbar-wake-brand-desktop {
+    display: none;
+  }
+  .topbar-wake-brand-mobile {
+    display: inline;
+  }
+  .topbar-wake-status-chip {
+    min-width: 44px;
+    height: 24px;
+    padding: 0 7px;
+    font-size: 10px;
   }
 }
 
@@ -16077,10 +16179,11 @@ body:has(.simple-landing-wrapper) {
     height: 30px;
   }
 
-  .topbar-wake-arm-btn,
-  .topbar-wake-arm-btn.t-liquid-btn {
-    padding: 5px 9px;
-    font-size: 11.5px;
+  .topbar-wake-arm-btn {
+    width: 122px;
+    min-width: 122px;
+    height: 30px;
+    font-size: 11px;
   }
 }
 

@@ -1150,8 +1150,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
 
           <div className="topbar-actions">
             {wakeSupported && onToggleWake && (
-              <LiquidModePill
-                baseClass=""
+              <button
+                type="button"
                 onClick={onToggleWake}
                 className={`topbar-wake-arm-btn ${isWakeListening ? "armed" : ""} ${wakePermissionDenied ? "denied" : ""} ${wakeHearingAudio ? "hearing" : ""}`}
                 title={
@@ -1162,20 +1162,30 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                     : "Tap to enable hands-free 'Hay Indica' voice wake-up"
                 }
                 aria-label="Toggle Hay Indica hands-free wake word"
+                aria-pressed={isWakeListening}
               >
-                <Radio size={14} strokeWidth={1.9} className={isWakeListening ? "wake-radio-pulse" : ""} />
-                <span>
-                  {wakePermissionDenied
-                    ? "Allow Mic"
-                    : isWakeListening
-                    ? wakeHearingAudio
-                      ? "Hearing..."
-                      : "Hay Indica ON"
-                    : wakeNeedsTapToArm
-                    ? "Enable Hay Indica"
-                    : "Hay Indica OFF"}
+                <span className="topbar-wake-left">
+                  <Radio size={14} strokeWidth={2} className={`topbar-wake-icon ${isWakeListening ? "wake-radio-pulse" : ""}`} />
+                  <span className="topbar-wake-brand-desktop">Hay Indica</span>
+                  <span className="topbar-wake-brand-mobile">Indica</span>
                 </span>
-              </LiquidModePill>
+                <span className="topbar-wake-status-chip">
+                  {isWakeListening && !wakePermissionDenied && (
+                    <span className="topbar-wake-chip-dot" aria-hidden="true" />
+                  )}
+                  <span>
+                    {wakePermissionDenied
+                      ? "Mic !"
+                      : isWakeListening
+                      ? wakeHearingAudio
+                        ? "Live"
+                        : "ON"
+                      : wakeNeedsTapToArm
+                      ? "Enable"
+                      : "OFF"}
+                  </span>
+                </span>
+              </button>
             )}
             <button type="button" onClick={handleGoHome} className="help-button" title="Home - Return to Landing Page" aria-label="Home">
               <Home size={14} strokeWidth={1.75} className="black-outline-icon"/> Home
