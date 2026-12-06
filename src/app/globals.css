@@ -1799,6 +1799,14 @@ a {
   z-index: 2;
 }
 
+/* Display Workspace AI Atomic Molecule only on PC / Big Screens (>= 1024px) */
+@media (max-width: 1023px) {
+  .workspace-chromatic-stage,
+  .workspace-rainbow-molecule-canvas {
+    display: none !important;
+  }
+}
+
 /* Soft ambient radial wash behind the AI atomic molecule sphere (zero harsh blurry tire) */
 .workspace-chromatic-ring {
   position: absolute;

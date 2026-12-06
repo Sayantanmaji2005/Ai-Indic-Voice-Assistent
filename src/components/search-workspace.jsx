@@ -494,6 +494,13 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
         }
 
         const resize = () => {
+            if (window.innerWidth < 1024) {
+                width = 0;
+                height = 0;
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                return;
+            }
             const parent = canvas.parentElement;
             const rect = parent ? parent.getBoundingClientRect() : canvas.getBoundingClientRect();
             dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -514,7 +521,6 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
         const rafInit = requestAnimationFrame(resize);
         const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
         if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
-        window.addEventListener("resize", resize, { passive: true });
 
         let prevTime = performance.now();
         let rotY = -0.35;
@@ -522,6 +528,12 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
         const startTime = performance.now();
 
         const drawFrame = (now) => {
+            if (window.innerWidth < 1024) {
+                rafId = null;
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                return;
+            }
             if (!width || !height) resize();
             const dt = Math.min((now - prevTime) / 1000, 0.05);
             prevTime = now;
@@ -748,17 +760,30 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
                 ctx.globalAlpha = 1;
             }
 
-            if (!prefersReducedMotion) {
+            if (!prefersReducedMotion && window.innerWidth >= 1024) {
+                rafId = requestAnimationFrame(drawFrame);
+            } else {
+                rafId = null;
+            }
+        };
+
+        const handleViewportResize = () => {
+            resize();
+            if (window.innerWidth >= 1024 && !rafId && !prefersReducedMotion) {
+                prevTime = performance.now();
                 rafId = requestAnimationFrame(drawFrame);
             }
         };
 
-        rafId = requestAnimationFrame(drawFrame);
+        window.addEventListener("resize", handleViewportResize, { passive: true });
+        if (window.innerWidth >= 1024) {
+            rafId = requestAnimationFrame(drawFrame);
+        }
 
         return () => {
             cancelAnimationFrame(rafInit);
             if (rafId) cancelAnimationFrame(rafId);
-            window.removeEventListener("resize", resize);
+            window.removeEventListener("resize", handleViewportResize);
             if (ro) ro.disconnect();
             if (workspaceEl) {
                 workspaceEl.removeEventListener("pointermove", handlePointerMove);
