@@ -568,6 +568,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
             setSidebarOpen(false);
         }
     }, []);
+    const hasConversationView = Boolean(result || activeMessages.length > 0 || unarchivedLegacyItem);
+
     return (<main className={`shell ${!sidebarOpen ? "shell-sidebar-closed" : ""}`}>
       {/* ChatGPT-Grade Sidebar */}
       <ChatGptSidebar currentQuery={result?.query || activeSessionMeta?.query || unarchivedLegacyItem?.query || query} activeChatId={activeChatId} onNewChat={newConversation} onSelectChat={handleSelectHistory} isOpen={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} onReturnHome={handleGoHome}/>
@@ -576,6 +578,15 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
       {/* Main Container */}
       <section className="workspace">
+        {/* Animated Google/NeuralKinetics-Style Chromatic Halo Circle Backdrop */}
+        <div className={`workspace-chromatic-stage ${hasConversationView ? "is-chat-active" : ""}`} aria-hidden="true">
+          <div className="workspace-chromatic-orbit">
+            <div className="workspace-chromatic-ring" />
+            <div className="workspace-chromatic-ring-inner" />
+            <div className="workspace-chromatic-core" />
+          </div>
+        </div>
+
         {/* Top Header */}
         <header className="topbar">
           <div className="topbar-left">
@@ -624,7 +635,6 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
 
         {/* Content Body */}
         {(() => {
-          const hasConversationView = Boolean(result || activeMessages.length > 0 || unarchivedLegacyItem);
           const isLiveSessionView = activeSessionMeta?.type === "live";
           return (
             <div ref={contentRef} className={`content ${hasConversationView ? "has-results" : ""}`}>
