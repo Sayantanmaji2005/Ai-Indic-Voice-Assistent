@@ -934,6 +934,78 @@ const NAV_SECTIONS = [
   { id: "faq", label: "FAQ" },
 ];
 
+function LiquidNavControl({ as = "a", className = "", children, ...props }) {
+  const elRef = useRef(null);
+  const textRef = useRef(null);
+  const blobRefs = useRef([]);
+
+  const handleMouseEnter = () => {
+    elRef.current?.classList.add("is-liquid-hover");
+  };
+
+  const handleMouseMove = (e) => {
+    const el = elRef.current;
+    if (!el) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left - rect.width / 2;
+    const y = e.clientY - rect.top - rect.height / 2;
+
+    if (textRef.current) {
+      textRef.current.style.transform = `translate3d(${(x * 0.12).toFixed(2)}px, ${(y * 0.12).toFixed(2)}px, 0)`;
+    }
+
+    blobRefs.current.forEach((blob, idx) => {
+      if (!blob) return;
+      const depth = (idx + 1) * 0.08;
+      blob.style.setProperty("--tx", `${(x * depth).toFixed(2)}px`);
+      blob.style.setProperty("--ty", `${(y * depth).toFixed(2)}px`);
+    });
+  };
+
+  const handleMouseLeave = () => {
+    elRef.current?.classList.remove("is-liquid-hover");
+    if (textRef.current) {
+      textRef.current.style.transform = "translate3d(0px, 0px, 0)";
+    }
+    blobRefs.current.forEach((blob) => {
+      if (!blob) return;
+      blob.style.setProperty("--tx", "0px");
+      blob.style.setProperty("--ty", "0px");
+    });
+  };
+
+  const Tag = as;
+  return (
+    <Tag
+      ref={elRef}
+      className={`t-liquid-btn ${className}`.trim()}
+      onMouseEnter={handleMouseEnter}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      {...props}
+    >
+      <span ref={textRef} className="t-text">
+        {children}
+      </span>
+      <span className="t-blob-container" aria-hidden="true">
+        <span className="t-blob t-blob-base" />
+        {[1, 2, 3, 4].map((n, idx) => (
+          <span
+            key={n}
+            ref={(node) => {
+              blobRefs.current[idx] = node;
+            }}
+            className={`t-blob t-blob-${n}`}
+          />
+        ))}
+      </span>
+    </Tag>
+  );
+}
+
 export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const { openAuthModal, isAuthenticated } = useAuth();
   const { isSpeaking: isPlayingAudio, speak, stopAudio } = useAudioPlayer();
@@ -1089,6 +1161,17 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
   return (
     <div className="editorial-page" ref={containerRef}>
+      {/* SVG Gooey Filter for Navbar Hover Liquid Buttons */}
+      <svg className="t-gooey-svg" xmlns="http://www.w3.org/2000/svg" version="1.1" aria-hidden="true">
+        <defs>
+          <filter id="t-gooey-effect">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur" />
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -9" result="goo" />
+            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+          </filter>
+        </defs>
+      </svg>
+
       {/* =========================================================================
           1. FLOATING ROUNDED CAPSULE NAVIGATION BAR (FIXED TOP, LIQUID GLASS)
           ========================================================================= */}
@@ -1107,7 +1190,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </span>
           </div>
 
-          {/* Links Center - Every section as a visible Liquid Glass Button, strictly 1 Line */}
+          {/* Links Center - Every section as a visible Gooey Liquid Button, strictly 1 Line */}
           <nav
             className="capsule-nav-links"
             style={{
@@ -1118,7 +1201,8 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             }}
           >
             {NAV_SECTIONS.map((sec) => (
-              <a
+              <LiquidNavControl
+                as="a"
                 key={sec.id}
                 href={`#${sec.id}`}
                 onClick={(e) => handleNavClick(e, sec.id)}
@@ -1133,16 +1217,17 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                 }}
               >
                 <span style={{ whiteSpace: "nowrap" }}>{sec.label}</span>
-              </a>
+              </LiquidNavControl>
             ))}
           </nav>
 
-          {/* Right Actions: Badge + Filled CTA + Mobile Menu Button */}
+          {/* Right Actions: Badge + Filled Liquid CTA + Mobile Menu Button */}
           <div className="capsule-nav-actions">
             <div className="capsule-badge-chip">
               <span>ENTERPRISE</span>
             </div>
-            <button
+            <LiquidNavControl
+              as="button"
               type="button"
               className="capsule-cta-btn"
               onClick={() => handleLaunchWithAuth()}
@@ -1150,7 +1235,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               <Mic size={14} />
               <span className="capsule-cta-text">Talk to Indica</span>
               <span className="capsule-cta-text-mobile">Talk</span>
-            </button>
+            </LiquidNavControl>
 
             {/* Mobile View Sections Menu Toggle */}
             <button
@@ -1170,7 +1255,8 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           <div className="capsule-mobile-liquid-tray">
             <div className="capsule-mobile-tray-grid">
               {NAV_SECTIONS.map((sec) => (
-                <a
+                <LiquidNavControl
+                  as="a"
                   key={sec.id}
                   href={`#${sec.id}`}
                   onClick={(e) => handleNavClick(e, sec.id)}
@@ -1179,7 +1265,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                 >
                   <span style={{ whiteSpace: "nowrap" }}>{sec.label}</span>
                   <ArrowRight size={13} />
-                </a>
+                </LiquidNavControl>
               ))}
             </div>
           </div>
