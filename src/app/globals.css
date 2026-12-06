@@ -14133,41 +14133,243 @@ body:has(.simple-landing-wrapper) {
   100% { transform: scaleY(0.46) translateZ(0); }
 }
 
-/* Scroll-Driven Reveal Animations (Smooth 120 FPS Native Transitions) */
+/* Scroll-Driven Reveal & Continuous Live Scroll Choreography (120 FPS GPU Accelerated) */
 .scroll-reveal {
   opacity: 0;
-  transform: translateY(32px);
-  transition: opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1), transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translate3d(0, 32px, 0);
+  transition:
+    opacity 0.78s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.82s cubic-bezier(0.16, 1, 0.3, 1),
+    clip-path 0.85s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
 .scroll-reveal.revealed {
   opacity: 1;
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
 }
 
-.scroll-delay-1 { transition-delay: 0.08s; }
-.scroll-delay-2 { transition-delay: 0.16s; }
-.scroll-delay-3 { transition-delay: 0.24s; }
-.scroll-delay-4 { transition-delay: 0.32s; }
+.scroll-delay-1 { transition-delay: 0.07s; }
+.scroll-delay-2 { transition-delay: 0.14s; }
+.scroll-delay-3 { transition-delay: 0.21s; }
+.scroll-delay-4 { transition-delay: 0.28s; }
+.scroll-delay-5 { transition-delay: 0.35s; }
+.scroll-delay-6 { transition-delay: 0.42s; }
 
-/* Subtle Parallax / Depth Tilt on Digital Worker Cards */
+/* 1. Live Scroll Header Parallax Drift */
+.editorial-section-header.scroll-reveal {
+  transform: translate3d(0, 26px, 0) scale(0.985);
+}
+.editorial-section-header.scroll-reveal.revealed {
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -10px), 0) scale(1);
+}
+
+/* 2. Digital Workers: Fan-Out Card Spread & Counter-Parallax Portraits */
+.sr-fan.scroll-reveal {
+  transform: translate3d(calc(var(--fan-dir, 0) * 26px), 46px, 0) rotate(calc(var(--fan-dir, 0) * 2.2deg)) scale(0.94);
+}
+.sr-fan.scroll-reveal.revealed {
+  transform: translate3d(0, calc(var(--scroll-p, 0) * var(--fan-depth, -8px)), 0) rotate(0deg) scale(1);
+}
 .editorial-worker-card {
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.35s ease;
+  transition:
+    transform 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.25s ease,
+    box-shadow 0.35s ease;
 }
-
 .editorial-worker-card:hover {
-  transform: translateY(-6px);
+  transform: translate3d(0, -8px, 0) !important;
   border-color: #000000;
-  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.12) !important;
+  box-shadow: 0 22px 44px -15px rgba(0, 0, 0, 0.14) !important;
 }
-
-.editorial-worker-card:hover .editorial-worker-img {
-  transform: scale(1.04);
-}
-
 .editorial-worker-img {
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1.06);
   transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.editorial-worker-card:hover .editorial-worker-img {
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1.11);
+}
+
+/* 3. Scheduled Languages Matrix: Diagonal Kinetic Wave + Glyph Pop */
+.sr-wave.scroll-reveal {
+  transform: translate3d(calc(var(--wave-x, -18px)), 34px, 0) scale(0.91);
+  transition-delay: var(--wave-delay, 0s);
+}
+.sr-wave.scroll-reveal.revealed {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+.sr-wave .lang-native-script {
+  transition: transform 0.55s cubic-bezier(0.22, 1.28, 0.36, 1);
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -5px), 0);
+}
+.sr-wave:hover .lang-native-script {
+  transform: translate3d(0, -4px, 0) scale(1.04);
+}
+
+/* 4. Capabilities Bento: Opposing Spring Split Doors */
+.sr-door-left.scroll-reveal {
+  transform: translate3d(-44px, 22px, 0) rotate(-1.2deg) scale(0.96);
+  transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.sr-door-right.scroll-reveal {
+  transform: translate3d(44px, 22px, 0) rotate(1.2deg) scale(0.96);
+  transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.sr-door-left.scroll-reveal.revealed,
+.sr-door-right.scroll-reveal.revealed {
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) rotate(0deg) scale(1);
+}
+
+/* 5. Enterprise Solutions: 3D Perspective Flip-Rise Cascade */
+.sr-tilt-rise.scroll-reveal {
+  transform: perspective(920px) rotateX(14deg) translate3d(0, 42px, 0) scale(0.95);
+  transform-origin: center bottom;
+}
+.sr-tilt-rise.scroll-reveal.revealed {
+  transform: perspective(920px) rotateX(0deg) translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) scale(1);
+}
+
+/* 6. Deep Teal Narrative Band: Editorial Curtain Reveal + Live Marquee Glide */
+.sr-curtain.scroll-reveal {
+  clip-path: inset(0 0 100% 0);
+  transform: translate3d(0, 24px, 0);
+  transition:
+    opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
+    clip-path 0.95s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sr-curtain.scroll-reveal.revealed {
+  clip-path: inset(0 0 0% 0);
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -10px), 0);
+}
+.sr-zoom-pop.scroll-reveal {
+  transform: translate3d(0, 22px, 0) scale(0.86);
+  transition-timing-function: cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.sr-zoom-pop.scroll-reveal.revealed {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 7. Benchmark Comparison Table: Shell Wipe + Row-by-Row Domino Cascade */
+.sr-table-wipe.scroll-reveal {
+  clip-path: inset(0 0 28% 0 round 20px);
+  transform: translate3d(0, 28px, 0) scale(0.975);
+}
+.sr-table-wipe.scroll-reveal.revealed {
+  clip-path: inset(0 0 0% 0 round 20px);
+  transform: translate3d(0, 0, 0) scale(1);
+}
+.sr-table-wipe .comparison-table tbody tr {
+  opacity: 0;
+  transform: translate3d(-18px, 10px, 0);
+  transition:
+    opacity 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.58s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s ease;
+  transition-delay: calc(0.12s + var(--row-idx, 0) * 0.07s);
+}
+.sr-table-wipe.revealed .comparison-table tbody tr {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* 8. Acoustic Studio Console: Floating Levitation */
+.sr-console-lift.scroll-reveal {
+  transform: perspective(1000px) rotateX(6deg) translate3d(0, 44px, 0) scale(0.93);
+}
+.sr-console-lift.scroll-reveal.revealed {
+  transform: perspective(1000px) rotateX(0deg) translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1);
+}
+.sr-console-lift .editorial-prompt-pill {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.94);
+  transition:
+    opacity 0.5s ease,
+    transform 0.52s cubic-bezier(0.22, 1.25, 0.36, 1),
+    background-color 0.2s ease,
+    color 0.2s ease;
+  transition-delay: calc(0.15s + var(--pill-idx, 0) * 0.05s);
+}
+.sr-console-lift.revealed .editorial-prompt-pill {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 9. Data Sovereignty Trust Pillars: Alternating Offset + Icon Spin Settle */
+.sr-trust-pillar.scroll-reveal {
+  transform: translate3d(0, calc(28px + var(--pillar-offset, 12px)), 0) scale(0.95);
+}
+.sr-trust-pillar.scroll-reveal.revealed {
+  transform: translate3d(0, calc(var(--scroll-p, 0) * var(--pillar-parallax, -6px)), 0) scale(1);
+}
+.sr-trust-pillar .trust-icon-box {
+  transform: rotate(-14deg) scale(0.82);
+  transition: transform 0.72s cubic-bezier(0.22, 1.28, 0.36, 1);
+  transition-delay: 0.14s;
+}
+.sr-trust-pillar.revealed .trust-icon-box {
+  transform: rotate(0deg) scale(1);
+}
+
+/* 10. Developer API Code Terminal: Curtain Unfurl */
+.sr-terminal-unfurl.scroll-reveal {
+  clip-path: inset(10% 4% 10% 4% round 20px);
+  transform: translate3d(0, 36px, 0) scale(0.95);
+  transition:
+    opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.88s cubic-bezier(0.16, 1, 0.3, 1),
+    clip-path 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sr-terminal-unfurl.scroll-reveal.revealed {
+  clip-path: inset(0% 0% 0% 0% round 20px);
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -9px), 0) scale(1);
+}
+
+/* 11. FAQ Accordion: Alternating Left-Right Drawer Glides */
+.sr-faq-odd.scroll-reveal {
+  transform: translate3d(-26px, 18px, 0);
+}
+.sr-faq-even.scroll-reveal {
+  transform: translate3d(26px, 18px, 0);
+}
+.sr-faq-odd.scroll-reveal.revealed,
+.sr-faq-even.scroll-reveal.revealed {
+  transform: translate3d(0, 0, 0);
+}
+
+/* 12. Rounded Footer Card: Folio Rise + Column Stagger */
+.sr-footer-folio.scroll-reveal {
+  transform: translate3d(0, 38px, 0) scale(0.975);
+}
+.sr-footer-folio.scroll-reveal.revealed {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+.sr-footer-folio .editorial-footer-grid > div {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition: opacity 0.6s ease, transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(0.08s + var(--col-idx, 0) * 0.08s);
+}
+.sr-footer-folio.revealed .editorial-footer-grid > div {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal,
+  .scroll-reveal.revealed,
+  .sr-fan .editorial-worker-img,
+  .sr-wave .lang-native-script,
+  .sr-table-wipe .comparison-table tbody tr,
+  .sr-console-lift .editorial-prompt-pill,
+  .sr-trust-pillar .trust-icon-box,
+  .sr-footer-folio .editorial-footer-grid > div {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    transition: none !important;
+  }
 }
 
 /* Horizontal Flowing Tag Marquee in Deep Teal Narrative Band */

@@ -967,8 +967,19 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
     };
   }, []);
 
-  // High-performance 120 FPS Scroll-driven Reveal Observer
+  // High-performance 120 FPS Scroll-driven Reveal Observer + Continuous Live Scroll Scrub
   useEffect(() => {
+    const revealElements = Array.from(document.querySelectorAll(".scroll-reveal"));
+    const liveElements = Array.from(document.querySelectorAll("[data-live-scroll]"));
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    if (reduceMotion) {
+      revealElements.forEach((el) => el.classList.add("revealed"));
+      return;
+    }
+
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -978,13 +989,61 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           }
         });
       },
-      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" }
     );
 
-    const revealElements = document.querySelectorAll(".scroll-reveal");
     revealElements.forEach((el) => observer.observe(el));
 
-    return () => observer.disconnect();
+    // Reveal anything already inside or above the viewport on initial paint (handles hash-anchor loads)
+    const vhInit = window.innerHeight || 800;
+    revealElements.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.top < vhInit * 0.96) {
+        el.classList.add("revealed");
+        observer.unobserve(el);
+      }
+    });
+
+    // Coalesced 120 FPS live scroll scrub driving `--scroll-p` (-1..1) across active viewport elements
+    let rafId = 0;
+    const updateLiveScrollProgress = () => {
+      rafId = 0;
+      const vh = window.innerHeight || 800;
+      const centerVp = vh * 0.5;
+      const normRange = vh * 0.65;
+
+      for (const el of liveElements) {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom < -120 || rect.top > vh + 120) continue;
+
+        if (rect.top < vh * 0.94 && !el.classList.contains("revealed") && el.classList.contains("scroll-reveal")) {
+          el.classList.add("revealed");
+          observer.unobserve(el);
+        }
+
+        const centerEl = rect.top + rect.height * 0.5;
+        const rawP = (centerEl - centerVp) / Math.max(1, normRange);
+        const clampedP = Math.max(-1, Math.min(1, rawP));
+        el.style.setProperty("--scroll-p", clampedP.toFixed(3));
+      }
+    };
+
+    const handleScroll = () => {
+      if (!rafId) {
+        rafId = requestAnimationFrame(updateLiveScrollProgress);
+      }
+    };
+
+    updateLiveScrollProgress();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", handleScroll, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", handleScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   // Auth Gate: unauthenticated users open auth modal first
@@ -1222,7 +1281,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="workers" className="editorial-workers-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Digital Workers</span>
             <h2 className="editorial-heading-lg">
               Specialized linguistic agents for every corner of Bharat.
@@ -1231,7 +1290,15 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
           <div className="editorial-workers-grid">
             {DIGITAL_WORKERS.map((worker, idx) => (
-              <div key={worker.id} className={`editorial-worker-card scroll-reveal scroll-delay-${idx + 1}`}>
+              <div
+                key={worker.id}
+                className={`editorial-worker-card scroll-reveal sr-fan scroll-delay-${idx + 1}`}
+                data-live-scroll
+                style={{
+                  "--fan-dir": idx === 0 ? -1.4 : idx === 1 ? -0.4 : idx === 2 ? 0.4 : 1.4,
+                  "--fan-depth": idx === 0 || idx === 3 ? "-12px" : "-5px",
+                }}
+              >
                 <div className="editorial-worker-image-wrap">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -1271,7 +1338,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="languages" className="editorial-languages-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Linguistic Sovereignty</span>
             <h2 className="editorial-heading-lg">
               13+ Scheduled languages. 100+ Regional dialects.
@@ -1285,7 +1352,12 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             {INDIC_LANGUAGES_MATRIX.map((lang, idx) => (
               <div
                 key={lang.code}
-                className={`editorial-lang-card scroll-reveal scroll-delay-${(idx % 4) + 1}`}
+                className="editorial-lang-card scroll-reveal sr-wave"
+                data-live-scroll
+                style={{
+                  "--wave-x": idx % 2 === 0 ? "-18px" : "18px",
+                  "--wave-delay": `${((idx % 4) * 0.06).toFixed(2)}s`,
+                }}
                 onClick={() => handleLaunchWithAuth(lang.sampleQuery, lang.code)}
                 role="button"
                 tabIndex={0}
@@ -1312,7 +1384,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="capabilities" className="editorial-pastels-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Capabilities</span>
             <h2 className="editorial-heading-lg">
               Engineered with extreme acoustic rigor.
@@ -1321,7 +1393,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
           <div className="editorial-pastels-grid">
             {/* 1. Dusty Sky (#c5d5e8) */}
-            <div className="editorial-pastel-card pastel-dusty-sky scroll-reveal scroll-delay-1">
+            <div className="editorial-pastel-card pastel-dusty-sky scroll-reveal sr-door-left scroll-delay-1" data-live-scroll>
               <div>
                 <div className="editorial-pastel-tag">Multimodal Reasoning</div>
                 <h3 className="editorial-pastel-heading">
@@ -1339,7 +1411,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </div>
 
             {/* 2. Mist Mint (#d4e6eb) */}
-            <div className="editorial-pastel-card pastel-mist-mint scroll-reveal scroll-delay-2">
+            <div className="editorial-pastel-card pastel-mist-mint scroll-reveal sr-door-right scroll-delay-2" data-live-scroll>
               <div>
                 <div className="editorial-pastel-tag">Live Grounding</div>
                 <h3 className="editorial-pastel-heading">
@@ -1357,7 +1429,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </div>
 
             {/* 3. Wisteria (#efe5f9) */}
-            <div className="editorial-pastel-card pastel-wisteria scroll-reveal scroll-delay-3">
+            <div className="editorial-pastel-card pastel-wisteria scroll-reveal sr-door-left scroll-delay-2" data-live-scroll>
               <div>
                 <div className="editorial-pastel-tag">Acoustic Intelligence</div>
                 <h3 className="editorial-pastel-heading">
@@ -1375,7 +1447,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </div>
 
             {/* 4. Desert Clay (#e7d3bf) */}
-            <div className="editorial-pastel-card pastel-desert-clay scroll-reveal scroll-delay-4">
+            <div className="editorial-pastel-card pastel-desert-clay scroll-reveal sr-door-right scroll-delay-3" data-live-scroll>
               <div>
                 <div className="editorial-pastel-tag">Hands-Free Execution</div>
                 <h3 className="editorial-pastel-heading">
@@ -1400,7 +1472,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="solutions" className="editorial-solutions-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Enterprise Solutions</span>
             <h2 className="editorial-heading-lg">
               Empowering India&apos;s critical infrastructure.
@@ -1412,7 +1484,11 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
           <div className="editorial-solutions-grid">
             {INDIC_SOLUTIONS.map((sol, idx) => (
-              <div key={sol.sector} className={`editorial-solution-card scroll-reveal scroll-delay-${idx + 1}`}>
+              <div
+                key={sol.sector}
+                className={`editorial-solution-card scroll-reveal sr-tilt-rise scroll-delay-${(idx % 6) + 1}`}
+                data-live-scroll
+              >
                 <div className="solution-sector-tag">{sol.sector}</div>
                 <h3 className="solution-title">{sol.title}</h3>
                 <p className="solution-body">{sol.body}</p>
@@ -1439,15 +1515,15 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section className="editorial-narrative-section">
         <div className="editorial-container editorial-narrative-inner">
-          <span className="editorial-eyebrow scroll-reveal" style={{ color: "var(--ed-mist-mint)" }}>
+          <span className="editorial-eyebrow scroll-reveal sr-curtain" data-live-scroll style={{ color: "var(--ed-mist-mint)" }}>
             The Architecture of Bharat
           </span>
 
-          <h2 className="editorial-display editorial-narrative-title scroll-reveal">
+          <h2 className="editorial-display editorial-narrative-title scroll-reveal sr-curtain scroll-delay-1" data-live-scroll>
             Designed for Bharat. Engineered with zero compromises.
           </h2>
 
-          <p className="editorial-narrative-desc scroll-reveal">
+          <p className="editorial-narrative-desc scroll-reveal sr-curtain scroll-delay-2" data-live-scroll>
             The first conversational AI built ground-up for the rich linguistic diversity,
             subtle tonal cadence, and real-world multi-dialect speech of the Indian subcontinent.
           </p>
@@ -1475,7 +1551,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
           <button
             type="button"
-            className="editorial-pill-btn-white scroll-reveal"
+            className="editorial-pill-btn-white scroll-reveal sr-zoom-pop scroll-delay-2"
             onClick={() => {
               if (onLaunchLiveAssistant) onLaunchLiveAssistant();
               else handleLaunchWithAuth();
@@ -1492,7 +1568,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="comparison" className="editorial-comparison-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal" style={{ textAlign: "center" }}>
+          <div className="editorial-section-header scroll-reveal" data-live-scroll style={{ textAlign: "center" }}>
             <span className="editorial-eyebrow">Benchmark Comparison</span>
             <h2 className="editorial-heading-lg">
               Indica AI vs. Generic Global Voice Assistants.
@@ -1502,7 +1578,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             </p>
           </div>
 
-          <div className="editorial-comparison-table-wrap scroll-reveal">
+          <div className="editorial-comparison-table-wrap scroll-reveal sr-table-wipe" data-live-scroll>
             <table className="comparison-table">
               <thead>
                 <tr>
@@ -1513,7 +1589,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               </thead>
               <tbody>
                 {COMPARISON_ROWS.map((row, idx) => (
-                  <tr key={idx}>
+                  <tr key={idx} style={{ "--row-idx": idx }}>
                     <td className="comparison-dim">{row.feature}</td>
                     <td className="comparison-generic">{row.generic}</td>
                     <td className="comparison-indica">
@@ -1533,14 +1609,14 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="playground" className="editorial-studio-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Acoustic Studio</span>
             <h2 className="editorial-heading-lg">
               Hear the cadence in your language.
             </h2>
           </div>
 
-          <div className="editorial-studio-card scroll-reveal">
+          <div className="editorial-studio-card scroll-reveal sr-console-lift" data-live-scroll>
             {/* Prompt Selector Pills */}
             <div className="editorial-prompt-pills">
               {SAMPLE_PROMPTS.map((prompt, idx) => (
@@ -1548,6 +1624,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
                   key={idx}
                   type="button"
                   className={`editorial-prompt-pill ${selectedPromptIdx === idx ? "active" : ""}`}
+                  style={{ "--pill-idx": idx }}
                   onClick={() => {
                     stopAudio();
                     setSelectedPromptIdx(idx);
@@ -1618,7 +1695,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="trust" className="editorial-trust-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Trust &amp; Privacy</span>
             <h2 className="editorial-heading-lg">
               Your voice is yours alone. Zero retention.
@@ -1632,7 +1709,15 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             {TRUST_PILLARS.map((pillar, idx) => {
               const IconComp = pillar.icon;
               return (
-                <div key={pillar.title} className={`editorial-trust-card scroll-reveal scroll-delay-${idx + 1}`}>
+                <div
+                  key={pillar.title}
+                  className={`editorial-trust-card scroll-reveal sr-trust-pillar scroll-delay-${idx + 1}`}
+                  data-live-scroll
+                  style={{
+                    "--pillar-offset": idx % 2 === 0 ? "0px" : "20px",
+                    "--pillar-parallax": idx % 2 === 0 ? "-10px" : "6px",
+                  }}
+                >
                   <div className="trust-icon-box">
                     <IconComp size={22} />
                   </div>
@@ -1650,14 +1735,14 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="developers" className="editorial-developer-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal">
+          <div className="editorial-section-header scroll-reveal" data-live-scroll>
             <span className="editorial-eyebrow">Developer Platform</span>
             <h2 className="editorial-heading-lg">
               Embed Indic voice intelligence in two lines of code.
             </h2>
           </div>
 
-          <div className="editorial-code-block scroll-reveal">
+          <div className="editorial-code-block scroll-reveal sr-terminal-unfurl" data-live-scroll>
             <div className="editorial-code-header">
               <div className="editorial-code-tabs">
                 {["javascript", "node", "curl"].map((tab) => (
@@ -1695,7 +1780,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
           ========================================================================= */}
       <section id="faq" className="editorial-faq-section">
         <div className="editorial-container">
-          <div className="editorial-section-header scroll-reveal" style={{ textAlign: "center" }}>
+          <div className="editorial-section-header scroll-reveal" data-live-scroll style={{ textAlign: "center" }}>
             <span className="editorial-eyebrow">Answers</span>
             <h2 className="editorial-heading-lg">
               Frequently Asked Questions.
@@ -1706,7 +1791,10 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             {FAQS.map((faq, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
-                <div key={idx} className="editorial-faq-item scroll-reveal">
+                <div
+                  key={idx}
+                  className={`editorial-faq-item scroll-reveal ${idx % 2 === 0 ? "sr-faq-odd" : "sr-faq-even"} scroll-delay-${(idx % 4) + 1}`}
+                >
                   <button
                     type="button"
                     className="editorial-faq-trigger"
@@ -1730,10 +1818,10 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       {/* =========================================================================
           10. EDITORIAL MAGAZINE FOOTER
           ========================================================================= */}
-      <footer className="editorial-footer">
+      <footer className="editorial-footer scroll-reveal sr-footer-folio" data-live-scroll>
         <div className="editorial-container">
           <div className="editorial-footer-grid">
-            <div>
+            <div style={{ "--col-idx": 0 }}>
               <div
                 className="designer-brand-wordmark footer-brand-wordmark"
                 style={{ marginBottom: "16px" }}
@@ -1751,7 +1839,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               </p>
             </div>
 
-            <div className="editorial-footer-links-col">
+            <div className="editorial-footer-links-col" style={{ "--col-idx": 1 }}>
               <span className="editorial-caption">Platform</span>
               <a href="#architecture" onClick={(e) => handleNavClick(e, "architecture")} className="editorial-footer-link">
                 Architecture
@@ -1779,7 +1867,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               </a>
             </div>
 
-            <div className="editorial-footer-links-col">
+            <div className="editorial-footer-links-col" style={{ "--col-idx": 2 }}>
               <span className="editorial-caption">Developers</span>
               <a href="#developers" onClick={(e) => handleNavClick(e, "developers")} className="editorial-footer-link">
                 JavaScript API
@@ -1792,7 +1880,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               </a>
             </div>
 
-            <div className="editorial-footer-links-col">
+            <div className="editorial-footer-links-col" style={{ "--col-idx": 3 }}>
               <span className="editorial-caption">Security &amp; Legal</span>
               <span className="editorial-footer-link">RAM-Only Buffers</span>
               <span className="editorial-footer-link">Zero Data Retention</span>
