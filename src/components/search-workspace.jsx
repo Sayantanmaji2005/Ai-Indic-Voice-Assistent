@@ -144,17 +144,19 @@ const WORKSPACE_RAINBOW_PARTICLES = (() => {
 function createWorkspaceMoleculeSprite(rgbStr) {
     if (typeof document === "undefined") return null;
     const c = document.createElement("canvas");
-    c.width = 24;
-    c.height = 24;
+    c.width = 32;
+    c.height = 32;
     const g = c.getContext("2d");
     if (!g) return null;
-    const grad = g.createRadialGradient(12, 12, 1.5, 12, 12, 11);
+    // Solid crisp core (0..45%) + smooth luminous halo so molecules NEVER vanish from subpixel filtering
+    const grad = g.createRadialGradient(16, 16, 0, 16, 16, 15);
     grad.addColorStop(0, `rgba(${rgbStr}, 1)`);
-    grad.addColorStop(0.58, `rgba(${rgbStr}, 0.9)`);
+    grad.addColorStop(0.45, `rgba(${rgbStr}, 0.96)`);
+    grad.addColorStop(0.76, `rgba(${rgbStr}, 0.45)`);
     grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
     g.fillStyle = grad;
     g.beginPath();
-    g.arc(12, 12, 11, 0, Math.PI * 2);
+    g.arc(16, 16, 15, 0, Math.PI * 2);
     g.fill();
     return c;
 }
@@ -222,35 +224,41 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
 
         const resize = () => {
             const parent = canvas.parentElement;
-            if (!parent) return;
-            const rect = parent.getBoundingClientRect();
+            const rect = parent ? parent.getBoundingClientRect() : canvas.getBoundingClientRect();
             dpr = Math.min(window.devicePixelRatio || 1, 2);
-            width = Math.max(280, rect.width);
-            height = Math.max(280, rect.height);
-            canvas.width = Math.round(width * dpr);
-            canvas.height = Math.round(height * dpr);
-            canvas.style.width = `${width}px`;
-            canvas.style.height = `${height}px`;
+            const nextW = Math.max(300, Math.round(rect.width || window.innerWidth || 960));
+            const nextH = Math.max(300, Math.round(rect.height || window.innerHeight || 720));
+            width = nextW;
+            height = nextH;
+            const targetW = Math.round(nextW * dpr);
+            const targetH = Math.round(nextH * dpr);
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+                canvas.width = targetW;
+                canvas.height = targetH;
+            }
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         };
 
         resize();
+        const rafInit = requestAnimationFrame(resize);
         const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
         if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
         window.addEventListener("resize", resize, { passive: true });
 
         let prevTime = performance.now();
         let rotY = -0.35;
-        let smoothActiveDim = isChatActiveRef.current ? 0.34 : 1.0;
+        let smoothActiveDim = isChatActiveRef.current ? 0.52 : 1.0;
         const startTime = performance.now();
 
         const drawFrame = (now) => {
+            if (!width || !height) resize();
             const dt = Math.min((now - prevTime) / 1000, 0.05);
             prevTime = now;
             const t = prefersReducedMotion ? 0 : (now - startTime) * 0.001;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, width, height);
 
-            const targetDim = isChatActiveRef.current ? 0.34 : 1.0;
+            const targetDim = isChatActiveRef.current ? 0.52 : 1.0;
             smoothActiveDim += (targetDim - smoothActiveDim) * (1 - Math.exp(-dt * 6));
 
             const targetPtrStrength = pointer.active ? 1 : 0;
@@ -368,15 +376,15 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
                     const sy = baseSy + dyNow;
 
                     const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
-                    // Keep inner typography crisp while giving the 3D atomic rim vivid molecular presence
+                    // Rim-focused molecules stay consistently crisp without vanishing in the center or on pixel rotation
                     const rimWeight = Math.min(1, Math.hypot(rx1, ry2) * 0.96);
-                    const centerEase = 0.20 + rimWeight * 0.80;
-                    let alpha = (0.24 + depthNorm * 0.52 + (p.isDense ? 0.16 : 0.02)) * centerEase * smoothActiveDim;
+                    const centerEase = 0.42 + rimWeight * 0.58;
+                    let alpha = (0.34 + depthNorm * 0.48 + (p.isDense ? 0.16 : 0.04)) * centerEase * smoothActiveDim;
                     if (p.isFlow) alpha *= flowVisibility;
-                    alpha = Math.max(0.08, Math.min(0.88, alpha));
+                    alpha = Math.max(0.22, Math.min(0.94, alpha));
 
-                    // Mix 62% vibrant rainbow prism molecules + 38% crisp dark graphite core molecules for true AI atomic structure
-                    const useDarkAnchor = p.colorMix > 0.62;
+                    // Mix 65% vibrant rainbow prism molecules + 35% crisp dark graphite core molecules for true AI atomic structure
+                    const useDarkAnchor = p.colorMix > 0.65;
                     let sprite = darkCoreSprite;
                     if (!useDarkAnchor) {
                         const rawHue = ((Math.atan2(ry2, rx1) + Math.PI) / (Math.PI * 2) + t * 0.06 + p.phase * 0.02) % 1;
@@ -384,7 +392,7 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
                         sprite = rainbowSprites[spriteIdx];
                     }
 
-                    const drawSz = Math.max(2.6, p.size * persp * (0.95 + depthNorm * 0.55) * (isDesktop ? 1.55 : 1.38));
+                    const drawSz = Math.max(4.4, p.size * persp * (1.15 + depthNorm * 0.62) * (isDesktop ? 1.85 : 1.62));
                     ctx.globalAlpha = alpha;
                     ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
                 }
@@ -439,6 +447,7 @@ const WorkspaceRainbowMoleculeCanvas = memo(function WorkspaceRainbowMoleculeCan
         rafId = requestAnimationFrame(drawFrame);
 
         return () => {
+            cancelAnimationFrame(rafInit);
             if (rafId) cancelAnimationFrame(rafId);
             window.removeEventListener("resize", resize);
             if (ro) ro.disconnect();
