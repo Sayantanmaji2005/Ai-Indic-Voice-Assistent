@@ -1310,29 +1310,30 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                 {mode === "generate_image" && (
                   <div className="image-studio-controls">
                     <div className="studio-chip-group">
-                      <span className="studio-group-label">Style:</span>
+                      <span className="studio-group-label">Style</span>
                       {IMAGE_STYLES.map((st) => (
-                        <button
+                        <LiquidModePill
                           key={st.id}
-                          type="button"
-                          className={`studio-chip-btn ${imageStyle === st.id ? "active" : ""}`}
+                          baseClass="studio-chip-btn"
+                          className={imageStyle === st.id ? "active" : ""}
                           onClick={() => setImageStyle(st.id)}
                         >
                           {st.label}
-                        </button>
+                        </LiquidModePill>
                       ))}
                     </div>
+                    <span className="studio-controls-divider" aria-hidden="true" />
                     <div className="studio-chip-group">
-                      <span className="studio-group-label">Ratio:</span>
+                      <span className="studio-group-label">Ratio</span>
                       {IMAGE_RATIOS.map((rt) => (
-                        <button
+                        <LiquidModePill
                           key={rt.id}
-                          type="button"
-                          className={`studio-chip-btn ${imageAspectRatio === rt.id ? "active" : ""}`}
+                          baseClass="studio-chip-btn"
+                          className={`studio-ratio-btn ${imageAspectRatio === rt.id ? "active" : ""}`}
                           onClick={() => setImageAspectRatio(rt.id)}
                         >
                           {rt.label}
-                        </button>
+                        </LiquidModePill>
                       ))}
                     </div>
                   </div>
