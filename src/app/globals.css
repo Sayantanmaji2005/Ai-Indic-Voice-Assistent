@@ -2317,25 +2317,43 @@ a {
   color: #0d261e;
 }
 
-/* Search Mode Switcher Bar */
+/* Search Mode Switcher Bar (Frosted Liquid Glass Capsule) */
 .search-mode-switcher-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
-  margin: 0 auto 16px auto;
+  width: fit-content;
   max-width: 100%;
+  margin: 0 auto 18px auto;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  padding: 4px;
+  padding: 5px 7px;
   border-radius: 9999px;
-  background: #f4f4f5;
-  border: 1px solid #e4e4e7;
+  background: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(28px) saturate(190%) contrast(102%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%) contrast(102%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
   position: relative;
   z-index: 2;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-  /* removed jumpy animation */
+  box-shadow:
+    0 14px 36px -10px rgba(11, 37, 42, 0.12),
+    0 3px 10px -2px rgba(0, 0, 0, 0.04),
+    0 0 0 1px rgba(11, 37, 42, 0.04),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1.5px rgba(11, 37, 42, 0.04);
+  transition: background 0.28s ease, box-shadow 0.28s ease;
+}
+
+.search-mode-switcher-bar:hover {
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 18px 42px -10px rgba(11, 37, 42, 0.16),
+    0 4px 12px -2px rgba(0, 0, 0, 0.05),
+    0 0 0 1px rgba(11, 37, 42, 0.05),
+    inset 0 2px 2px rgba(255, 255, 255, 1);
 }
 
 .search-mode-switcher-bar::-webkit-scrollbar {
@@ -2343,37 +2361,84 @@ a {
 }
 
 .search-mode-pill {
+  --t-btn-bg: rgba(255, 255, 255, 0.72);
+  --t-btn-border-color: rgba(255, 255, 255, 0.95);
+  --t-btn-color: #0b252a;
+  --t-blob-color: #0b252a;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 18px;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
   border-radius: 9999px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #4b5563;
-  background: #ffffff;
-  border: 1px solid #e5e0db;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--t-btn-color);
+  background: var(--t-btn-bg);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(11, 37, 42, 0.08);
+  box-shadow:
+    0 2px 8px -2px rgba(11, 37, 42, 0.08),
+    0 1px 2px 0 rgba(0, 0, 0, 0.03),
+    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.95);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  transition: border-color 0.35s ease, color 0.35s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease;
+}
+
+.search-mode-pill-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .search-mode-label-mobile {
   display: none;
 }
 
-.search-mode-pill:hover {
-  color: #0b252a;
-  background: #f4ede6;
-  border-color: #d1c7bc;
+.search-mode-pill.t-liquid-btn {
+  --t-btn-bg: rgba(255, 255, 255, 0.72);
+  --t-btn-border-color: rgba(11, 37, 42, 0.12);
+  --t-btn-color: #0b252a;
+  --t-blob-color: #0b252a;
+  border: 1.5px solid var(--t-btn-border-color) !important;
 }
 
-.search-mode-pill.active {
+.search-mode-pill.t-liquid-btn:hover,
+.search-mode-pill.t-liquid-btn.is-liquid-hover {
+  color: #ffffff !important;
+  background: var(--t-btn-bg) !important;
+  border-color: var(--t-blob-color) !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 8px 20px -6px rgba(11, 37, 42, 0.26) !important;
+}
+
+.search-mode-pill.t-liquid-btn:hover svg,
+.search-mode-pill.t-liquid-btn.is-liquid-hover svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+}
+
+.search-mode-pill.t-liquid-btn.active {
+  --t-btn-bg: #0b252a;
+  --t-btn-color: #ffffff;
+  --t-btn-border-color: #0b252a;
+  --t-blob-color: #e85d38;
   color: #ffffff !important;
   background: #0b252a !important;
   border-color: #0b252a !important;
-  box-shadow: 0 4px 14px rgba(11, 37, 42, 0.22);
+  box-shadow: 0 6px 18px -4px rgba(11, 37, 42, 0.3) !important;
+}
+
+.search-mode-pill.t-liquid-btn.active:hover,
+.search-mode-pill.t-liquid-btn.active.is-liquid-hover {
+  border-color: #e85d38 !important;
+  box-shadow: 0 8px 22px -4px rgba(232, 93, 56, 0.36) !important;
 }
 
 .search-mode-pill.active svg {
@@ -2381,24 +2446,39 @@ a {
   stroke: #ffffff !important;
 }
 
-/* Voice Clone Mode Pill & Badge */
-.search-mode-pill.voice-clone-mode-btn {
-  background: #fbf6ee;
-  border-color: #eedcc6;
-  color: #8c5b24;
+/* Voice Clone Mode Pill & Badge (Warm Frosted Liquid Glass) */
+.search-mode-pill.voice-clone-mode-btn.t-liquid-btn {
+  --t-btn-bg: rgba(251, 244, 232, 0.85);
+  --t-btn-border-color: rgba(224, 190, 148, 0.85);
+  --t-btn-color: #7c4d1a;
+  --t-blob-color: #7c4d1a;
+  background: var(--t-btn-bg) !important;
+  border-color: var(--t-btn-border-color) !important;
+  color: var(--t-btn-color) !important;
 }
 
-.search-mode-pill.voice-clone-mode-btn:hover {
-  background: #f7eedf;
-  border-color: #d8c2a8;
-  color: #683e10;
+.search-mode-pill.voice-clone-mode-btn.t-liquid-btn:hover,
+.search-mode-pill.voice-clone-mode-btn.t-liquid-btn.is-liquid-hover {
+  color: #ffffff !important;
+  border-color: #7c4d1a !important;
+  box-shadow: 0 8px 20px -6px rgba(124, 77, 26, 0.28) !important;
 }
 
-.search-mode-pill.voice-clone-mode-btn.active {
+.search-mode-pill.voice-clone-mode-btn.t-liquid-btn.active {
+  --t-btn-bg: #0b252a;
+  --t-btn-color: #ffffff;
+  --t-btn-border-color: #0b252a;
+  --t-blob-color: #e85d38;
   background: #0b252a !important;
   border-color: #0b252a !important;
   color: #ffffff !important;
-  box-shadow: 0 4px 14px rgba(11, 37, 42, 0.22);
+  box-shadow: 0 6px 18px -4px rgba(11, 37, 42, 0.3) !important;
+}
+
+.search-mode-pill.voice-clone-mode-btn.t-liquid-btn.active:hover,
+.search-mode-pill.voice-clone-mode-btn.t-liquid-btn.active.is-liquid-hover {
+  border-color: #e85d38 !important;
+  box-shadow: 0 8px 22px -4px rgba(232, 93, 56, 0.36) !important;
 }
 
 .voice-clone-badge {
@@ -6259,13 +6339,15 @@ a {
   /* Search Mode Switcher Pills */
   .search-mode-switcher-bar {
     justify-content: flex-start !important;
-    padding: 3px 5px !important;
-    border-radius: 14px !important;
+    width: 100% !important;
+    padding: 4px 6px !important;
+    border-radius: 9999px !important;
     margin-bottom: 12px !important;
+    gap: 5px !important;
   }
 
   .search-mode-pill {
-    padding: 6px 13px !important;
+    padding: 6px 12px !important;
     font-size: 12px !important;
   }
 

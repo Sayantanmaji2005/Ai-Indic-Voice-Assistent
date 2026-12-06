@@ -64,6 +64,66 @@ import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
 
+function LiquidModePill({ children, className = "", onClick, title, ...props }) {
+  const btnRef = useRef(null);
+  const textRef = useRef(null);
+  const [hovered, setHovered] = useState(false);
+
+  const handleMouseEnter = () => {
+    setHovered(true);
+  };
+
+  const handleMouseMove = (e) => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const x = e.clientX - rect.left - rect.width / 2;
+    const y = e.clientY - rect.top - rect.height / 2;
+
+    btn.style.setProperty("--tx", `${(x * 0.45).toFixed(1)}px`);
+    btn.style.setProperty("--ty", `${(y * 0.45).toFixed(1)}px`);
+    if (textRef.current) {
+      textRef.current.style.transform = `translate3d(${(x * 0.12).toFixed(1)}px, ${(y * 0.12).toFixed(1)}px, 0)`;
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setHovered(false);
+    const btn = btnRef.current;
+    if (!btn) return;
+    btn.style.setProperty("--tx", "0px");
+    btn.style.setProperty("--ty", "0px");
+    if (textRef.current) {
+      textRef.current.style.transform = "translate3d(0px, 0px, 0)";
+    }
+  };
+
+  return (
+    <button
+      ref={btnRef}
+      type="button"
+      onClick={onClick}
+      title={title}
+      onMouseEnter={handleMouseEnter}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      className={`search-mode-pill t-liquid-btn ${hovered ? "is-liquid-hover" : ""} ${className}`.trim()}
+      {...props}
+    >
+      <span ref={textRef} className="t-text search-mode-pill-content">
+        {children}
+      </span>
+      <span className="t-blob-container" aria-hidden="true">
+        <span className="t-blob t-blob-base" />
+        <span className="t-blob t-blob-1" />
+        <span className="t-blob t-blob-2" />
+        <span className="t-blob t-blob-3" />
+        <span className="t-blob t-blob-4" />
+      </span>
+    </button>
+  );
+}
+
 // Precomputed 3D AI Atomic Molecule Sphere for Chat Workspace Background (120 FPS Zero-GC)
 const WORKSPACE_RAINBOW_PARTICLES = (() => {
     const pts = [];
@@ -1167,36 +1227,45 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({ initialQuer
                 </div>
 
                 {/* Quick Search Mode Switcher Pills */}
+                <svg className="t-gooey-svg" xmlns="http://www.w3.org/2000/svg" version="1.1" aria-hidden="true">
+                  <defs>
+                    <filter id="t-gooey-effect">
+                      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur" />
+                      <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -9" result="goo" />
+                      <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+                    </filter>
+                  </defs>
+                </svg>
                 <div className="search-mode-switcher-bar">
-                  <button type="button" className={`search-mode-pill ${mode === "ai" ? "active" : ""}`} onClick={() => handleModeChange("ai")}>
+                  <LiquidModePill className={mode === "ai" ? "active" : ""} onClick={() => handleModeChange("ai")}>
                     <Sparkles size={14} strokeWidth={1.75}/>
                     <span>AI Synthesis</span>
-                  </button>
-                  <button type="button" className={`search-mode-pill ${mode === "generate_image" ? "active" : ""}`} onClick={() => handleModeChange("generate_image")}>
+                  </LiquidModePill>
+                  <LiquidModePill className={mode === "generate_image" ? "active" : ""} onClick={() => handleModeChange("generate_image")}>
                     <Wand2 size={14} strokeWidth={1.75}/>
                     <span>Generate Photo</span>
-                  </button>
-                  <button type="button" className={`search-mode-pill ${mode === "document" ? "active" : ""}`} onClick={() => handleModeChange("document")}>
+                  </LiquidModePill>
+                  <LiquidModePill className={mode === "document" ? "active" : ""} onClick={() => handleModeChange("document")}>
                     <FileDown size={14} strokeWidth={1.75}/>
                     <span className="search-mode-label-desktop">Create PDF / Doc</span>
                     <span className="search-mode-label-mobile">PDF / Doc</span>
-                  </button>
-                  <button type="button" className={`search-mode-pill ${mode === "deep" ? "active" : ""}`} onClick={() => handleModeChange("deep")}>
+                  </LiquidModePill>
+                  <LiquidModePill className={mode === "deep" ? "active" : ""} onClick={() => handleModeChange("deep")}>
                     <Globe2 size={14} strokeWidth={1.75}/>
                     <span>Deep Web</span>
-                  </button>
-                  <button type="button" className={`search-mode-pill ${mode === "news" ? "active" : ""}`} onClick={() => handleModeChange("news")}>
+                  </LiquidModePill>
+                  <LiquidModePill className={mode === "news" ? "active" : ""} onClick={() => handleModeChange("news")}>
                     <Newspaper size={14} strokeWidth={1.75}/>
                     <span>Live News</span>
-                  </button>
-                  <button type="button" className={`search-mode-pill ${mode === "images" ? "active" : ""}`} onClick={() => handleModeChange("images")}>
+                  </LiquidModePill>
+                  <LiquidModePill className={mode === "images" ? "active" : ""} onClick={() => handleModeChange("images")}>
                     <ImageIcon size={14} strokeWidth={1.75}/>
                     <span>Web Images</span>
-                  </button>
-                  <button type="button" className={`search-mode-pill voice-clone-mode-btn ${voiceCloneActive ? "active" : ""}`} onClick={() => setVoiceCloneActive(!voiceCloneActive)} title="Enable AI Voice Cloning & Regional Accent Matching">
+                  </LiquidModePill>
+                  <LiquidModePill className={`voice-clone-mode-btn ${voiceCloneActive ? "active" : ""}`} onClick={() => setVoiceCloneActive(!voiceCloneActive)} title="Enable AI Voice Cloning & Regional Accent Matching">
                     <Radio size={14} strokeWidth={1.75}/>
                     <span>Voice Clone {voiceCloneActive ? "ON" : "OFF"}</span>
-                  </button>
+                  </LiquidModePill>
                 </div>
 
                 {mode === "generate_image" && (
