@@ -131,7 +131,6 @@ function TranslateDropdownControl({
   text,
   isOpen,
   onToggleOpen,
-  onSelectLanguage,
   translationEntry,
   triggerClassName = "saved-mini-btn",
   iconSize = 13,
@@ -141,47 +140,133 @@ function TranslateDropdownControl({
   const activeLang = activeLangCode ? languageByCode(activeLangCode) : null;
 
   return (
-    <div className={`translate-picker-wrap ${isOpen ? "is-open" : ""}`}>
-      <button
-        type="button"
-        className={`${triggerClassName} translate-trigger-btn ${activeLangCode ? "has-translation" : ""}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleOpen(messageKey);
-        }}
-        disabled={isLoading}
-        title="Translate this response into any Indian language or English"
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-      >
-        {isLoading ? (
-          <LoaderCircle size={iconSize} className="spin" />
-        ) : (
-          <Languages size={iconSize} />
-        )}
-        <span>
-          {isLoading
-            ? "Translating..."
-            : activeLang
-            ? activeLang.label
-            : "Translate"}
-        </span>
-        <ChevronDown size={11} className={`translate-chevron ${isOpen ? "rotated" : ""}`} />
-      </button>
+    <button
+      type="button"
+      className={`${triggerClassName} translate-trigger-btn ${activeLangCode ? "has-translation" : ""}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggleOpen(messageKey, text);
+      }}
+      disabled={isLoading}
+      title="Choose language to translate this response"
+      aria-expanded={isOpen}
+      aria-haspopup="dialog"
+    >
+      {isLoading ? (
+        <LoaderCircle size={iconSize} className="spin" />
+      ) : (
+        <Languages size={iconSize} />
+      )}
+      <span>
+        {isLoading
+          ? "Translating..."
+          : activeLang
+          ? activeLang.label
+          : "Translate"}
+      </span>
+      <ChevronDown size={11} className={`translate-chevron ${isOpen ? "rotated" : ""}`} />
+    </button>
+  );
+}
 
-      {isOpen && (
-        <div
-          className="translate-popover-menu"
-          role="listbox"
-          aria-label="Choose target translation language"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="translate-popover-header">
-            <Languages size={12} />
-            <span>Translate to Language</span>
+function TranslateLanguageModal({
+  target,
+  activeLangCode = "",
+  onClose,
+  onSelectLanguage,
+}) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!target) {
+      setSearchTerm("");
+      return;
+    }
+    const focusTimer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 40);
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [target, onClose]);
+
+  if (!target) return null;
+
+  const q = searchTerm.trim().toLowerCase();
+  const filteredLanguages = q
+    ? TRANSLATE_TARGET_LANGUAGES.filter(
+        (l) =>
+          l.label.toLowerCase().includes(q) ||
+          l.nativeLabel.toLowerCase().includes(q) ||
+          l.script.toLowerCase().includes(q) ||
+          l.code.toLowerCase().includes(q)
+      )
+    : TRANSLATE_TARGET_LANGUAGES;
+
+  return (
+    <div
+      className="translate-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Translate response to language"
+      onClick={onClose}
+    >
+      <div className="translate-modal-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="translate-modal-header">
+          <div className="translate-modal-title-group">
+            <span className="translate-modal-icon-badge" aria-hidden="true">
+              <Languages size={17} strokeWidth={2} />
+            </span>
+            <div>
+              <h3 className="translate-modal-title">Translate Response</h3>
+              <p className="translate-modal-subtitle">
+                Pick a language — translation appears right below this reply
+              </p>
+            </div>
           </div>
-          <div className="translate-popover-list">
-            {TRANSLATE_TARGET_LANGUAGES.map((lang) => {
+          <button
+            type="button"
+            className="translate-modal-close-btn"
+            onClick={onClose}
+            aria-label="Close translation popup"
+          >
+            <X size={16} strokeWidth={2.2} />
+          </button>
+        </div>
+
+        <div className="translate-modal-search-wrap">
+          <Search size={14} className="translate-modal-search-icon" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search language (Hindi, বাংলা, Tamil, Marathi, English...)"
+            className="translate-modal-search-input"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              className="translate-modal-clear-btn"
+              onClick={() => setSearchTerm("")}
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="translate-modal-grid" role="listbox" aria-label="Target languages">
+          {filteredLanguages.length === 0 ? (
+            <div className="translate-modal-empty">No matching language found.</div>
+          ) : (
+            filteredLanguages.map((lang) => {
               const isSelected = activeLangCode === lang.code;
               return (
                 <button
@@ -189,20 +274,23 @@ function TranslateDropdownControl({
                   type="button"
                   role="option"
                   aria-selected={isSelected}
-                  className={`translate-lang-option ${isSelected ? "selected" : ""}`}
-                  onClick={() => onSelectLanguage(messageKey, text, lang.code)}
+                  className={`translate-modal-lang-card ${isSelected ? "selected" : ""}`}
+                  onClick={() => onSelectLanguage(target.messageKey, target.text, lang.code)}
                 >
-                  <span className="translate-lang-native">{lang.nativeLabel}</span>
-                  <span className="translate-lang-meta">
-                    <span className="translate-lang-en">{lang.label}</span>
-                    {isSelected && <Check size={12} strokeWidth={2.5} className="translate-lang-check" />}
-                  </span>
+                  <div className="translate-modal-lang-main">
+                    <span className="translate-modal-lang-native">{lang.nativeLabel}</span>
+                    <span className="translate-modal-lang-en">{lang.label}</span>
+                  </div>
+                  <div className="translate-modal-lang-right">
+                    <span className="translate-modal-lang-script">{lang.script}</span>
+                    {isSelected && <Check size={14} strokeWidth={2.5} className="translate-lang-check" />}
+                  </div>
                 </button>
               );
-            })}
-          </div>
+            })
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -965,27 +1053,18 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
     const { user, userMemory, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
     const [convMenuAnchor, setConvMenuAnchor] = useState(null);
     const [pendingDeleteActiveChat, setPendingDeleteActiveChat] = useState(null);
-    const [openTranslateKey, setOpenTranslateKey] = useState(null);
+    const [translateModalTarget, setTranslateModalTarget] = useState(null);
     const [messageTranslations, setMessageTranslations] = useState({});
     const translationCacheRef = useRef(new Map());
 
-    useEffect(() => {
-        if (!openTranslateKey) return;
-        const closeOnOutsideClick = (event) => {
-            if (!event?.target?.closest?.(".translate-picker-wrap")) {
-                setOpenTranslateKey(null);
-            }
-        };
-        window.addEventListener("pointerdown", closeOnOutsideClick);
-        return () => window.removeEventListener("pointerdown", closeOnOutsideClick);
-    }, [openTranslateKey]);
-
-    const handleToggleTranslateMenu = (msgKey) => {
-        setOpenTranslateKey((prev) => (prev === msgKey ? null : msgKey));
+    const handleToggleTranslateMenu = (msgKey, sourceText) => {
+        setTranslateModalTarget((prev) =>
+            prev?.messageKey === msgKey ? null : { messageKey: msgKey, text: sourceText || "" }
+        );
     };
 
     const handleDismissTranslation = (msgKey) => {
-        setOpenTranslateKey((prev) => (prev === msgKey ? null : prev));
+        setTranslateModalTarget((prev) => (prev?.messageKey === msgKey ? null : prev));
         setMessageTranslations((prev) => {
             if (!prev[msgKey]) return prev;
             const next = { ...prev };
@@ -997,7 +1076,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
     const handleTranslateMessage = async (msgKey, sourceText, targetCode) => {
         const cleanText = String(sourceText || "").trim();
         if (!cleanText || !targetCode) return;
-        setOpenTranslateKey(null);
+        setTranslateModalTarget(null);
 
         const cacheKey = `${msgKey}::${targetCode}`;
         const cached = translationCacheRef.current.get(cacheKey);
@@ -1311,7 +1390,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
         setActiveMessages([]);
         setActiveSessionMeta(null);
         setUnarchivedLegacyItem(null);
-        setOpenTranslateKey(null);
+        setTranslateModalTarget(null);
         setMessageTranslations({});
         setError("");
         setCopied(false);
@@ -1334,7 +1413,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
         setMobileNavOpen(false);
         // Never auto-re-search old chats on click — keep search input clear for follow-ups
         setQuery("");
-        setOpenTranslateKey(null);
+        setTranslateModalTarget(null);
         setMessageTranslations({});
         setLanguage(hLang || "auto");
         if (hMode && hMode !== "live") setMode(hMode);
@@ -1819,7 +1898,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
             }} submitSearch={submitSearch} copied={copied} onCopy={handleCopy} onExportDoc={handleExportDoc} exportToast={exportToast} audioSpeed={audioSpeed} setAudioSpeed={(spd) => {
                 setAudioSpeed(spd);
                 setSpeed(spd);
-            }} resultTranslateKey={`result::${result?.query || "current"}`} openTranslateKey={openTranslateKey} onToggleTranslateMenu={handleToggleTranslateMenu} onSelectTranslateLang={handleTranslateMessage} onDismissTranslation={handleDismissTranslation} translationEntry={messageTranslations[`result::${result?.query || "current"}`]} onSpeakTranslated={(txt, langCode) => {
+            }} resultTranslateKey={`result::${result?.query || "current"}`} openTranslateKey={translateModalTarget?.messageKey || null} onToggleTranslateMenu={handleToggleTranslateMenu} onSelectTranslateLang={handleTranslateMessage} onDismissTranslation={handleDismissTranslation} translationEntry={messageTranslations[`result::${result?.query || "current"}`]} onSpeakTranslated={(txt, langCode) => {
                 if (isSpeaking) {
                     stopAudio();
                 } else {
@@ -1889,9 +1968,8 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                               <TranslateDropdownControl
                                 messageKey={msgKey}
                                 text={msg.content}
-                                isOpen={openTranslateKey === msgKey}
+                                isOpen={translateModalTarget?.messageKey === msgKey}
                                 onToggleOpen={handleToggleTranslateMenu}
-                                onSelectLanguage={handleTranslateMessage}
                                 translationEntry={translationEntry}
                                 triggerClassName="saved-mini-btn"
                                 iconSize={13}
@@ -2094,6 +2172,14 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
             newConversation();
           }
         }}
+      />
+
+      {/* Viewport Centered Popup Modal for Translating Specific Messages */}
+      <TranslateLanguageModal
+        target={translateModalTarget}
+        activeLangCode={translateModalTarget ? (messageTranslations[translateModalTarget.messageKey]?.targetLang || "") : ""}
+        onClose={() => setTranslateModalTarget(null)}
+        onSelectLanguage={handleTranslateMessage}
       />
     </main>);
 });
@@ -2924,7 +3010,6 @@ const ResultPanel = React.memo(function ResultPanel({
               text={result?.answer || ""}
               isOpen={openTranslateKey === resultTranslateKey}
               onToggleOpen={onToggleTranslateMenu}
-              onSelectLanguage={onSelectTranslateLang}
               translationEntry={translationEntry}
               triggerClassName="action-btn"
               iconSize={15}
