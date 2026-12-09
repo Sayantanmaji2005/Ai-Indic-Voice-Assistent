@@ -1,5 +1,5 @@
-const CACHE_NAME = "indica-pwa-shell-v1";
-const STATIC_ASSETS = ["/", "/indica-icon.png", "/icon.svg"];
+const CACHE_NAME = "indica-pwa-shell-v2";
+const STATIC_ASSETS = ["/", "/indica-icon.png", "/indica-icon-192.png", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

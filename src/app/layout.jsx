@@ -23,9 +23,9 @@ export default function RootLayout({ children }) {
         <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800;900&family=Righteous&family=Syne:wght@700;800;900&family=Space+Grotesk:wght@600;700&family=Outfit:wght@700;800;900&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet"/>
         <link rel="manifest" href="/manifest.webmanifest"/>
         <meta name="theme-color" content="#0b252a"/>
-        <link rel="icon" href="/icon.svg?v=3" type="image/svg+xml"/>
-        <link rel="icon" href="/indica-icon.png?v=3" type="image/png" sizes="512x512"/>
-        <link rel="apple-touch-icon" href="/indica-icon.png?v=3"/>
+        <link rel="icon" href="/icon.svg?v=4" type="image/svg+xml"/>
+        <link rel="icon" href="/indica-icon.png?v=4" type="image/png" sizes="512x512"/>
+        <link rel="apple-touch-icon" href="/indica-icon.png?v=4"/>
       </head>
       <body>
         <AuthProvider>

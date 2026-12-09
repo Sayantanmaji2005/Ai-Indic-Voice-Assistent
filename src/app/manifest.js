@@ -13,19 +13,19 @@ export default function manifest() {
     categories: ["productivity", "utilities", "lifestyle"],
     icons: [
       {
-        src: "/indica-icon.png",
+        src: "/indica-icon-192.png?v=4",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/indica-icon.png",
+        src: "/indica-icon.png?v=4",
         sizes: "512x512",
         type: "image/png",
         purpose: "any maskable",
       },
       {
-        src: "/icon.svg",
+        src: "/icon.svg?v=4",
         sizes: "any",
         type: "image/svg+xml",
       },
