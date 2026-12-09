@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send } from "lucide-react";
 import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
