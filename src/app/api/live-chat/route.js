@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { analyzeLanguageSignals, cleanVoiceTranscript, detectLanguage, languageByCode } from "@/lib/languages";
 import { TavilySearchProvider } from "@/lib/search/providers";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
+import { getAuthenticatedUser } from "@/lib/server-auth";
 import {
     buildLiveBrainSystemPrompt,
     buildWorkingMemoryContext,
@@ -72,6 +73,58 @@ const CASUAL_OR_IDENTITY_QUERY = /^(?:(?:hello|hi|hey|hallo|namaste|namaskar|kem
 // Indicators that genuinely require real-time web grounding (English, Hindi, Bengali + Romanized Hinglish/Banglish)
 const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|match|vs|stock|sensex|nifty|gold\s+price|gold\s+rate|silver\s+price|petrol|diesel|breaking\s+news|today's\s+news|latest\s+news|current\s+price|exchange\s+rate|cricket|ipl|election|who\s+won|president\s+of|prime\s+minister\s+of|chief\s+minister|mausam|taaza\s+khabar|aaj\s+ka\s+mausam|aaj\s+ki\s+khabar|sona\s+ka\s+bhav|ajker\s+weather|ajker\s+khobor|abohawa|sonar\s+dam|train\s+status|live\s+score|bitcoin|crypto)\b)|(?:আবহাওয়া|আবহাওয়া|তাপমাত্রা|আজকের\s+খবর|সোনার\s+দাম|বর্তমান\s+প্রধানমন্ত্রী|বর্তমান\s+রাষ্ট্রপতি|আজকের\s+আবহাওয়া)|(?:मौसम|तापमान|आज\s+की\s+ताज़ा\s+खबर|ताज़ा\s+खबर|सोने\s+का\s+भाव|पेट्रोल\s+का\s+दाम|वर्तमान\s+प्रधानमंत्री|वर्तमान\s+राष्ट्रपति|लाइव\s+स्कोर)/i;
 
+function isGuestFriendlyChat(text) {
+    const clean = String(text || "").trim().replace(/[.!?,।]+$/g, "").toLowerCase();
+    if (!clean || clean.length > 140) return false;
+    return /^(?:hi|hello|hey|hallo|namaste|namaskar|good morning|good afternoon|good evening|good night|how are you|how r u|how are you doing|what's up|whats up|who are you|what is your name|what's your name|are you my friend|can we be friends|thanks|thank you|thank u|dhanyawad|dhanyavad|dhonnobad|shukriya|kaise ho|aap kaise ho|tum kaise ho|kya haal hai|aur batao|theek hoon|main theek hoon|mai theek hu|aap kaun ho|tum kaun ho|apnar naam ki|tomar naam ki|kemon acho|bhalo achi|ami bhalo achi|ki khobor|ধন্যবাদ|নমস্কার|কেমন আছো|আপনি কেমন আছেন|তুমি কেমন আছো|আমি ভালো আছি|কি খবর|नमस्ते|नमस्कार|आप कैसे हैं|तुम कैसे हो|कैसे हो|मैं ठीक हूं|क्या हाल है|और बताओ|शुक्रिया|धन्यवाद|ਸਤ ਸ੍ਰੀ ਅਕਾਲ|ਕਿਵੇਂ ਹੋ|નમસ્તે|કેમ છો|வணக்கம்|எப்படி இருக்கிறீர்கள்|నమస్కారం|ఎలా ఉన్నారు|ನಮಸ್ಕಾರ|ಹೇಗಿದ್ದೀರಿ|നമസ്കാരം|സുഖമാണോ|ନମସ୍କାର|କେମିତି ଅଛନ୍ତି|আদাব|آپ کیسے ہیں|کیا حال ہے)$/i.test(clean);
+}
+
+function getGuestLoginPrompt(langCode) {
+    const prompts = {
+        hi: "मुझे आपसे दोस्ताना बातें करके खुशी होगी। कोई काम करने या जानकारी देने से पहले कृपया Google से लॉग इन करें।",
+        bn: "আপনার সঙ্গে বন্ধুর মতো কথা বলতে আমার ভালো লাগছে। কোনো কাজ বা তথ্যের জন্য আগে Google দিয়ে লগ ইন করুন।",
+        mr: "तुमच्याशी मैत्रीपूर्ण गप्पा मारायला मला आनंद होईल. काही काम किंवा माहिती हवी असल्यास आधी Google ने लॉग इन करा.",
+        ta: "உங்களுடன் நட்பாகப் பேசுவதில் மகிழ்ச்சி. ஏதாவது வேலை அல்லது தகவலுக்கு முதலில் Google மூலம் உள்நுழையுங்கள்.",
+        te: "మీతో స్నేహంగా మాట్లాడటం నాకు ఆనందంగా ఉంది. ఏదైనా పని లేదా సమాచారం కోసం ముందుగా Googleతో లాగిన్ అవ్వండి.",
+        gu: "તમારી સાથે મૈત્રીથી વાત કરીને આનંદ થયો. કોઈ કામ કે માહિતી માટે પહેલાં Googleથી લૉગ ઇન કરો.",
+        pa: "ਤੁਹਾਡੇ ਨਾਲ ਦੋਸਤਾਨਾ ਗੱਲਾਂ ਕਰਕੇ ਖੁਸ਼ੀ ਹੋਈ। ਕੋਈ ਕੰਮ ਜਾਂ ਜਾਣਕਾਰੀ ਲਈ ਪਹਿਲਾਂ Google ਨਾਲ ਲੌਗ ਇਨ ਕਰੋ।",
+        ur: "آپ سے دوستانہ بات کر کے خوشی ہوئی۔ کسی کام یا معلومات کے لیے پہلے Google سے لاگ اِن کریں۔",
+        en: "I’m happy to chat with you, friend. Please sign in with Google before I help with tasks or look up information.",
+    };
+    return prompts[langCode] || prompts.en;
+}
+
+function getGuestFriendlyReply(text, langCode, agent) {
+    const clean = String(text || "").trim().toLowerCase();
+    const asksIdentity = /^(?:who are you|what is your name|what's your name|aap kaun ho|tum kaun ho|apnar naam ki|tomar naam ki)$/i.test(clean);
+    const asksWellbeing = /^(?:how are you|how r u|how are you doing|kaise ho|aap kaise ho|tum kaise ho|kya haal hai|kemon acho|আপনি কেমন আছেন|তুমি কেমন আছো|आप कैसे हैं|तुम कैसे हो|कैसे हो)$/i.test(clean);
+    const saysThanks = /^(?:thanks|thank you|thank u|dhanyawad|dhanyavad|dhonnobad|shukriya|ধন্যবাদ|शुक्रिया)$/i.test(clean);
+    if (asksIdentity) {
+        if (langCode === "hi") return "मैं इंडिका हूं, आपकी दोस्ताना वॉइस साथी। आपसे बात करके खुशी हुई!";
+        if (langCode === "bn") return "আমি ইন্ডিকা, আপনার বন্ধুসুলভ ভয়েস সঙ্গী। আপনার সঙ্গে কথা বলে ভালো লাগছে!";
+        return "I’m Indica, your friendly voice companion. It’s lovely to chat with you!";
+    }
+    if (asksWellbeing) {
+        if (langCode === "hi") return "मैं ठीक हूं, धन्यवाद! आपसे दोस्ताना बातें करने के लिए हमेशा तैयार हूं।";
+        if (langCode === "bn") return "আমি ভালো আছি, ধন্যবাদ! আপনার সঙ্গে বন্ধুর মতো গল্প করতে প্রস্তুত।";
+        return "I’m doing well, thanks for asking! I’m always happy to have a friendly chat with you.";
+    }
+    if (saysThanks) {
+        if (langCode === "hi") return "आपका स्वागत है! आपसे बात करके मुझे भी अच्छा लगा।";
+        if (langCode === "bn") return "আপনাকে স্বাগতম! আপনার সঙ্গে কথা বলে আমারও ভালো লাগল।";
+        return "You’re very welcome, friend. I’m glad we got to chat!";
+    }
+    if (langCode === "hi") return "नमस्ते! मैं इंडिका हूं, आपकी दोस्त। आपसे बात करके खुशी हुई!";
+    if (langCode === "bn") return "নমস্কার! আমি ইন্ডিকা, আপনার বন্ধু। আপনার সঙ্গে কথা বলে ভালো লাগছে!";
+    if (langCode === "ta") return "வணக்கம்! நான் இண்டிகா, உங்கள் நட்பான குரல் துணை. உங்களுடன் பேசுவதில் மகிழ்ச்சி!";
+    if (langCode === "te") return "నమస్కారం! నేను ఇండికా, మీ స్నేహపూర్వక వాయిస్ తోడు. మీతో మాట్లాడటం ఆనందంగా ఉంది!";
+    if (langCode === "mr") return "नमस्कार! मी इंडिका, तुमची मैत्रीपूर्ण व्हॉइस साथी. तुमच्याशी बोलून आनंद झाला!";
+    if (langCode === "gu") return "નમસ્તે! હું ઇન્ડિકા, તમારી મૈત્રીપૂર્ણ વૉઇસ સાથી. તમારી સાથે વાત કરીને આનંદ થયો!";
+    if (langCode === "pa") return "ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਇੰਡਿਕਾ, ਤੁਹਾਡੀ ਦੋਸਤਾਨਾ ਵੌਇਸ ਸਾਥੀ ਹਾਂ। ਤੁਹਾਡੇ ਨਾਲ ਗੱਲ ਕਰਕੇ ਖੁਸ਼ੀ ਹੋਈ!";
+    if (langCode === "ur") return "آداب! میں انڈیکا، آپ کی دوستانہ وائس ساتھی ہوں۔ آپ سے بات کر کے خوشی ہوئی!";
+    return agent.greeting || "Hello! I’m Indica, your friendly voice companion. It’s lovely to chat with you!";
+}
+
 function resolveScriptAnchorLanguage(text, currentLang) {
     if (!text) return currentLang;
     if (/[\u0980-\u09FF]/.test(text)) {
@@ -102,6 +155,7 @@ function resolveScriptAnchorLanguage(text, currentLang) {
 
 export async function POST(request) {
     try {
+        const authenticatedUser = getAuthenticatedUser(request);
         const body = await request.json();
         const rawInput = body.message || body.query || "";
         const {
@@ -111,9 +165,6 @@ export async function POST(request) {
             memoryNotes = [],
             clientTime = "",
             clientTimezone = "",
-            userName = "",
-            userFirstName = "",
-            userEmail = "",
         } = body;
 
         if (!rawInput || !String(rawInput).trim()) {
@@ -133,6 +184,53 @@ export async function POST(request) {
         let resolvedLang = (language && language !== "auto") ? language : detectedLang;
         let langInfo = languageByCode(resolvedLang);
         let agent = getVoiceAgentForLanguage(resolvedLang);
+
+        if (!authenticatedUser) {
+            if (!isGuestFriendlyChat(cleanMsg)) {
+                return NextResponse.json({
+                    success: true,
+                    authenticated: false,
+                    requiresLogin: true,
+                    reply: getGuestLoginPrompt(resolvedLang),
+                    answer: getGuestLoginPrompt(resolvedLang),
+                    language: resolvedLang,
+                    detectedLanguage: resolvedLang,
+                    memoryUpdates: [],
+                    sources: [],
+                    agent: {
+                        id: agent.id,
+                        name: agent.name,
+                        nativeName: agent.nativeName,
+                        badge: agent.badge,
+                        role: agent.role,
+                        avatarColor: agent.avatarColor,
+                        neuralVoice: agent.neuralVoice,
+                    },
+                });
+            }
+
+            const guestReply = getGuestFriendlyReply(cleanMsg, resolvedLang, agent);
+            return NextResponse.json({
+                success: true,
+                authenticated: false,
+                requiresLogin: false,
+                reply: guestReply,
+                answer: guestReply,
+                language: resolvedLang,
+                detectedLanguage: resolvedLang,
+                memoryUpdates: [],
+                sources: [],
+                agent: {
+                    id: agent.id,
+                    name: agent.name,
+                    nativeName: agent.nativeName,
+                    badge: agent.badge,
+                    role: agent.role,
+                    avatarColor: agent.avatarColor,
+                    neuralVoice: agent.neuralVoice,
+                },
+            });
+        }
 
         // 2. Real-Time Search Grounding (Only for genuine real-time facts, never for greetings)
         let searchSources = [];
@@ -164,8 +262,11 @@ export async function POST(request) {
         }).format(new Date());
         const resolvedNowStr = clientTime ? `${clientTime} (${clientTimezone || "Local"})` : `${serverIstTime} (IST)`;
 
-        const cleanName = String(userFirstName || "").trim() || (userName ? String(userName).trim().split(/\s+/)[0] : "");
-        const fullUserName = String(userName || cleanName || "").trim();
+        const fullUserName = String(authenticatedUser.name || "").trim();
+        const cleanName = fullUserName && !/^(?:google user|user|guest)$/i.test(fullUserName)
+            ? fullUserName.split(/\s+/)[0]
+            : String(authenticatedUser.email || "").split("@")[0].split(/[._-]/)[0];
+        const userEmail = authenticatedUser.email;
         const isFirstTurn = !Array.isArray(history) || history.length === 0;
 
         // 3. Full Session + Persistent Long-Term Memory Context + Birthday/Schedule Awareness
@@ -368,6 +469,7 @@ export async function POST(request) {
 
         return NextResponse.json({
             success: true,
+            authenticated: true,
             reply: replyText,
             answer: replyText,
             rewrittenUser,

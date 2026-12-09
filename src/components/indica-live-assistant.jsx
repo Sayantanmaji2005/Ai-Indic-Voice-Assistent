@@ -516,7 +516,7 @@ export function IndicaLiveAssistant({
     onOpenInWorkspace,
     onReturnToChat,
 }) {
-    const { saveLiveSessionTurn, userMemory, saveBrainMemoryNotes } = useAuth();
+    const { saveLiveSessionTurn, userMemory, saveBrainMemoryNotes, openAuthModal } = useAuth();
     const userMemoryRef = useRef(userMemory);
     useEffect(() => {
         userMemoryRef.current = userMemory;
@@ -1027,7 +1027,7 @@ export function IndicaLiveAssistant({
                 setDetectedLangCode(data.language);
             }
 
-            if (Array.isArray(data.memoryUpdates) && data.memoryUpdates.length > 0) {
+            if (data.authenticated && Array.isArray(data.memoryUpdates) && data.memoryUpdates.length > 0) {
                 saveBrainMemoryNotes?.(data.memoryUpdates);
             }
 
@@ -1054,7 +1054,7 @@ export function IndicaLiveAssistant({
             }
 
             // Gemini Live style: Save ALL turns of this live session into ONE unified conversation thread
-            if (rewrittenUser.length >= 2) {
+            if (data.authenticated && rewrittenUser.length >= 2) {
                 const liveSources = Array.isArray(data.sources) ? data.sources : [];
                 saveLiveSessionTurn?.({
                     sessionId: liveSessionIdRef.current,
@@ -1068,6 +1068,9 @@ export function IndicaLiveAssistant({
             pendingEndCallRef.current = Boolean(data.endCall);
             setState("speaking");
             await playAiSpokenResponse(reply, replyLang);
+            if (data.requiresLogin) {
+                openAuthModal?.();
+            }
         } catch (err) {
             console.error("Live turn processing error:", err);
             const fallbackLang = detectedLanguageRef.current || selectedLanguageRef.current;
@@ -1084,7 +1087,7 @@ export function IndicaLiveAssistant({
             setState("speaking");
             await playAiSpokenResponse(fallbackReply, fallbackLang === "auto" ? "en" : fallbackLang);
         }
-    }, [saveLiveSessionTurn, saveBrainMemoryNotes, userMemory, playAiSpokenResponse, resetIdleTimer]);
+    }, [saveLiveSessionTurn, saveBrainMemoryNotes, userMemory, playAiSpokenResponse, resetIdleTimer, openAuthModal]);
 
     // Build compact contextual vocabulary hint for server Whisper (improves accuracy across voices & Indian names)
     const buildSttContextHint = useCallback(() => {
