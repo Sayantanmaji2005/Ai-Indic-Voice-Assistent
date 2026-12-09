@@ -128,6 +128,7 @@ export class TavilySearchProvider {
                         topic: mode === "news" ? "news" : "general",
                     }),
                     cache: "no-store",
+                    signal: AbortSignal.timeout(8000),
                 });
                 if (!response.ok)
                     return { sources: [], images: [] };
@@ -518,7 +519,8 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                 response_mime_type: "application/json",
                                 temperature: 0.25,
                             }
-                        })
+                        }),
+                        signal: AbortSignal.timeout(22000),
                     });
                     if (gRes.ok) {
                         const gData = await gRes.json();

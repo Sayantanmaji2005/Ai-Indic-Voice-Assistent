@@ -99,11 +99,15 @@ function cleanPdfString(str) {
  */
 async function runLocalTesseractOcr(imageBuffer) {
     try {
-        const result = await Tesseract.recognize(imageBuffer, "eng", {
+        const ocrPromise = Tesseract.recognize(imageBuffer, "eng", {
             errorHandler: (e) => console.warn("Tesseract notice:", e),
+        }).then((result) => result?.data?.text?.trim() || "");
+
+        const timeoutPromise = new Promise((resolve) => {
+            setTimeout(() => resolve(""), 6500);
         });
-        const text = result?.data?.text?.trim() || "";
-        return text;
+
+        return await Promise.race([ocrPromise, timeoutPromise]);
     } catch (tessErr) {
         console.warn("Local Tesseract recognition notice:", tessErr);
         return "";
