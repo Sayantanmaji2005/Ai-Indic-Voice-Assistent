@@ -1353,6 +1353,7 @@ export function IndicaLiveAssistant({
                 setState("idle");
                 return;
             }
+            const analyserConnected = boostedStream !== micStreamRef.current;
 
             if (token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current) {
                 return;
@@ -1360,6 +1361,8 @@ export function IndicaLiveAssistant({
 
             let hasDetectedSpeech = false;
             const preRollChunks = [];
+            const analyser = analyserRef.current;
+            const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
             audioChunksRef.current = [];
             if (typeof MediaRecorder !== "undefined") {
                 const preferredMime = pickSupportedLiveMimeType();
@@ -1381,9 +1384,18 @@ export function IndicaLiveAssistant({
                 recorder.ondataavailable = (e) => {
                     if (!e.data || e.data.size === 0) return;
                     if (!hasDetectedSpeech) {
-                        // Keep rolling last 3 slices (~660ms) so first syllables of soft/fast voices are never clipped
+                        // Mobile browsers can keep AudioContext suspended after startup, leaving VAD
+                        // unavailable. Preserve ~4 seconds in that case so Whisper receives enough
+                        // audio to transcribe instead of only the usual short VAD pre-roll.
                         preRollChunks.push(e.data);
-                        if (preRollChunks.length > 3) preRollChunks.shift();
+                        const vadAvailable = Boolean(
+                            analyserConnected &&
+                            analyser &&
+                            timeDomain &&
+                            audioContextRef.current?.state === "running"
+                        );
+                        const maxPreRollChunks = vadAvailable ? 3 : 20;
+                        while (preRollChunks.length > maxPreRollChunks) preRollChunks.shift();
                     } else {
                         if (preRollChunks.length > 0 && audioChunksRef.current.length === 0) {
                             audioChunksRef.current.push(...preRollChunks);
@@ -1400,8 +1412,6 @@ export function IndicaLiveAssistant({
 
             // Adaptive RMS Voice Activity Detection loop: stays rock-solid across soft whispers & noisy environments
             if (vadIntervalRef.current) clearInterval(vadIntervalRef.current);
-            const analyser = analyserRef.current;
-            const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
             let noiseFloor = 0.008;
             let lastSpeechTs = Date.now();
             const captureStartTs = Date.now();
@@ -1411,7 +1421,7 @@ export function IndicaLiveAssistant({
                     stopVadCapture();
                     return;
                 }
-                if (!analyser || !timeDomain || !audioContextRef.current || audioContextRef.current.state !== "running") {
+                if (!analyserConnected || !analyser || !timeDomain || !audioContextRef.current || audioContextRef.current.state !== "running") {
                     // Fallback time-window flush if mobile browser hasn't unlocked AudioContext analyser yet
                     const fallbackBuf = audioChunksRef.current.length > 0 ? audioChunksRef.current : preRollChunks;
                     if (Date.now() - captureStartTs > 4200 && fallbackBuf.length > 0) {
