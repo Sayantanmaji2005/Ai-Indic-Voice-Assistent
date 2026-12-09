@@ -575,6 +575,7 @@ export function IndicaLiveAssistant({
     const conversationHistoryRef = useRef(conversationHistory);
     const isProcessingTurnRef = useRef(false);
     const isStartingRef = useRef(false);
+    const preferWhisperCaptureRef = useRef(false);
     const userSpokeRef = useRef(false);
     const liveTextRef = useRef("");
     const detectedLanguageRef = useRef(null);
@@ -1371,7 +1372,10 @@ export function IndicaLiveAssistant({
         const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         // Mobile browsers terminate Web Speech `continuous = true` prematurely and lock the mic;
         // route mobile directly through persistent getUserMedia + adaptive VAD + Whisper STT.
-        if (!Recognition || isMobileLiveBrowser()) {
+        if (!Recognition || isMobileLiveBrowser() || preferWhisperCaptureRef.current) {
+            if (!Recognition || isMobileLiveBrowser()) {
+                preferWhisperCaptureRef.current = true;
+            }
             await startAmplifiedWhisperCapture(token);
             isStartingRef.current = false;
             return;
@@ -1532,6 +1536,7 @@ export function IndicaLiveAssistant({
 
                 if (event.error === "network" || event.error === "service-not-allowed" || event.error === "audio-capture") {
                     // Seamlessly fall back to 2.5x Pre-Amp + Groq Whisper if browser Speech API is unavailable
+                    preferWhisperCaptureRef.current = true;
                     recognitionRef.current = null;
                     void startAmplifiedWhisperCapture(token);
                     return;
@@ -1547,6 +1552,9 @@ export function IndicaLiveAssistant({
                 isStartingRef.current = false;
                 setIsHearingAudio(false);
                 recognitionRef.current = null;
+
+                // Do not let this recognition's onend restart Web Speech over an active Whisper fallback.
+                if (preferWhisperCaptureRef.current) return;
 
                 // CRITICAL: If browser ended utterance with pending speech text, flush it IMMEDIATELY!
                 const pendingText = liveTextRef.current.trim();
@@ -1567,6 +1575,7 @@ export function IndicaLiveAssistant({
 
                 if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
                     if (consecutiveErrorsRef.current >= 2) {
+                        preferWhisperCaptureRef.current = true;
                         void startAmplifiedWhisperCapture(token);
                         return;
                     }
