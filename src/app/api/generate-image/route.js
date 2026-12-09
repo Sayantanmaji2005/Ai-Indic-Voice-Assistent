@@ -90,7 +90,8 @@ Respond ONLY with valid JSON:
           };
         }
       }
-    } else if (geminiKey) {
+    }
+    if (geminiKey) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
       const res = await fetch(url, {
         method: "POST",

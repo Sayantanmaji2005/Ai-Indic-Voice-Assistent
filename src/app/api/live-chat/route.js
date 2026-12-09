@@ -198,25 +198,28 @@ export async function POST(request) {
 
         let rawBrainOutput = "";
 
-        // 4. Try Groq Ultra-Fast Cognitive Models with JSON structure (automatic fallback if response_format is unsupported)
+        // 4. Try Groq Verified Ultra-Fast Cognitive Models with JSON structure
         if (groqKey) {
-            const models = [
-                process.env.GROQ_MODEL,
-                "llama-3.3-70b-versatile",
-                "openai/gpt-oss-120b",
-                "llama-3.1-8b-instant",
-                "qwen/qwen3.8-27b",
-                "allam-2-7b",
-            ].filter(Boolean);
+            const models = Array.from(
+                new Set(
+                    [
+                        process.env.GROQ_MODEL,
+                        "openai/gpt-oss-20b",
+                        "qwen/qwen3.8-27b",
+                        "openai/gpt-oss-120b",
+                        "allam-2-7b",
+                    ].filter(Boolean)
+                )
+            );
 
             for (const model of models) {
                 try {
-                    const useJsonMode = /llama-3\.3|llama-3\.1|gpt-oss/i.test(model);
+                    const useJsonMode = /qwen3|gpt-oss/i.test(model);
                     const payload = {
                         model,
                         messages: conversationMessages,
                         temperature: 0.65,
-                        max_tokens: 340,
+                        max_tokens: 460,
                         ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
                     };
 
@@ -227,7 +230,7 @@ export async function POST(request) {
                             Authorization: `Bearer ${groqKey}`,
                         },
                         body: JSON.stringify(payload),
-                        signal: AbortSignal.timeout(8000),
+                        signal: AbortSignal.timeout(9000),
                     });
 
                     if (res.ok) {
@@ -238,7 +241,6 @@ export async function POST(request) {
                             break;
                         }
                     } else if (useJsonMode) {
-                        // Retry same model cleanly without strict json_object flag
                         const retryRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
                             method: "POST",
                             headers: {
@@ -249,9 +251,9 @@ export async function POST(request) {
                                 model,
                                 messages: conversationMessages,
                                 temperature: 0.65,
-                                max_tokens: 340,
+                                max_tokens: 460,
                             }),
-                            signal: AbortSignal.timeout(8000),
+                            signal: AbortSignal.timeout(9000),
                         });
                         if (retryRes.ok) {
                             const retryData = await retryRes.json();
@@ -268,7 +270,44 @@ export async function POST(request) {
             }
         }
 
-        // 5. Fallback to OpenAI if Groq unavailable
+        // 5. Fallback to Gemini Flash if configured
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (!rawBrainOutput && geminiKey) {
+            for (const gModel of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+                try {
+                    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${gModel}:generateContent?key=${geminiKey}`;
+                    const flatPrompt = [
+                        systemPrompt,
+                        ...recentTurns.map((m) => `${m.role.toUpperCase()}: ${m.content}`),
+                        `USER: ${cleanMsg}`,
+                    ].join("\n\n");
+                    const gRes = await fetch(geminiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: flatPrompt }] }],
+                            generationConfig: {
+                                response_mime_type: "application/json",
+                                temperature: 0.65,
+                            },
+                        }),
+                        signal: AbortSignal.timeout(8000),
+                    });
+                    if (gRes.ok) {
+                        const gData = await gRes.json();
+                        const content = gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+                        if (content) {
+                            rawBrainOutput = content;
+                            break;
+                        }
+                    }
+                } catch (gemErr) {
+                    console.warn(`Gemini live chat ${gModel} notice:`, gemErr);
+                }
+            }
+        }
+
+        // 6. Fallback to OpenAI if available
         if (!rawBrainOutput && openAiKey) {
             try {
                 const res = await fetch("https://api.openai.com/v1/chat/completions", {
