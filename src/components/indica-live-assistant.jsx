@@ -1726,6 +1726,13 @@ export function IndicaLiveAssistant({
         startListeningRef.current = startListening;
     }, [startListening]);
 
+    // Keep Live lifecycle callbacks current without making the mic/audio cleanup effect
+    // rerun when memory or auth context updates during an ordinary conversation turn.
+    const processUserSpokenTurnRef = useRef(processUserSpokenTurn);
+    processUserSpokenTurnRef.current = processUserSpokenTurn;
+    const playAiSpokenResponseRef = useRef(playAiSpokenResponse);
+    playAiSpokenResponseRef.current = playAiSpokenResponse;
+
     // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
     useEffect(() => {
         let timer = null;
@@ -1736,7 +1743,7 @@ export function IndicaLiveAssistant({
             if (initialPrompt && initialPrompt.trim() && !initialPromptHandledRef.current) {
                 initialPromptHandledRef.current = true;
                 timer = setTimeout(() => {
-                    processUserSpokenTurn(initialPrompt.trim());
+                    processUserSpokenTurnRef.current?.(initialPrompt.trim());
                 }, 220);
             } else {
                 const bday = userMemoryRef.current?.birthdayContext;
@@ -1764,7 +1771,7 @@ export function IndicaLiveAssistant({
                         isProcessingTurnRef.current = true;
                         setCurrentAiText(wishLine);
                         setState("speaking");
-                        void playAiSpokenResponse(wishLine, lang);
+                        void playAiSpokenResponseRef.current?.(wishLine, lang);
                     }, 360);
                 } else {
                     timer = setTimeout(() => {
@@ -1800,7 +1807,7 @@ export function IndicaLiveAssistant({
                 micStreamRef.current = null;
             }
         };
-    }, [isOpen, isClosing, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer, processUserSpokenTurn]);
+    }, [isOpen, isClosing, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer]);
 
     const handleSelectLanguage = (code) => {
         setSelectedLanguage(code);
