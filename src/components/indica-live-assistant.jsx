@@ -32,6 +32,24 @@ function pickSupportedLiveMimeType() {
     return "";
 }
 
+function splitSpeechIntoChunks(text, maxLength = 180) {
+    const sentences = String(text || "").match(/[^.!?।]+[.!?।]?/gu) || [String(text || "")];
+    const chunks = [];
+
+    for (const sentence of sentences) {
+        let remaining = sentence.trim();
+        while (remaining.length > maxLength) {
+            let splitAt = remaining.lastIndexOf(" ", maxLength);
+            if (splitAt < Math.floor(maxLength * 0.55)) splitAt = maxLength;
+            chunks.push(remaining.slice(0, splitAt).trim());
+            remaining = remaining.slice(splitAt).trim();
+        }
+        if (remaining) chunks.push(remaining);
+    }
+
+    return chunks;
+}
+
 // Synthesizes a crisp modern descending dual-tone phone call disconnect sound via Web Audio API
 async function playCallHangupSound() {
     if (typeof window === "undefined") return;
@@ -555,6 +573,9 @@ export function IndicaLiveAssistant({
     const ttsAudioCtxRef = useRef(null);
     const ttsAnalyserRef = useRef(null);
     const ttsWordPulseRef = useRef(0);
+    const audioProgressTimerRef = useRef(null);
+    const browserSpeechRunRef = useRef(0);
+    const browserSpeechSafetyTimerRef = useRef(null);
     const orbAnchorRef = useRef(null);
     const micStreamRef = useRef(null);
     const micSourceNodeRef = useRef(null);
@@ -729,12 +750,28 @@ export function IndicaLiveAssistant({
 
     const stopAiSpeech = useCallback(() => {
         clearSpeechSafetyTimer();
+        browserSpeechRunRef.current += 1;
+        if (browserSpeechSafetyTimerRef.current) {
+            clearTimeout(browserSpeechSafetyTimerRef.current);
+            browserSpeechSafetyTimerRef.current = null;
+        }
+        if (audioProgressTimerRef.current) {
+            clearInterval(audioProgressTimerRef.current);
+            audioProgressTimerRef.current = null;
+        }
         if (currentAudioRef.current) {
+            const stoppedAudio = currentAudioRef.current;
             try {
-                currentAudioRef.current.onended = null;
-                currentAudioRef.current.onerror = null;
-                currentAudioRef.current.pause();
-                currentAudioRef.current.currentTime = 0;
+                stoppedAudio.onended = null;
+                stoppedAudio.onerror = null;
+                stoppedAudio.onplaying = null;
+                stoppedAudio.ontimeupdate = null;
+                stoppedAudio.onloadedmetadata = null;
+                stoppedAudio.pause();
+                stoppedAudio.currentTime = 0;
+                if (stoppedAudio.src.startsWith("blob:")) {
+                    URL.revokeObjectURL(stoppedAudio.src);
+                }
             } catch {
                 // ignore
             }
@@ -805,44 +842,75 @@ export function IndicaLiveAssistant({
         }
 
         try {
-            window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(text);
             const langInfo = languageByCode(lang || "en");
-            utterance.lang = langInfo.speechCode || "en-IN";
-            utterance.rate = 1.0;
-            utterance.pitch = 1.0;
+            const chunks = splitSpeechIntoChunks(text);
+            const runId = ++browserSpeechRunRef.current;
+            let chunkIndex = 0;
+            window.speechSynthesis.cancel();
 
-            const voices = window.speechSynthesis.getVoices();
-            const matchingVoice = voices.find((v) =>
-                v.lang.toLowerCase().startsWith(langInfo.code.toLowerCase())
-            );
-            if (matchingVoice) utterance.voice = matchingVoice;
-
-            utterance.onboundary = () => {
-                ttsWordPulseRef.current = performance.now();
-            };
-            utterance.onend = () => finishSpeakingAndListen();
-            utterance.onerror = () => finishSpeakingAndListen();
-
-            // Safety timeout in case Chromium speechSynthesis fails to fire onend
-            clearSpeechSafetyTimer();
-            const safetyDurationMs = Math.min(24000, Math.max(4500, text.length * 85));
-            speechSafetyTimerRef.current = setTimeout(() => {
-                if (isProcessingTurnRef.current) {
-                    try {
-                        window.speechSynthesis.cancel();
-                    } catch {
-                        // ignore
-                    }
-                    finishSpeakingAndListen();
+            const clearBrowserSpeechTimer = () => {
+                if (browserSpeechSafetyTimerRef.current) {
+                    clearTimeout(browserSpeechSafetyTimerRef.current);
+                    browserSpeechSafetyTimerRef.current = null;
                 }
-            }, safetyDurationMs);
+            };
 
-            window.speechSynthesis.speak(utterance);
+            const speakNextChunk = () => {
+                if (runId !== browserSpeechRunRef.current) return;
+                clearBrowserSpeechTimer();
+                if (chunkIndex >= chunks.length) {
+                    finishSpeakingAndListen();
+                    return;
+                }
+
+                let chunkSettled = false;
+                const advanceChunk = (delayMs = 0) => {
+                    if (runId !== browserSpeechRunRef.current || chunkSettled) return;
+                    chunkSettled = true;
+                    clearBrowserSpeechTimer();
+                    chunkIndex += 1;
+                    if (delayMs > 0) setTimeout(speakNextChunk, delayMs);
+                    else speakNextChunk();
+                };
+
+                const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
+                utterance.lang = langInfo.speechCode || "en-IN";
+                utterance.rate = 1.0;
+                utterance.pitch = 1.0;
+
+                const voices = window.speechSynthesis.getVoices();
+                const matchingVoice = voices.find((v) =>
+                    v.lang.toLowerCase().startsWith(langInfo.code.toLowerCase())
+                );
+                if (matchingVoice) utterance.voice = matchingVoice;
+
+                utterance.onboundary = () => {
+                    ttsWordPulseRef.current = performance.now();
+                };
+                utterance.onend = () => {
+                    advanceChunk();
+                };
+                utterance.onerror = () => {
+                    advanceChunk(100);
+                };
+
+                // Guard each short utterance independently so one missing browser event cannot cut off the full reply.
+                const chunkSafetyMs = Math.max(12000, chunks[chunkIndex].length * 170 + 5000);
+                browserSpeechSafetyTimerRef.current = setTimeout(() => {
+                    if (runId !== browserSpeechRunRef.current) return;
+                    window.speechSynthesis.cancel();
+                    advanceChunk(120);
+                }, chunkSafetyMs);
+
+                window.speechSynthesis.speak(utterance);
+            };
+
+            if (chunks.length) speakNextChunk();
+            else finishSpeakingAndListen();
         } catch {
             finishSpeakingAndListen();
         }
-    }, [finishSpeakingAndListen, clearSpeechSafetyTimer]);
+    }, [finishSpeakingAndListen]);
 
     // Synthesize high-fidelity voice and play cleanly
     const playAiSpokenResponse = useCallback(async (text, lang) => {
@@ -879,6 +947,43 @@ export function IndicaLiveAssistant({
                     const audioUrl = URL.createObjectURL(blob);
                     const audio = new Audio(audioUrl);
                     currentAudioRef.current = audio;
+                    let fallbackStarted = false;
+                    let lastAudioProgressAt = Date.now();
+
+                    const clearAudioProgressTimer = () => {
+                        if (audioProgressTimerRef.current) {
+                            clearInterval(audioProgressTimerRef.current);
+                            audioProgressTimerRef.current = null;
+                        }
+                    };
+
+                    const fallbackFromAudio = () => {
+                        if (fallbackStarted || currentAudioRef.current !== audio) return;
+                        fallbackStarted = true;
+                        clearSpeechSafetyTimer();
+                        clearAudioProgressTimer();
+                        audio.onended = null;
+                        audio.onerror = null;
+                        audio.onplaying = null;
+                        audio.ontimeupdate = null;
+                        audio.onloadedmetadata = null;
+                        try {
+                            audio.pause();
+                        } catch {
+                            // ignore
+                        }
+                        URL.revokeObjectURL(audioUrl);
+                        currentAudioRef.current = null;
+                        ttsAnalyserRef.current = null;
+                        fallbackBrowserSpeech(text, lang);
+                    };
+
+                    const scheduleAudioSafetyTimeout = () => {
+                        clearSpeechSafetyTimer();
+                        const durationMs = Number.isFinite(audio.duration) ? audio.duration * 1000 : 120000;
+                        const safetyMs = Math.max(30000, durationMs + 12000);
+                        speechSafetyTimerRef.current = setTimeout(fallbackFromAudio, safetyMs);
+                    };
 
                     // Connect TTS Audio element to AnalyserNode for real-time speech-reactive sphere pulsing
                     try {
@@ -903,28 +1008,41 @@ export function IndicaLiveAssistant({
                     }
 
                     audio.onended = () => {
+                        clearSpeechSafetyTimer();
+                        clearAudioProgressTimer();
                         URL.revokeObjectURL(audioUrl);
                         currentAudioRef.current = null;
                         ttsAnalyserRef.current = null;
                         finishSpeakingAndListen();
                     };
 
-                    audio.onerror = () => {
-                        URL.revokeObjectURL(audioUrl);
-                        currentAudioRef.current = null;
-                        fallbackBrowserSpeech(text, lang);
+                    audio.onerror = fallbackFromAudio;
+                    audio.onloadedmetadata = scheduleAudioSafetyTimeout;
+                    audio.onplaying = () => {
+                        lastAudioProgressAt = Date.now();
+                    };
+                    audio.ontimeupdate = () => {
+                        lastAudioProgressAt = Date.now();
                     };
 
-                    clearSpeechSafetyTimer();
-                    speechSafetyTimerRef.current = setTimeout(() => {
-                        if (isProcessingTurnRef.current && currentAudioRef.current === audio) {
-                            URL.revokeObjectURL(audioUrl);
-                            currentAudioRef.current = null;
-                            finishSpeakingAndListen();
+                    scheduleAudioSafetyTimeout();
+                    audioProgressTimerRef.current = setInterval(() => {
+                        if (
+                            currentAudioRef.current === audio &&
+                            !audio.paused &&
+                            !audio.ended &&
+                            Date.now() - lastAudioProgressAt > 7000
+                        ) {
+                            fallbackFromAudio();
                         }
-                    }, 30000);
+                    }, 2000);
 
-                    await audio.play();
+                    try {
+                        await audio.play();
+                    } catch (playError) {
+                        console.warn("TTS playback notice:", playError);
+                        fallbackFromAudio();
+                    }
                     return;
                 }
             }
