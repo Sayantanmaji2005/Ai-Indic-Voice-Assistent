@@ -918,6 +918,28 @@ async function compressImageThumbnail(dataUrl, maxDim = 480, quality = 0.72) {
     });
 }
 
+async function compressGeneratedImageForHistory(dataUrl) {
+    if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
+        return undefined;
+    }
+    if (dataUrl.length <= 88000) return dataUrl;
+    const attempts = [
+        [640, 0.74],
+        [512, 0.66],
+        [440, 0.56],
+        [360, 0.48],
+    ];
+    let latest = undefined;
+    for (const [dim, qual] of attempts) {
+        const candidate = await compressImageThumbnail(dataUrl, dim, qual);
+        if (candidate) {
+            latest = candidate;
+            if (candidate.length <= 88000) return candidate;
+        }
+    }
+    return latest;
+}
+
 function formatReadableFileSize(bytes) {
     if (!bytes || bytes <= 0) return "";
     if (bytes < 1024) return `${bytes} B`;
@@ -1244,7 +1266,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                 : data;
 
             if (data?.generatedImage?.dataUrl) {
-                const compactGenThumb = await compressImageThumbnail(data.generatedImage.dataUrl, 640, 0.78);
+                const compactGenThumb = await compressGeneratedImageForHistory(data.generatedImage.dataUrl);
                 archivedResult = {
                     ...archivedResult,
                     generatedImage: {
@@ -1422,9 +1444,19 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
 
         const itemMessages = Array.isArray(hItem?.messages) ? hItem.messages : [];
         const isLiveSession = hItem?.type === "live" || String(hItem?.id || "").startsWith("live_");
+        const lastAssistantWithResult = [...itemMessages].reverse().find((m) => m?.role === "assistant" && m?.result)?.result;
+        const resolvedItemResult = hItem?.result
+            ? {
+                ...(lastAssistantWithResult || {}),
+                ...hItem.result,
+                ...(lastAssistantWithResult?.generatedImage?.dataUrl && !hItem.result?.generatedImage?.dataUrl
+                    ? { generatedImage: { ...(hItem.result.generatedImage || {}), ...lastAssistantWithResult.generatedImage } }
+                    : {}),
+            }
+            : lastAssistantWithResult;
 
         // 1. Live Voice session OR multi-turn conversation -> open full chronological thread view (0 API calls!)
-        if ((isLiveSession || itemMessages.length > 2 || (!hItem?.result && itemMessages.length > 0)) && itemMessages.length > 0) {
+        if ((isLiveSession || itemMessages.length > 2 || (!resolvedItemResult && itemMessages.length > 0)) && itemMessages.length > 0) {
             setResult(null);
             setUnarchivedLegacyItem(null);
             setActiveMessages(itemMessages);
@@ -1433,6 +1465,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                 title: hItem.title || hItem.query,
                 query: hItem.query,
                 type: isLiveSession ? "live" : "chat",
+                mode: hItem.mode || hMode || "ai",
                 language: hItem.language || hLang || "auto",
                 timestamp: hItem.timestamp,
             });
@@ -1441,7 +1474,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
         }
 
         // 2. Single-turn archived search result -> display rich saved ResultPanel instantly (0 API calls!)
-        if (hItem?.result && (hItem.result.answer || hItem.result.executiveSummary)) {
+        if (resolvedItemResult && (resolvedItemResult.answer || resolvedItemResult.executiveSummary || resolvedItemResult.generatedImage?.dataUrl || resolvedItemResult.documentTemplate)) {
             setActiveMessages([]);
             setUnarchivedLegacyItem(null);
             setActiveSessionMeta({
@@ -1449,9 +1482,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                 title: hItem.title || hItem.query,
                 query: hItem.query,
                 type: "chat",
-                language: hItem.result.language || hLang || "auto",
+                mode: hItem.mode || hMode || "ai",
+                language: resolvedItemResult.language || hLang || "auto",
             });
-            setResult(hItem.result);
+            setResult(resolvedItemResult);
             contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
             return;
         }
@@ -1975,6 +2009,42 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                                 triggerClassName="saved-mini-btn"
                                 iconSize={13}
                               />
+                              {(msg.result?.isGeneratedDocument || msg.result?.mode === "document" || activeSessionMeta?.mode === "document" || msg.result?.documentTemplate || /\b(?:resume|cv|curriculum vitae|offer letter|cover letter|invoice|application letter|bio-?data)\b/i.test(activeSessionMeta?.query || "")) && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="saved-mini-btn"
+                                    onClick={() => void handleExportDoc("pdf", {
+                                      title: msg.result?.documentTitle || msg.result?.documentTemplate?.title || activeSessionMeta?.title || activeSessionMeta?.query || "Indica Document",
+                                      subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
+                                      content: msg.content,
+                                      executiveSummary: msg.result?.executiveSummary || "",
+                                      sources: msgSources,
+                                      category: msg.result?.documentCategory || msg.result?.documentTemplate?.type || "generated_document",
+                                    })}
+                                    title="Download PDF"
+                                  >
+                                    <FileDown size={13} />
+                                    <span>PDF</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="saved-mini-btn"
+                                    onClick={() => void handleExportDoc("docx", {
+                                      title: msg.result?.documentTitle || msg.result?.documentTemplate?.title || activeSessionMeta?.title || activeSessionMeta?.query || "Indica Document",
+                                      subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
+                                      content: msg.content,
+                                      executiveSummary: msg.result?.executiveSummary || "",
+                                      sources: msgSources,
+                                      category: msg.result?.documentCategory || msg.result?.documentTemplate?.type || "generated_document",
+                                    })}
+                                    title="Download Word (.docx)"
+                                  >
+                                    <FileText size={13} />
+                                    <span>Word</span>
+                                  </button>
+                                </>
+                              )}
                               <button
                                 type="button"
                                 className="saved-mini-btn"
@@ -2001,8 +2071,18 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                               </button>
                             </div>
                           </div>
-                          {msg.result?.generatedImage?.dataUrl && (
+                          {msg.result?.generatedImage?.dataUrl ? (
                             <div className="generated-image-card" style={{ marginBottom: 14 }}>
+                              <div className="generated-image-header">
+                                <div className="generated-image-title-wrap">
+                                  <Wand2 size={15} className="text-[#d35b37]" />
+                                  <span>AI Studio Artwork</span>
+                                  {msg.result.generatedImage.style && (
+                                    <span className="saved-doc-category-pill">{msg.result.generatedImage.style.replace(/_/g, " ")}</span>
+                                  )}
+                                </div>
+                                <span className="generated-provider-pill">{msg.result.generatedImage.provider || "Indica AI Studio"}</span>
+                              </div>
                               <div className="generated-image-frame">
                                 <img
                                   src={msg.result.generatedImage.dataUrl}
@@ -2011,18 +2091,63 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                                 />
                               </div>
                               <div className="generated-image-footer">
-                                <span className="generated-provider-pill">{msg.result.generatedImage.provider || "Indica AI Studio"}</span>
+                                <div className="generated-prompt-meta">
+                                  {msg.result.generatedImage.width && msg.result.generatedImage.height && (
+                                    <strong>{msg.result.generatedImage.width} × {msg.result.generatedImage.height}</strong>
+                                  )}
+                                  {(msg.result.generatedImage.enhancedPrompt || msg.result.generatedImage.prompt) && (
+                                    <span>{msg.result.generatedImage.enhancedPrompt || msg.result.generatedImage.prompt}</span>
+                                  )}
+                                </div>
+                                <div className="generated-image-actions">
+                                  <button
+                                    type="button"
+                                    className="studio-action-btn"
+                                    onClick={() => void submitSearch(msg.result.generatedImage.prompt || activeSessionMeta?.query || "", "generate_image", false, msg.language || activeSessionMeta?.language || language)}
+                                  >
+                                    <RefreshCw size={13} />
+                                    <span>Regenerate</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="studio-action-btn primary"
+                                    onClick={() => downloadImageDataUrl(msg.result.generatedImage.dataUrl, msg.result.generatedImage.prompt || "indica-image")}
+                                  >
+                                    <Download size={13} />
+                                    <span>Download Image</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (msg.result?.mode === "generate_image" || /AI Studio Image Generated/i.test(msg.content || "")) ? (
+                            <div className="doc-export-banner" style={{ marginBottom: 14 }}>
+                              <div className="doc-export-banner-left">
+                                <div className="doc-export-icon-wrap">
+                                  <Wand2 size={18} />
+                                </div>
+                                <div>
+                                  <strong>Previous Image Preview Not Cached</strong>
+                                  <small>This older history item only saved metadata. Regenerate once to preview &amp; download the image directly.</small>
+                                </div>
+                              </div>
+                              <div className="doc-export-banner-actions">
                                 <button
                                   type="button"
-                                  className="studio-action-btn"
-                                  onClick={() => downloadImageDataUrl(msg.result.generatedImage.dataUrl, msg.result.generatedImage.prompt || "indica-image")}
+                                  className="export-pdf-btn"
+                                  onClick={() => {
+                                    const reqMatch = String(msg.content || "").match(/\*\*Original Request:\*\*\s*(.+)/i);
+                                    const restorePrompt = msg.result?.generatedImage?.prompt || reqMatch?.[1]?.trim() || activeSessionMeta?.query || "";
+                                    if (restorePrompt) {
+                                      void submitSearch(restorePrompt, "generate_image", false, msg.language || activeSessionMeta?.language || language, null, activeChatId || activeSessionMeta?.id || null);
+                                    }
+                                  }}
                                 >
-                                  <Download size={13} />
-                                  <span>Download Image</span>
+                                  <RefreshCw size={14} />
+                                  <span>Regenerate &amp; Save Image</span>
                                 </button>
                               </div>
                             </div>
-                          )}
+                          ) : null}
                           {msg.result?.documentTemplate && (
                             <DocumentTemplateShowcase
                               template={msg.result.documentTemplate}
@@ -2031,6 +2156,51 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                               onExportDoc={handleExportDoc}
                               sources={msgSources}
                             />
+                          )}
+                          {(msg.result?.isGeneratedDocument || msg.result?.mode === "document" || (activeSessionMeta?.mode === "document" && !msg.result?.generatedImage)) && !msg.result?.documentTemplate && (
+                            <div className="doc-export-banner" style={{ marginBottom: 14 }}>
+                              <div className="doc-export-banner-left">
+                                <div className="doc-export-icon-wrap">
+                                  <FileDown size={18} />
+                                </div>
+                                <div>
+                                  <strong>{msg.result?.documentTitle || activeSessionMeta?.title || activeSessionMeta?.query || "Ready-to-Export Document"}</strong>
+                                  <small>Formatted for A4 PDF &amp; Editable Word (.docx) • Supports English &amp; Indic Scripts</small>
+                                </div>
+                              </div>
+                              <div className="doc-export-banner-actions">
+                                <button
+                                  type="button"
+                                  className="export-pdf-btn"
+                                  onClick={() => void handleExportDoc("pdf", {
+                                    title: msg.result?.documentTitle || activeSessionMeta?.title || activeSessionMeta?.query || "Indica Document",
+                                    subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
+                                    content: msg.content,
+                                    executiveSummary: msg.result?.executiveSummary || "",
+                                    sources: msgSources,
+                                    category: msg.result?.documentCategory || "generated_document",
+                                  })}
+                                >
+                                  <FileDown size={14} />
+                                  <span>Download PDF</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="export-docx-btn"
+                                  onClick={() => void handleExportDoc("docx", {
+                                    title: msg.result?.documentTitle || activeSessionMeta?.title || activeSessionMeta?.query || "Indica Document",
+                                    subtitle: `Language: ${languageByCode(msg.language || activeSessionMeta?.language || language).label}`,
+                                    content: msg.content,
+                                    executiveSummary: msg.result?.executiveSummary || "",
+                                    sources: msgSources,
+                                    category: msg.result?.documentCategory || "generated_document",
+                                  })}
+                                >
+                                  <FileText size={14} />
+                                  <span>Download Word (.docx)</span>
+                                </button>
+                              </div>
+                            </div>
                           )}
                           <FormattedAnswer text={msg.content} />
                           <InlineTranslatedBlock

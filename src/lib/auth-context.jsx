@@ -94,10 +94,56 @@ function compactAttachment(att) {
     };
 }
 
-function compactResultSnapshot(resultData) {
+function compactDocumentTemplate(tpl) {
+    if (!tpl || typeof tpl !== "object") return undefined;
+    return {
+        type: String(tpl.type || "general_document").slice(0, 50),
+        title: String(tpl.title || "Structured Overview").slice(0, 180),
+        ...(tpl.subtitle ? { subtitle: String(tpl.subtitle).slice(0, 220) } : {}),
+        ...(tpl.statusBadge ? { statusBadge: String(tpl.statusBadge).slice(0, 90) } : {}),
+        ...(tpl.statusTone ? { statusTone: String(tpl.statusTone).slice(0, 24) } : {}),
+        highlights: Array.isArray(tpl.highlights)
+            ? tpl.highlights.slice(0, 6).map((h) => ({
+                label: String(h?.label || "").slice(0, 60),
+                value: String(h?.value || "").slice(0, 120),
+            }))
+            : [],
+        metrics: Array.isArray(tpl.metrics)
+            ? tpl.metrics.slice(0, 18).map((m) => ({
+                name: String(m?.name || "").slice(0, 90),
+                value: String(m?.value || "").slice(0, 90),
+                reference: String(m?.reference || "").slice(0, 90),
+                status: String(m?.status || "info").slice(0, 20),
+            }))
+            : [],
+        sections: Array.isArray(tpl.sections)
+            ? tpl.sections.slice(0, 6).map((s) => ({
+                heading: String(s?.heading || "").slice(0, 100),
+                items: Array.isArray(s?.items) ? s.items.slice(0, 8).map((i) => String(i || "").slice(0, 220)) : [],
+            }))
+            : [],
+        recommendations: Array.isArray(tpl.recommendations)
+            ? tpl.recommendations.slice(0, 6).map((r) => String(r || "").slice(0, 240))
+            : [],
+    };
+}
+
+function compactResultSnapshot(resultData, { omitHeavyImages = false } = {}) {
     if (!resultData || typeof resultData !== "object") return undefined;
     try {
-        const compactedFile = compactAttachment(resultData.attachedFile);
+        const compactedFile = omitHeavyImages
+            ? (resultData.attachedFile?.name
+                ? {
+                    name: String(resultData.attachedFile.name).slice(0, 180),
+                    type: String(resultData.attachedFile.type || "application/octet-stream").slice(0, 120),
+                    ...(resultData.attachedFile.size ? { size: Number(resultData.attachedFile.size) } : {}),
+                }
+                : undefined)
+            : compactAttachment(resultData.attachedFile);
+        const docTemplate = compactDocumentTemplate(resultData.documentTemplate);
+        const genDataUrl = !omitHeavyImages && typeof resultData.generatedImage?.dataUrl === "string" && resultData.generatedImage.dataUrl.length <= 260000
+            ? resultData.generatedImage.dataUrl
+            : undefined;
         return {
             query: resultData.query || "",
             language: resultData.language || "auto",
@@ -116,12 +162,11 @@ function compactResultSnapshot(resultData) {
             ...(resultData.documentCategory ? { documentCategory: resultData.documentCategory } : {}),
             ...(resultData.documentTitle ? { documentTitle: String(resultData.documentTitle).slice(0, 180) } : {}),
             ...(resultData.isGeneratedDocument ? { isGeneratedDocument: true } : {}),
-            ...(resultData.generatedImage && resultData.generatedImage.dataUrl
+            ...(docTemplate ? { documentTemplate: docTemplate } : {}),
+            ...(resultData.generatedImage && (genDataUrl || resultData.generatedImage.prompt)
                 ? {
                     generatedImage: {
-                        dataUrl: String(resultData.generatedImage.dataUrl).length <= 180000
-                            ? resultData.generatedImage.dataUrl
-                            : undefined,
+                        ...(genDataUrl ? { dataUrl: genDataUrl } : {}),
                         prompt: String(resultData.generatedImage.prompt || "").slice(0, 300),
                         enhancedPrompt: String(resultData.generatedImage.enhancedPrompt || "").slice(0, 400),
                         provider: resultData.generatedImage.provider || "Indica AI Studio",
@@ -163,16 +208,21 @@ function compactResultSnapshot(resultData) {
     }
 }
 
-function compactMessagesForStorage(messages) {
+function compactMessagesForStorage(messages, { omitHeavyImages = false } = {}) {
     if (!Array.isArray(messages)) return undefined;
     const clean = messages
         .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
         .slice(-40)
         .map((m) => {
-            const att = compactAttachment(m.attachment);
+            const att = omitHeavyImages
+                ? (m.attachment?.name
+                    ? { name: String(m.attachment.name).slice(0, 180), type: String(m.attachment.type || "application/octet-stream").slice(0, 120), ...(m.attachment.size ? { size: Number(m.attachment.size) } : {}) }
+                    : undefined)
+                : compactAttachment(m.attachment);
+            const resSnap = m.result ? compactResultSnapshot(m.result, { omitHeavyImages }) : undefined;
             return {
                 role: m.role,
-                content: m.content.slice(0, 6000),
+                content: m.content.slice(0, 8000),
                 timestamp: m.timestamp || Date.now(),
                 ...(m.language ? { language: m.language } : {}),
                 ...(att ? { attachment: att } : {}),
@@ -186,22 +236,77 @@ function compactMessagesForStorage(messages) {
                         })),
                     }
                     : {}),
-                ...(m.result ? { result: compactResultSnapshot(m.result) } : {}),
+                ...(resSnap ? { result: resSnap } : {}),
             };
         });
     return clean.length > 0 ? clean : undefined;
 }
 
+function mergeTwoResultObjects(olderRes, newerRes) {
+    if (!olderRes && !newerRes) return undefined;
+    const a = olderRes || {};
+    const b = newerRes || {};
+    const mergedGenImg = (a.generatedImage || b.generatedImage)
+        ? {
+            ...(a.generatedImage || {}),
+            ...(b.generatedImage || {}),
+            ...(!(b.generatedImage?.dataUrl) && a.generatedImage?.dataUrl ? { dataUrl: a.generatedImage.dataUrl } : {}),
+        }
+        : undefined;
+    const mergedAtt = (a.attachedFile || b.attachedFile)
+        ? {
+            ...(a.attachedFile || {}),
+            ...(b.attachedFile || {}),
+            ...(!(b.attachedFile?.previewUrl) && a.attachedFile?.previewUrl
+                ? { previewUrl: a.attachedFile.previewUrl, data: a.attachedFile.previewUrl }
+                : {}),
+        }
+        : undefined;
+    return {
+        ...a,
+        ...b,
+        ...(b.documentTemplate || a.documentTemplate ? { documentTemplate: b.documentTemplate || a.documentTemplate } : {}),
+        ...(b.isGeneratedDocument || a.isGeneratedDocument ? { isGeneratedDocument: true } : {}),
+        ...(mergedGenImg ? { generatedImage: mergedGenImg } : {}),
+        ...(mergedAtt ? { attachedFile: mergedAtt } : {}),
+    };
+}
+
+function hydrateItemMedia(item) {
+    if (!item || typeof item !== "object") return item;
+    const msgs = Array.isArray(item.messages) ? item.messages : undefined;
+    let res = item.result;
+    if (msgs && res?.generatedImage && !res.generatedImage.dataUrl) {
+        const msgWithImg = [...msgs].reverse().find((m) => m?.result?.generatedImage?.dataUrl);
+        if (msgWithImg) {
+            res = {
+                ...res,
+                generatedImage: {
+                    ...res.generatedImage,
+                    dataUrl: msgWithImg.result.generatedImage.dataUrl,
+                },
+            };
+        }
+    }
+    return {
+        ...item,
+        ...(res ? { result: res } : {}),
+    };
+}
+
 function buildSyncMetadataList(items) {
+    let imageQuota = 0;
     return (Array.isArray(items) ? items : []).map((m) => {
-        const cleanMsgs = compactMessagesForStorage(m.messages)?.map((msg) => ({
-            role: msg.role,
-            content: msg.content,
-            timestamp: msg.timestamp,
-            ...(msg.language ? { language: msg.language } : {}),
-            ...(msg.attachment ? { attachment: { name: msg.attachment.name, type: msg.attachment.type, ...(msg.attachment.size ? { size: msg.attachment.size } : {}) } } : {}),
-            ...(msg.sources ? { sources: msg.sources } : {}),
-        }));
+        const hasMsgImage = Array.isArray(m.messages) && m.messages.some((msg) => msg?.result?.generatedImage?.dataUrl || msg?.attachment?.previewUrl);
+        const hasTopImage = Boolean(m.result?.generatedImage?.dataUrl);
+        const keepImageData = (hasMsgImage || hasTopImage) && imageQuota < 20;
+        if (keepImageData) imageQuota += 1;
+
+        const cleanMsgs = compactMessagesForStorage(m.messages, { omitHeavyImages: !keepImageData });
+        // Avoid duplicating heavy base64 image data on both m.result and m.messages[] during network sync
+        const topResult = m.result
+            ? compactResultSnapshot(m.result, { omitHeavyImages: !keepImageData || Boolean(hasMsgImage && cleanMsgs) })
+            : undefined;
         return {
             id: m.id,
             query: m.query,
@@ -209,6 +314,7 @@ function buildSyncMetadataList(items) {
             ...(m.type ? { type: m.type } : {}),
             pinned: Boolean(m.pinned),
             ...(cleanMsgs ? { messages: cleanMsgs } : {}),
+            ...(topResult ? { result: topResult } : {}),
             language: m.language,
             mode: m.mode,
             timestamp: m.timestamp,
@@ -221,27 +327,28 @@ function persistLocalHistorySafely(storageKey, items) {
     try {
         localStorage.setItem(storageKey, JSON.stringify(items));
     } catch {
-        // QuotaExceededError fallback: keep full snapshots on latest 25 chats, compact older chats
-        try {
-            const trimmed = items.map((item, idx) =>
-                idx < 25 ? item : {
-                    id: item.id,
-                    query: item.query,
-                    ...(item.title ? { title: item.title } : {}),
-                    ...(item.type ? { type: item.type } : {}),
-                    pinned: Boolean(item.pinned),
-                    ...(item.messages ? { messages: compactMessagesForStorage(item.messages)?.map(({ result: _r, ...rest }) => rest) } : {}),
-                    language: item.language,
-                    mode: item.mode,
-                    timestamp: item.timestamp,
-                }
-            );
-            localStorage.setItem(storageKey, JSON.stringify(trimmed));
-        } catch {
+        // QuotaExceededError fallback: keep full image previews on newest chats, preserve lightweight templates & text on all
+        for (const keepCount of [20, 8, 3, 0]) {
             try {
-                localStorage.setItem(storageKey, JSON.stringify(buildSyncMetadataList(items)));
+                const trimmed = items.map((item, idx) => {
+                    const omitHeavyImages = idx >= keepCount;
+                    return {
+                        id: item.id,
+                        query: item.query,
+                        ...(item.title ? { title: item.title } : {}),
+                        ...(item.type ? { type: item.type } : {}),
+                        pinned: Boolean(item.pinned),
+                        ...(item.messages ? { messages: compactMessagesForStorage(item.messages, { omitHeavyImages }) } : {}),
+                        ...(item.result ? { result: compactResultSnapshot(item.result, { omitHeavyImages: true }) } : {}),
+                        language: item.language,
+                        mode: item.mode,
+                        timestamp: item.timestamp,
+                    };
+                });
+                localStorage.setItem(storageKey, JSON.stringify(trimmed));
+                return;
             } catch {
-                // ignore
+                // try smaller retention cap
             }
         }
     }
@@ -250,7 +357,8 @@ function persistLocalHistorySafely(storageKey, items) {
 function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
     const map = new Map();
 
-    const insertItem = (item) => {
+    const insertItem = (rawItem) => {
+        const item = hydrateItemMedia(rawItem);
         if (!item || !item.query) return;
         const cleanQuery = String(item.query).trim();
         if (!cleanQuery) return;
@@ -275,7 +383,7 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
                 language: item.language || "auto",
                 mode: item.mode || "ai",
                 timestamp: item.timestamp || Date.now(),
-                ...(item.result ? { result: item.result } : {}),
+                ...(item.result ? { result: compactResultSnapshot(item.result) } : {}),
             });
             return;
         }
@@ -287,21 +395,31 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
             : (existing.pinned !== undefined ? Boolean(existing.pinned) : Boolean(item.pinned));
         const resolvedType = item.type || existing.type;
         const existingMsgs = existing.messages;
+        const mergeMsgPair = (baseMsg, altMsg) => {
+            const mergedRes = mergeTwoResultObjects(altMsg?.result, baseMsg?.result);
+            const altPreview = altMsg?.attachment?.previewUrl || altMsg?.attachment?.data;
+            const hasBasePreview = Boolean(baseMsg?.attachment?.previewUrl || baseMsg?.attachment?.data);
+            return {
+                ...baseMsg,
+                ...(mergedRes ? { result: mergedRes } : {}),
+                ...(altPreview && baseMsg?.attachment && !hasBasePreview
+                    ? { attachment: { ...baseMsg.attachment, previewUrl: altPreview, data: altPreview } }
+                    : {}),
+            };
+        };
         const resolvedMsgs = !existingMsgs
             ? incomingMsgs
             : !incomingMsgs
             ? existingMsgs
             : (incomingMsgs.length > existingMsgs.length
-                ? incomingMsgs.map((im, idx) => ({
-                    ...im,
-                    ...(existingMsgs[idx]?.result && !im.result ? { result: existingMsgs[idx].result } : {}),
-                    ...(existingMsgs[idx]?.attachment?.previewUrl && im.attachment && !im.attachment.previewUrl
-                        ? { attachment: { ...im.attachment, previewUrl: existingMsgs[idx].attachment.previewUrl, data: existingMsgs[idx].attachment.previewUrl } }
-                        : {}),
-                }))
-                : existingMsgs);
+                ? incomingMsgs.map((im, idx) => mergeMsgPair(im, existingMsgs[idx]))
+                : existingMsgs.map((em, idx) => mergeMsgPair(em, incomingMsgs[idx])));
 
-        map.set(dedupeKey, {
+        const mergedResult = incomingNewer
+            ? mergeTwoResultObjects(existing.result, item.result)
+            : mergeTwoResultObjects(item.result, existing.result);
+
+        map.set(dedupeKey, hydrateItemMedia({
             id: incomingNewer ? (item.id || existing.id) : existing.id,
             query: incomingNewer ? cleanQuery : existing.query,
             ...(resolvedTitle ? { title: String(resolvedTitle).trim() } : {}),
@@ -311,8 +429,8 @@ function mergeHistoryLists(localList, remoteList, deletedMarkers = new Set()) {
             language: incomingNewer ? (item.language || existing.language) : (existing.language || item.language),
             mode: incomingNewer ? (item.mode || existing.mode) : (existing.mode || item.mode),
             timestamp: Math.max(existing.timestamp || 0, item.timestamp || 0),
-            result: (incomingNewer ? item.result : existing.result) || existing.result || item.result,
-        });
+            ...(mergedResult ? { result: mergedResult } : {}),
+        }));
     };
 
     if (Array.isArray(localList)) localList.forEach(insertItem);
