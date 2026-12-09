@@ -121,8 +121,8 @@ export class TavilySearchProvider {
                     body: JSON.stringify({
                         api_key: apiKey,
                         query,
-                        search_depth: mode === "deep" ? "advanced" : "basic",
-                        max_results: mode === "deep" ? 8 : 6,
+                        search_depth: mode === "deep" || mode === "links" ? "advanced" : "basic",
+                        max_results: mode === "links" ? 12 : mode === "deep" ? 8 : 6,
                         include_images: true,
                         include_image_descriptions: true,
                         include_answer: false,

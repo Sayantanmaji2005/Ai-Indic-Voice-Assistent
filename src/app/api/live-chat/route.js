@@ -73,14 +73,43 @@ const CASUAL_OR_IDENTITY_QUERY = /^(?:(?:hello|hi|hey|hallo|namaste|namaskar|kem
 // Indicators that genuinely require real-time web grounding (English, Hindi, Bengali + Romanized Hinglish/Banglish)
 const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|match|vs|stock|sensex|nifty|gold\s+price|gold\s+rate|silver\s+price|petrol|diesel|breaking\s+news|today's\s+news|latest\s+news|current\s+price|exchange\s+rate|cricket|ipl|election|who\s+won|president\s+of|prime\s+minister\s+of|chief\s+minister|mausam|taaza\s+khabar|aaj\s+ka\s+mausam|aaj\s+ki\s+khabar|sona\s+ka\s+bhav|ajker\s+weather|ajker\s+khobor|abohawa|sonar\s+dam|train\s+status|live\s+score|bitcoin|crypto)\b)|(?:আবহাওয়া|আবহাওয়া|তাপমাত্রা|আজকের\s+খবর|সোনার\s+দাম|বর্তমান\s+প্রধানমন্ত্রী|বর্তমান\s+রাষ্ট্রপতি|আজকের\s+আবহাওয়া)|(?:मौसम|तापमान|आज\s+की\s+ताज़ा\s+खबर|ताज़ा\s+खबर|सोने\s+का\s+भाव|पेट्रोल\s+का\s+दाम|वर्तमान\s+प्रधानमंत्री|वर्तमान\s+राष्ट्रपति|लाइव\s+स्कोर)/i;
 const LINK_REQUEST_INDICATORS = /\b(?:link|url|website|web\s+site|site|page|login|log\s*in|sign\s*in|portal|student\s+portal|admission\s+form|official\s+site)\b|(?:লিংক|ওয়েবসাইট|ওয়েবসাইট|লগইন|পোর্টাল|लिंक|वेबसाइट|लॉगइन|लॉग\s*इन|पोर्टल|प्रवेश\s*फॉर्म)/i;
+const HALDIA_INSTITUTE_QUERY = /\b(?:hit\s+(?:haldia|student|login|log\s*in|portal|college|institute|website|link)|haldia\s+hit|haldia(?:\s+institute(?:\s+of)?(?:\s+technology)?)?|hithaldia(?:\.ac\.in)?)\b/i;
 
 function buildLinkSearchQuery(query) {
-    const isHaldiaInstituteQuery = /\b(?:hit|haldia(?:\s+institute)?|haldia\s+institute\s+of\s+technology)\b/i.test(query);
+    const isHaldiaInstituteQuery = HALDIA_INSTITUTE_QUERY.test(query);
     const asksStudentAccess = /\b(?:student|login|log\s*in|sign\s*in|portal|registration|result|exam)\b/i.test(query);
     if (isHaldiaInstituteQuery && asksStudentAccess) {
         return `${query} Haldia Institute of Technology official student login portal`;
     }
+    if (isHaldiaInstituteQuery) {
+        return `${query} Haldia Institute of Technology official website admissions courses faculty student portal`;
+    }
     return `${query} official website link`;
+}
+
+function filterRelevantLinkSources(sources, query) {
+    const isHaldiaInstituteQuery = HALDIA_INSTITUTE_QUERY.test(query);
+    const relevant = sources.filter((source) => {
+        if (["britannica", "india-gov", "wikipedia"].includes(source.id)) return false;
+        try {
+            const url = new URL(source.url);
+            if (!(url.protocol === "https:" || url.protocol === "http:") || url.hostname === "google.com") return false;
+            if (!isHaldiaInstituteQuery) return true;
+            const searchableText = `${source.title || ""} ${source.publisher || ""} ${url.hostname} ${source.snippet || ""}`.toLowerCase();
+            return /haldia|hithaldia/i.test(searchableText);
+        } catch {
+            return false;
+        }
+    });
+    if (!isHaldiaInstituteQuery) return relevant;
+    return relevant.sort((a, b) => {
+        const score = (source) => {
+            const host = (() => { try { return new URL(source.url).hostname.toLowerCase(); } catch { return ""; } })();
+            const title = String(source.title || "").toLowerCase();
+            return (host.includes("hithaldia") ? 4 : 0) + (title.includes("haldia institute of technology") ? 3 : 0) + (title.includes("haldia") ? 1 : 0);
+        };
+        return score(b) - score(a);
+    });
 }
 
 function normalizeGuestChatPhrase(text) {
@@ -262,28 +291,20 @@ export async function POST(request) {
         let sourceContext = "";
 
         const isCasual = CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
-        const isLinkRequest = LINK_REQUEST_INDICATORS.test(cleanMsg);
+        const isLinkRequest = LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg);
         const isFactualQuery = !isCasual && (isLinkRequest || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
 
         if (isFactualQuery) {
             try {
                 const searchQuery = isLinkRequest ? buildLinkSearchQuery(cleanMsg) : cleanMsg;
-                const searchPromise = (new TavilySearchProvider()).searchWithImages(searchQuery, "ai");
-                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Search timeout")), isLinkRequest ? 5500 : 1350));
+                const searchPromise = (new TavilySearchProvider()).searchWithImages(searchQuery, isLinkRequest ? "links" : "ai");
+                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Search timeout")), isLinkRequest ? 8500 : 1350));
                 const searchResult = await Promise.race([searchPromise, timeoutPromise]);
                 if (searchResult && Array.isArray(searchResult.sources) && searchResult.sources.length > 0) {
                     const relevantSources = isLinkRequest
-                        ? searchResult.sources.filter((source) => {
-                            if (["britannica", "india-gov", "wikipedia"].includes(source.id)) return false;
-                            try {
-                                const url = new URL(source.url);
-                                return (url.protocol === "https:" || url.protocol === "http:") && url.hostname !== "google.com";
-                            } catch {
-                                return false;
-                            }
-                        })
+                        ? filterRelevantLinkSources(searchResult.sources, cleanMsg)
                         : searchResult.sources;
-                    searchSources = relevantSources.slice(0, isLinkRequest ? 8 : 3);
+                    searchSources = relevantSources.slice(0, isLinkRequest ? 12 : 3);
                     sourceContext = searchSources
                         .map((s, idx) => `[Source ${idx + 1}] (${s.publisher}): ${s.title} - ${s.snippet}`)
                         .join("\n\n");
