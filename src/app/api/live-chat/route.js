@@ -73,10 +73,20 @@ const CASUAL_OR_IDENTITY_QUERY = /^(?:(?:hello|hi|hey|hallo|namaste|namaskar|kem
 // Indicators that genuinely require real-time web grounding (English, Hindi, Bengali + Romanized Hinglish/Banglish)
 const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|match|vs|stock|sensex|nifty|gold\s+price|gold\s+rate|silver\s+price|petrol|diesel|breaking\s+news|today's\s+news|latest\s+news|current\s+price|exchange\s+rate|cricket|ipl|election|who\s+won|president\s+of|prime\s+minister\s+of|chief\s+minister|mausam|taaza\s+khabar|aaj\s+ka\s+mausam|aaj\s+ki\s+khabar|sona\s+ka\s+bhav|ajker\s+weather|ajker\s+khobor|abohawa|sonar\s+dam|train\s+status|live\s+score|bitcoin|crypto)\b)|(?:আবহাওয়া|আবহাওয়া|তাপমাত্রা|আজকের\s+খবর|সোনার\s+দাম|বর্তমান\s+প্রধানমন্ত্রী|বর্তমান\s+রাষ্ট্রপতি|আজকের\s+আবহাওয়া)|(?:मौसम|तापमान|आज\s+की\s+ताज़ा\s+खबर|ताज़ा\s+खबर|सोने\s+का\s+भाव|पेट्रोल\s+का\s+दाम|वर्तमान\s+प्रधानमंत्री|वर्तमान\s+राष्ट्रपति|लाइव\s+स्कोर)/i;
 
+function normalizeGuestChatPhrase(text) {
+    return String(text || "")
+        .trim()
+        .toLowerCase()
+        .replace(/\bindica\b/g, " ")
+        .replace(/[.!?,।]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
 function isGuestFriendlyChat(text) {
-    const clean = String(text || "").trim().replace(/[.!?,।]+$/g, "").toLowerCase();
+    const clean = normalizeGuestChatPhrase(text);
     if (!clean || clean.length > 140) return false;
-    return /^(?:hi|hello|hey|hallo|namaste|namaskar|good morning|good afternoon|good evening|good night|how are you|how r u|how are you doing|what's up|whats up|who are you|what is your name|what's your name|are you my friend|can we be friends|thanks|thank you|thank u|dhanyawad|dhanyavad|dhonnobad|shukriya|kaise ho|aap kaise ho|tum kaise ho|kya haal hai|aur batao|theek hoon|main theek hoon|mai theek hu|aap kaun ho|tum kaun ho|apnar naam ki|tomar naam ki|kemon acho|bhalo achi|ami bhalo achi|ki khobor|ধন্যবাদ|নমস্কার|কেমন আছো|আপনি কেমন আছেন|তুমি কেমন আছো|আমি ভালো আছি|কি খবর|नमस्ते|नमस्कार|आप कैसे हैं|तुम कैसे हो|कैसे हो|मैं ठीक हूं|क्या हाल है|और बताओ|शुक्रिया|धन्यवाद|ਸਤ ਸ੍ਰੀ ਅਕਾਲ|ਕਿਵੇਂ ਹੋ|નમસ્તે|કેમ છો|வணக்கம்|எப்படி இருக்கிறீர்கள்|నమస్కారం|ఎలా ఉన్నారు|ನಮಸ್ಕಾರ|ಹೇಗಿದ್ದೀರಿ|നമസ്കാരം|സുഖമാണോ|ନମସ୍କାର|କେମିତି ଅଛନ୍ତି|আদাব|آپ کیسے ہیں|کیا حال ہے)$/i.test(clean);
+    return /^(?:hi|hello|hey|hallo|hi there|hello there|hey there|namaste|namaskar|good morning|good afternoon|good evening|good night|how are you|how r u|how are you doing|what's up|whats up|are you there|are you listening|can you hear me|who are you|what is your name|what's your name|are you my friend|can we be friends|let'?s talk|can we chat|i am bored|i'm bored|thanks|thank you|thank u|dhanyawad|dhanyavad|dhonnobad|shukriya|kaise ho|aap kaise ho|tum kaise ho|kya haal hai|aur batao|theek hoon|main theek hoon|mai theek hu|aap kaun ho|tum kaun ho|apnar naam ki|tomar naam ki|kemon acho|bhalo achi|ami bhalo achi|ki khobor|ধন্যবাদ|নমস্কার|কেমন আছো|আপনি কেমন আছেন|তুমি কেমন আছো|আমি ভালো আছি|কি খবর|নমস্তে|नमस्ते|नमस्कार|आप कैसे हैं|तुम कैसे हो|कैसे हो|मैं ठीक हूं|क्या हाल है|और बताओ|शुक्रिया|धन्यवाद|ਸਤ ਸ੍ਰੀ ਅਕਾਲ|ਕਿਵੇਂ ਹੋ|ਨਮਸਤੇ|ਨਮਸਕਾਰ|ਕਿਵੇਂ ਹੋ|નમસ્તે|કેમ છો|வணக்கம்|எப்படி இருக்கிறீர்கள்|నమస్కారం|ఎలా ఉన్నారు|ನಮಸ್ಕಾರ|ಹೇಗಿದ್ದೀರಿ|നമസ്കാരം|സുഖമാണോ|ନମସ୍କାର|କେମିତି ଅଛନ୍ତି|আদাব|آپ کیسے ہیں|کیا حال ہے)$/i.test(clean);
 }
 
 function getGuestLoginPrompt(langCode) {
@@ -95,7 +105,7 @@ function getGuestLoginPrompt(langCode) {
 }
 
 function getGuestFriendlyReply(text, langCode, agent) {
-    const clean = String(text || "").trim().toLowerCase();
+    const clean = normalizeGuestChatPhrase(text);
     const asksIdentity = /^(?:who are you|what is your name|what's your name|aap kaun ho|tum kaun ho|apnar naam ki|tomar naam ki)$/i.test(clean);
     const asksWellbeing = /^(?:how are you|how r u|how are you doing|kaise ho|aap kaise ho|tum kaise ho|kya haal hai|kemon acho|আপনি কেমন আছেন|তুমি কেমন আছো|आप कैसे हैं|तुम कैसे हो|कैसे हो)$/i.test(clean);
     const saysThanks = /^(?:thanks|thank you|thank u|dhanyawad|dhanyavad|dhonnobad|shukriya|ধন্যবাদ|शुक्रिया)$/i.test(clean);
@@ -113,6 +123,11 @@ function getGuestFriendlyReply(text, langCode, agent) {
         if (langCode === "hi") return "आपका स्वागत है! आपसे बात करके मुझे भी अच्छा लगा।";
         if (langCode === "bn") return "আপনাকে স্বাগতম! আপনার সঙ্গে কথা বলে আমারও ভালো লাগল।";
         return "You’re very welcome, friend. I’m glad we got to chat!";
+    }
+    if (/^(?:hi|hello|hey|hallo|hi there|hello there|hey there|namaste|namaskar|good morning|good afternoon|good evening|good night)$/.test(clean)) {
+        if (langCode === "hi") return "नमस्ते! मैं इंडिका हूं, आपकी दोस्त। आपसे बात करके खुशी हुई!";
+        if (langCode === "bn") return "নমস্কার! আমি ইন্ডিকা, আপনার বন্ধু। আপনার সঙ্গে কথা বলে ভালো লাগছে!";
+        return "Hello! I’m Indica, your friendly voice companion. It’s lovely to chat with you!";
     }
     if (langCode === "hi") return "नमस्ते! मैं इंडिका हूं, आपकी दोस्त। आपसे बात करके खुशी हुई!";
     if (langCode === "bn") return "নমস্কার! আমি ইন্ডিকা, আপনার বন্ধু। আপনার সঙ্গে কথা বলে ভালো লাগছে!";
