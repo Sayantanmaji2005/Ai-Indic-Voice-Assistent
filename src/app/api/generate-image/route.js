@@ -10,10 +10,59 @@ const STYLE_MODIFIERS = {
 };
 
 const DIMENSIONS = {
-  square: { width: 1024, height: 1024 },
-  landscape: { width: 1280, height: 720 },
-  portrait: { width: 768, height: 1024 },
+  square: { width: 1024, height: 1024, geminiRatio: "1:1" },
+  landscape: { width: 1280, height: 720, geminiRatio: "16:9" },
+  portrait: { width: 768, height: 1024, geminiRatio: "3:4" },
 };
+
+/**
+ * Provider 0: Google Gemini Native Image Generation (gemini-2.5-flash-image / Nano Banana)
+ */
+async function generateWithGeminiImage(prompt, geminiRatio = "1:1") {
+  const geminiKey = process.env.GEMINI_API_KEY;
+  if (!geminiKey) return null;
+
+  const models = ["gemini-2.5-flash-image"];
+  for (const model of models) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["IMAGE"],
+            imageConfig: { aspectRatio: geminiRatio },
+          },
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        console.warn(`Gemini image (${model}) HTTP ${res.status}:`, errText.slice(0, 180));
+        continue;
+      }
+
+      const json = await res.json();
+      const parts = json?.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        const inline = part?.inlineData || part?.inline_data;
+        if (inline?.data) {
+          const mime = inline.mimeType || inline.mime_type || "image/png";
+          return {
+            dataUrl: `data:${mime};base64,${inline.data}`,
+            provider: "Google Gemini (gemini-2.5-flash-image)",
+          };
+        }
+      }
+    } catch (err) {
+      console.warn(`Gemini image (${model}) notice:`, err?.message || err);
+    }
+  }
+  return null;
+}
 
 /**
  * Enhances and translates Indic/Hinglish prompts into clear English image prompts
@@ -243,11 +292,14 @@ export async function POST(request) {
 
     const style = STYLE_MODIFIERS[body.style] ? body.style : "photorealistic";
     const aspectRatio = DIMENSIONS[body.aspectRatio] ? body.aspectRatio : "square";
-    const { width, height } = DIMENSIONS[aspectRatio];
+    const { width, height, geminiRatio } = DIMENSIONS[aspectRatio];
 
     const prepared = await prepareImagePromptAndCopy(rawPrompt, body.language || "auto", style);
 
-    let generated = await generateWithCloudflare(prepared.enhancedPrompt, width, height);
+    let generated = await generateWithGeminiImage(prepared.enhancedPrompt, geminiRatio);
+    if (!generated) {
+      generated = await generateWithCloudflare(prepared.enhancedPrompt, width, height);
+    }
     if (!generated) {
       generated = await generateWithPollinations(prepared.enhancedPrompt, width, height);
     }
