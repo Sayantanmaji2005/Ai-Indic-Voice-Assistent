@@ -50,6 +50,11 @@ function splitSpeechIntoChunks(text, maxLength = 180) {
     return chunks;
 }
 
+function estimateMinimumSpeechDurationMs(text) {
+    const wordCount = String(text || "").trim().split(/\s+/u).filter(Boolean).length;
+    return Math.max(500, (wordCount / 2.7) * 1000 * 0.55);
+}
+
 // Synthesizes a crisp modern descending dual-tone phone call disconnect sound via Web Audio API
 async function playCallHangupSound() {
     if (typeof window === "undefined") return;
@@ -845,7 +850,7 @@ export function IndicaLiveAssistant({
             const chunks = splitSpeechIntoChunks(text);
             const runId = ++browserSpeechRunRef.current;
             let chunkIndex = 0;
-            let chunkRetries = 0;
+            let chunkAttempts = 0;
             window.speechSynthesis.cancel();
 
             const clearBrowserSpeechTimer = () => {
@@ -869,21 +874,31 @@ export function IndicaLiveAssistant({
                     chunkSettled = true;
                     clearBrowserSpeechTimer();
                     chunkIndex += 1;
-                    chunkRetries = 0;
+                    chunkAttempts = 0;
                     if (delayMs > 0) setTimeout(speakNextChunk, delayMs);
                     else speakNextChunk();
                 };
 
+                const retryCurrentChunk = () => {
+                    if (runId !== browserSpeechRunRef.current || chunkSettled) return;
+                    chunkSettled = true;
+                    clearBrowserSpeechTimer();
+                    chunkAttempts += 1;
+                    window.speechSynthesis.cancel();
+                    const retryDelay = Math.min(300 * (2 ** Math.min(chunkAttempts - 1, 4)), 4000);
+                    setTimeout(speakNextChunk, retryDelay);
+                };
+
                 const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
                 utterance.lang = langInfo.speechCode || "en-IN";
-                utterance.rate = 1.0;
                 utterance.pitch = 1.0;
+                utterance.rate = Math.max(0.85, 1 - Math.min(chunkAttempts, 3) * 0.05);
 
                 const voices = window.speechSynthesis.getVoices();
                 const matchingVoice = voices.find((v) =>
                     v.lang.toLowerCase().startsWith(langInfo.code.toLowerCase())
                 );
-                if (matchingVoice) utterance.voice = matchingVoice;
+                if (matchingVoice && chunkAttempts < 2) utterance.voice = matchingVoice;
 
                 utterance.onboundary = () => {
                     ttsWordPulseRef.current = performance.now();
@@ -892,31 +907,14 @@ export function IndicaLiveAssistant({
                     advanceChunk();
                 };
                 utterance.onerror = () => {
-                    if (chunkSettled) return;
-                    if (chunkRetries < 2) {
-                        chunkSettled = true;
-                        clearBrowserSpeechTimer();
-                        chunkRetries += 1;
-                        window.speechSynthesis.cancel();
-                        setTimeout(speakNextChunk, 160);
-                        return;
-                    }
-                    advanceChunk(100);
+                    retryCurrentChunk();
                 };
 
                 // Guard each short utterance independently so one missing browser event cannot cut off the full reply.
                 const chunkSafetyMs = Math.max(12000, chunks[chunkIndex].length * 170 + 5000);
                 browserSpeechSafetyTimerRef.current = setTimeout(() => {
                     if (runId !== browserSpeechRunRef.current || chunkSettled) return;
-                    if (chunkRetries < 2) {
-                        chunkSettled = true;
-                        chunkRetries += 1;
-                        window.speechSynthesis.cancel();
-                        setTimeout(speakNextChunk, 160);
-                        return;
-                    }
-                    window.speechSynthesis.cancel();
-                    advanceChunk(120);
+                    retryCurrentChunk();
                 }, chunkSafetyMs);
 
                 window.speechSynthesis.speak(utterance);
@@ -1009,6 +1007,11 @@ export function IndicaLiveAssistant({
                     ttsAnalyserRef.current = null;
 
                     audio.onended = () => {
+                        const minimumExpectedMs = estimateMinimumSpeechDurationMs(text);
+                        if (audio.currentTime * 1000 < minimumExpectedMs) {
+                            fallbackFromAudio();
+                            return;
+                        }
                         clearSpeechSafetyTimer();
                         clearAudioProgressTimer();
                         URL.revokeObjectURL(audioUrl);
