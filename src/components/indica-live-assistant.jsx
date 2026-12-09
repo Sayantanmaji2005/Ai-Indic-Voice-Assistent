@@ -570,7 +570,6 @@ export function IndicaLiveAssistant({
     const recognitionRef = useRef(null);
     const audioContextRef = useRef(null);
     const analyserRef = useRef(null);
-    const ttsAudioCtxRef = useRef(null);
     const ttsAnalyserRef = useRef(null);
     const ttsWordPulseRef = useRef(0);
     const audioProgressTimerRef = useRef(null);
@@ -846,6 +845,7 @@ export function IndicaLiveAssistant({
             const chunks = splitSpeechIntoChunks(text);
             const runId = ++browserSpeechRunRef.current;
             let chunkIndex = 0;
+            let chunkRetries = 0;
             window.speechSynthesis.cancel();
 
             const clearBrowserSpeechTimer = () => {
@@ -869,6 +869,7 @@ export function IndicaLiveAssistant({
                     chunkSettled = true;
                     clearBrowserSpeechTimer();
                     chunkIndex += 1;
+                    chunkRetries = 0;
                     if (delayMs > 0) setTimeout(speakNextChunk, delayMs);
                     else speakNextChunk();
                 };
@@ -891,13 +892,29 @@ export function IndicaLiveAssistant({
                     advanceChunk();
                 };
                 utterance.onerror = () => {
+                    if (chunkSettled) return;
+                    if (chunkRetries < 2) {
+                        chunkSettled = true;
+                        clearBrowserSpeechTimer();
+                        chunkRetries += 1;
+                        window.speechSynthesis.cancel();
+                        setTimeout(speakNextChunk, 160);
+                        return;
+                    }
                     advanceChunk(100);
                 };
 
                 // Guard each short utterance independently so one missing browser event cannot cut off the full reply.
                 const chunkSafetyMs = Math.max(12000, chunks[chunkIndex].length * 170 + 5000);
                 browserSpeechSafetyTimerRef.current = setTimeout(() => {
-                    if (runId !== browserSpeechRunRef.current) return;
+                    if (runId !== browserSpeechRunRef.current || chunkSettled) return;
+                    if (chunkRetries < 2) {
+                        chunkSettled = true;
+                        chunkRetries += 1;
+                        window.speechSynthesis.cancel();
+                        setTimeout(speakNextChunk, 160);
+                        return;
+                    }
                     window.speechSynthesis.cancel();
                     advanceChunk(120);
                 }, chunkSafetyMs);
@@ -946,6 +963,8 @@ export function IndicaLiveAssistant({
                 if (blob.size > 200) {
                     const audioUrl = URL.createObjectURL(blob);
                     const audio = new Audio(audioUrl);
+                    audio.preload = "auto";
+                    audio.volume = 1;
                     currentAudioRef.current = audio;
                     let fallbackStarted = false;
                     let lastAudioProgressAt = Date.now();
@@ -985,27 +1004,9 @@ export function IndicaLiveAssistant({
                         speechSafetyTimerRef.current = setTimeout(fallbackFromAudio, safetyMs);
                     };
 
-                    // Connect TTS Audio element to AnalyserNode for real-time speech-reactive sphere pulsing
-                    try {
-                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                        if (AudioCtx) {
-                            if (!ttsAudioCtxRef.current || ttsAudioCtxRef.current.state === "closed") {
-                                ttsAudioCtxRef.current = new AudioCtx();
-                            }
-                            if (ttsAudioCtxRef.current.state === "suspended") {
-                                await ttsAudioCtxRef.current.resume().catch(() => {});
-                            }
-                            const source = ttsAudioCtxRef.current.createMediaElementSource(audio);
-                            const analyser = ttsAudioCtxRef.current.createAnalyser();
-                            analyser.fftSize = 128;
-                            analyser.smoothingTimeConstant = 0.72;
-                            source.connect(analyser);
-                            analyser.connect(ttsAudioCtxRef.current.destination);
-                            ttsAnalyserRef.current = analyser;
-                        }
-                    } catch {
-                        ttsAnalyserRef.current = null;
-                    }
+                    // Keep playback on the browser's native audio output path. Sending a
+                    // media element through Web Audio can mute it if that context suspends.
+                    ttsAnalyserRef.current = null;
 
                     audio.onended = () => {
                         clearSpeechSafetyTimer();
@@ -1020,9 +1021,11 @@ export function IndicaLiveAssistant({
                     audio.onloadedmetadata = scheduleAudioSafetyTimeout;
                     audio.onplaying = () => {
                         lastAudioProgressAt = Date.now();
+                        ttsWordPulseRef.current = performance.now();
                     };
                     audio.ontimeupdate = () => {
                         lastAudioProgressAt = Date.now();
+                        ttsWordPulseRef.current = performance.now();
                     };
 
                     scheduleAudioSafetyTimeout();
