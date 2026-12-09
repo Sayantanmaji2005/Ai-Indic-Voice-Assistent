@@ -1,32 +1,110 @@
 "use client";
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { History, LogOut, MoreHorizontal, Pin, PinOff, Search, Sparkles, Trash2, X } from "lucide-react";
+import { Brain, Calendar, Download, History, Images, LogOut, MessageSquare, MoreHorizontal, Pin, PinOff, Search, Sparkles, Trash2, X, ZoomIn } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
+
+function downloadLibraryImage(dataUrl, rawName = "indica-artwork") {
+    if (!dataUrl || typeof document === "undefined") return;
+    const isJpeg = dataUrl.startsWith("data:image/jpeg") || dataUrl.startsWith("data:image/jpg");
+    const ext = isJpeg ? "jpg" : "png";
+    const safeSlug = String(rawName || "indica-artwork")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 42) || "indica-artwork";
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `${safeSlug}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+}
+
 export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
-    const { user, isAuthenticated, openAuthModal, logout, history, clearHistory, deleteHistoryItem, togglePinHistoryItem } = useAuth();
+    const { user, userMemory, removeBrainMemoryNote, isAuthenticated, openAuthModal, logout, history, clearHistory, deleteHistoryItem, togglePinHistoryItem } = useAuth();
     const [isOpen, setIsOpen] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [showLibraryModal, setShowLibraryModal] = useState(false);
+    const [showMemoryModal, setShowMemoryModal] = useState(false);
     const [historySearch, setHistorySearch] = useState("");
+    const [librarySearch, setLibrarySearch] = useState("");
+    const [lightboxItem, setLightboxItem] = useState(null);
     const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
     const [pendingClearAll, setPendingClearAll] = useState(false);
     const [avatarError, setAvatarError] = useState(false);
     const menuRef = useRef(null);
+    const brainNotes = userMemory?.brainNotes || [];
+    const birthdayCtx = userMemory?.birthdayContext;
+
+    const libraryImages = useMemo(() => {
+        const list = [];
+        const seen = new Set();
+        const pushEntry = (gen, item, msgTimestamp, keySuffix) => {
+            if (!gen?.dataUrl || typeof gen.dataUrl !== "string" || !gen.dataUrl.startsWith("data:image/")) return;
+            const dedupeId = `${item.id || item.query}::${gen.dataUrl.slice(0, 64)}::${gen.dataUrl.length}`;
+            if (seen.has(dedupeId)) return;
+            seen.add(dedupeId);
+            list.push({
+                key: `${item.id || "img"}-${keySuffix}`,
+                dataUrl: gen.dataUrl,
+                prompt: gen.prompt || item.title || item.query || "Generated Artwork",
+                enhancedPrompt: gen.enhancedPrompt || "",
+                provider: gen.provider || "Indica AI Studio",
+                style: gen.style || "",
+                aspectRatio: gen.aspectRatio || "",
+                width: gen.width,
+                height: gen.height,
+                timestamp: msgTimestamp || item.timestamp || 0,
+                historyItem: item,
+            });
+        };
+
+        for (const item of Array.isArray(history) ? history : []) {
+            if (!item) continue;
+            if (Array.isArray(item.messages)) {
+                item.messages.forEach((msg, mIdx) => {
+                    if (msg?.role === "assistant" && msg?.result?.generatedImage) {
+                        pushEntry(msg.result.generatedImage, item, msg.timestamp, `m${mIdx}`);
+                    }
+                });
+            }
+            if (item.result?.generatedImage) {
+                pushEntry(item.result.generatedImage, item, item.timestamp, "top");
+            }
+        }
+        return list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    }, [history]);
 
     useEffect(() => {
-        if (!showHistoryModal) {
+        if (!showHistoryModal && !showLibraryModal && !showMemoryModal) {
             setHistorySearch("");
+            setLibrarySearch("");
+            setLightboxItem(null);
             return;
         }
         const onKeyDown = (e) => {
-            if (e.key === "Escape" && !pendingDeleteItem && !pendingClearAll) {
+            if (e.key !== "Escape") return;
+            if (lightboxItem) {
+                setLightboxItem(null);
+                return;
+            }
+            if (showLibraryModal) {
+                setShowLibraryModal(false);
+                return;
+            }
+            if (showMemoryModal) {
+                setShowMemoryModal(false);
+                return;
+            }
+            if (showHistoryModal && !pendingDeleteItem && !pendingClearAll) {
                 setShowHistoryModal(false);
             }
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [showHistoryModal, pendingDeleteItem, pendingClearAll]);
+    }, [showHistoryModal, showLibraryModal, showMemoryModal, lightboxItem, pendingDeleteItem, pendingClearAll]);
 
     useEffect(() => {
         setAvatarError(false);
@@ -59,7 +137,90 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
             </div>
           </div>
           <Sparkles size={14} style={{ color: "#d35b37", flexShrink: 0 }}/>
-        </div>);
+          {showMemoryModal && typeof document !== "undefined" && createPortal(
+        <div
+          className="history-modal-overlay"
+          onClick={() => setShowMemoryModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="indica-memory-modal-title"
+        >
+          <div className="history-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="history-header">
+              <div className="history-title-block">
+                <div className="history-icon-badge">
+                  <Brain size={18} />
+                </div>
+                <div className="history-title-meta">
+                  <div className="history-title-row">
+                    <h3 id="indica-memory-modal-title">Indica Personal Memory</h3>
+                    {brainNotes.length > 0 && (
+                      <span className="history-count-pill">{brainNotes.length}</span>
+                    )}
+                  </div>
+                  <small className="history-account-sub">
+                    Details learned from your daily chats &amp; voice calls
+                  </small>
+                </div>
+              </div>
+              <div className="history-header-actions">
+                <button
+                  type="button"
+                  className="history-close-btn"
+                  onClick={() => setShowMemoryModal(false)}
+                  aria-label="Close memory drawer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="history-list">
+              {birthdayCtx?.hasBirthday && (
+                <div className="memory-birthday-strip">
+                  <Calendar size={15} />
+                  <div>
+                    <strong>Birthday Saved: {birthdayCtx.dobDisplay}</strong>
+                    <small>
+                      {birthdayCtx.isBirthdayToday
+                        ? "Today is your birthday!"
+                        : `${birthdayCtx.daysUntilBirthday} day(s) away — Indica will wish you automatically`}
+                    </small>
+                  </div>
+                </div>
+              )}
+
+              {brainNotes.length === 0 ? (
+                <div className="history-empty">
+                  <Brain size={26} strokeWidth={1.6} />
+                  <p>No personal notes stored yet. Tell Indica your birthday, working hours, or daily habits in chat or voice and it will remember automatically.</p>
+                </div>
+              ) : (
+                [...brainNotes].reverse().map((note, idx) => (
+                  <div key={`${idx}-${note.slice(0, 24)}`} className="history-row">
+                    <div className="history-query-content" style={{ cursor: "default" }}>
+                      <span className="history-text" style={{ whiteSpace: "normal", lineHeight: 1.45 }}>
+                        {note.replace(/\s*\[DOB:\d{2}-\d{2}\]/g, "")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="history-delete-item"
+                      onClick={() => removeBrainMemoryNote?.(note)}
+                      title="Forget this detail"
+                      aria-label="Forget this detail"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>);
         }
         return (<button className="google-top-signin-btn" onClick={openAuthModal}>
         <svg className="google-icon-sm" viewBox="0 0 24 24" width="16" height="16">
@@ -145,6 +306,28 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
           </div>
 
           <div className="dropdown-divider"/>
+
+          <button className="dropdown-item" onClick={() => {
+                setShowLibraryModal(true);
+                setIsOpen(false);
+            }}>
+            <Images size={15}/>
+            <span>Library</span>
+            {libraryImages.length > 0 && (
+              <span className="dropdown-count-pill">{libraryImages.length}</span>
+            )}
+          </button>
+
+          <button className="dropdown-item" onClick={() => {
+                setShowMemoryModal(true);
+                setIsOpen(false);
+            }}>
+            <Brain size={15}/>
+            <span>Indica Memory</span>
+            {brainNotes.length > 0 && (
+              <span className="dropdown-count-pill">{brainNotes.length}</span>
+            )}
+          </button>
 
           <button className="dropdown-item" onClick={() => {
                 setShowHistoryModal(true);
@@ -338,5 +521,339 @@ export function UserProfileMenu({ variant = "topbar", onSelectHistory, }) {
             }
         }}
       />
+
+      {showLibraryModal && typeof document !== "undefined" && createPortal(
+        <div
+          className="history-modal-overlay"
+          onClick={() => {
+            if (lightboxItem) {
+              setLightboxItem(null);
+            } else {
+              setShowLibraryModal(false);
+            }
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="image-library-modal-title"
+        >
+          <div className="history-modal-card library-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="history-header">
+              <div className="history-title-block">
+                <div className="history-icon-badge">
+                  <Images size={18} />
+                </div>
+                <div className="history-title-meta">
+                  <div className="history-title-row">
+                    <h3 id="image-library-modal-title">Library</h3>
+                    {libraryImages.length > 0 && (
+                      <span className="history-count-pill">{libraryImages.length}</span>
+                    )}
+                  </div>
+                  <small className="history-account-sub">
+                    All AI images generated across your Indica workspace
+                  </small>
+                </div>
+              </div>
+              <div className="history-header-actions">
+                <button
+                  type="button"
+                  className="history-close-btn"
+                  onClick={() => {
+                    setLightboxItem(null);
+                    setShowLibraryModal(false);
+                  }}
+                  aria-label="Close image library"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {libraryImages.length > 0 && (
+              <div className="history-search-wrap">
+                <Search size={14} className="history-search-icon" />
+                <input
+                  type="text"
+                  className="history-search-input"
+                  value={librarySearch}
+                  onChange={(e) => setLibrarySearch(e.target.value)}
+                  placeholder="Search generated photos by prompt, style, or engine..."
+                  aria-label="Filter image library"
+                />
+                {librarySearch && (
+                  <button
+                    type="button"
+                    className="history-search-clear"
+                    onClick={() => setLibrarySearch("")}
+                    aria-label="Clear library filter"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="library-body">
+              {(() => {
+                const needle = librarySearch.trim().toLowerCase();
+                const filteredImages = needle
+                  ? libraryImages.filter((entry) =>
+                      `${entry.prompt} ${entry.enhancedPrompt} ${entry.style} ${entry.provider}`
+                        .toLowerCase()
+                        .includes(needle)
+                    )
+                  : libraryImages;
+
+                if (libraryImages.length === 0) {
+                  return (
+                    <div className="history-empty">
+                      <Images size={28} strokeWidth={1.6} />
+                      <p>No generated images saved yet. Switch to Generate Photo in the chat bar to create artwork — every image automatically appears here!</p>
+                    </div>
+                  );
+                }
+
+                if (filteredImages.length === 0) {
+                  return (
+                    <div className="history-empty">
+                      <Search size={24} strokeWidth={1.6} />
+                      <p>No saved photos match &ldquo;{librarySearch}&rdquo;</p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="library-grid">
+                    {filteredImages.map((entry) => (
+                      <div key={entry.key} className="library-card">
+                        <button
+                          type="button"
+                          className="library-thumb-btn"
+                          onClick={() => setLightboxItem(entry)}
+                          title="View full image"
+                        >
+                          <img
+                            src={entry.dataUrl}
+                            alt={entry.prompt}
+                            className="library-thumb-img"
+                            loading="lazy"
+                          />
+                          {entry.style && (
+                            <span className="library-style-badge">
+                              {entry.style.replace(/_/g, " ")}
+                            </span>
+                          )}
+                          <span className="library-zoom-pill" aria-hidden="true">
+                            <ZoomIn size={13} />
+                          </span>
+                        </button>
+                        <div className="library-card-info">
+                          <div className="library-card-footer-row">
+                            <div className="library-card-text-col">
+                              <p className="library-card-prompt" title={entry.prompt}>
+                                {entry.prompt}
+                              </p>
+                              <div className="library-card-meta">
+                                <span>{entry.provider}</span>
+                                {entry.timestamp > 0 && (
+                                  <span>{new Date(entry.timestamp).toLocaleDateString()}</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="library-card-icon-actions">
+                              <button
+                                type="button"
+                                className="library-icon-btn primary"
+                                onClick={() => downloadLibraryImage(entry.dataUrl, entry.prompt)}
+                                title="Download Image"
+                                aria-label="Download Image"
+                              >
+                                <Download size={15} />
+                              </button>
+                              {onSelectHistory && entry.historyItem && (
+                                <button
+                                  type="button"
+                                  className="library-icon-btn"
+                                  onClick={() => {
+                                    setLightboxItem(null);
+                                    setShowLibraryModal(false);
+                                    onSelectHistory(
+                                      entry.historyItem.query,
+                                      entry.historyItem.language,
+                                      entry.historyItem.mode,
+                                      entry.historyItem
+                                    );
+                                  }}
+                                  title="Open in Chat"
+                                  aria-label="Open in Chat"
+                                >
+                                  <MessageSquare size={15} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {lightboxItem && typeof document !== "undefined" && createPortal(
+        <div
+          className="library-lightbox-overlay"
+          onClick={() => setLightboxItem(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full image preview"
+        >
+          <div
+            className="library-lightbox-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="library-lightbox-close"
+              onClick={() => setLightboxItem(null)}
+              aria-label="Close full image preview"
+            >
+              <X size={16} />
+            </button>
+            <div className="library-lightbox-img-wrap">
+              <img
+                src={lightboxItem.dataUrl}
+                alt={lightboxItem.prompt}
+                className="library-lightbox-img"
+              />
+            </div>
+            <div className="library-lightbox-footer">
+              <div className="library-lightbox-text">
+                <strong>{lightboxItem.prompt}</strong>
+                <small>
+                  {lightboxItem.provider}
+                  {lightboxItem.width && lightboxItem.height ? ` • ${lightboxItem.width} × ${lightboxItem.height}` : ""}
+                  {lightboxItem.style ? ` • ${lightboxItem.style.replace(/_/g, " ")}` : ""}
+                </small>
+              </div>
+              <div className="library-lightbox-actions">
+                <button
+                  type="button"
+                  className="library-icon-btn primary lg"
+                  onClick={() => downloadLibraryImage(lightboxItem.dataUrl, lightboxItem.prompt)}
+                  title="Download Image"
+                  aria-label="Download Image"
+                >
+                  <Download size={16} />
+                </button>
+                {onSelectHistory && lightboxItem.historyItem && (
+                  <button
+                    type="button"
+                    className="library-icon-btn lg"
+                    onClick={() => {
+                      const hItem = lightboxItem.historyItem;
+                      setLightboxItem(null);
+                      setShowLibraryModal(false);
+                      onSelectHistory(hItem.query, hItem.language, hItem.mode, hItem);
+                    }}
+                    title="Open in Chat"
+                    aria-label="Open in Chat"
+                  >
+                    <MessageSquare size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      {showMemoryModal && typeof document !== "undefined" && createPortal(
+        <div
+          className="history-modal-overlay"
+          onClick={() => setShowMemoryModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="indica-memory-modal-title"
+        >
+          <div className="history-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="history-header">
+              <div className="history-title-block">
+                <div className="history-icon-badge">
+                  <Brain size={18} />
+                </div>
+                <div className="history-title-meta">
+                  <div className="history-title-row">
+                    <h3 id="indica-memory-modal-title">Indica Personal Memory</h3>
+                    {brainNotes.length > 0 && (
+                      <span className="history-count-pill">{brainNotes.length}</span>
+                    )}
+                  </div>
+                  <small className="history-account-sub">
+                    Details learned from your daily chats &amp; voice calls
+                  </small>
+                </div>
+              </div>
+              <div className="history-header-actions">
+                <button
+                  type="button"
+                  className="history-close-btn"
+                  onClick={() => setShowMemoryModal(false)}
+                  aria-label="Close memory drawer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="history-list">
+              {birthdayCtx?.hasBirthday && (
+                <div className="memory-birthday-strip">
+                  <Calendar size={15} />
+                  <div>
+                    <strong>Birthday Saved: {birthdayCtx.dobDisplay}</strong>
+                    <small>
+                      {birthdayCtx.isBirthdayToday
+                        ? "Today is your birthday!"
+                        : `${birthdayCtx.daysUntilBirthday} day(s) away — Indica will wish you automatically`}
+                    </small>
+                  </div>
+                </div>
+              )}
+
+              {brainNotes.length === 0 ? (
+                <div className="history-empty">
+                  <Brain size={26} strokeWidth={1.6} />
+                  <p>No personal notes stored yet. Tell Indica your birthday, working hours, or daily habits in chat or voice and it will remember automatically.</p>
+                </div>
+              ) : (
+                [...brainNotes].reverse().map((note, idx) => (
+                  <div key={`${idx}-${note.slice(0, 24)}`} className="history-row">
+                    <div className="history-query-content" style={{ cursor: "default" }}>
+                      <span className="history-text" style={{ whiteSpace: "normal", lineHeight: 1.45 }}>
+                        {note.replace(/\s*\[DOB:\d{2}-\d{2}\]/g, "")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="history-delete-item"
+                      onClick={() => removeBrainMemoryNote?.(note)}
+                      title="Forget this detail"
+                      aria-label="Forget this detail"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>);
 }

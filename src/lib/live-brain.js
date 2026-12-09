@@ -2,13 +2,197 @@ import { cleanVoiceTranscript, detectLanguage, languageByCode } from "@/lib/lang
 
 const MEMORY_STOPWORDS = new Set(["the", "is", "are", "was", "were", "and", "or", "that", "this", "for", "with", "user", "indica"]);
 
+const MONTH_NAMES = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+];
+
+const MONTH_MAP = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12,
+};
+
+function pad2(n) {
+    return String(n).padStart(2, "0");
+}
+
+function isValidMonthDay(m, d) {
+    if (!Number.isInteger(m) || !Number.isInteger(d)) return false;
+    if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const maxDays = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+    return d <= maxDays;
+}
+
+/**
+ * Deterministically extracts small everyday personal facts (DOB, working schedule,
+ * routine, city, role, preferences, explicit "remember") from daily text or voice chats.
+ */
+export function extractPersonalMemoryUpdates(rawText = "") {
+    const clean = String(rawText || "").replace(/\s+/g, " ").trim();
+    if (!clean || clean.length < 4) return [];
+
+    const updates = [];
+
+    // 1. Date of Birth / Birthday detection (English, Hinglish, Hindi, Banglish)
+    const hasBirthdayContext = /\b(?:birthday|bday|b-day|dob|date\s+of\s+birth|birth\s*date|born\s+on|born\s+in|janamdin|janmadin|janam\s+din|jonmodin)\b|जन्मदिन|জন্মদিন/i.test(clean);
+    if (hasBirthdayContext) {
+        let month = null;
+        let day = null;
+        let year = null;
+
+        // "15th August 2004" / "15 Aug"
+        const dmyNamed = clean.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s*,?\s*(\d{4}))?\b/i);
+        // "August 15, 2004" / "Dec 9"
+        const mdyNamed = clean.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?\b/i);
+        // "12/05/2005" or "12-05"
+        const numericDate = clean.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{4}))?\b/);
+
+        if (dmyNamed) {
+            day = Number(dmyNamed[1]);
+            month = MONTH_MAP[dmyNamed[2].toLowerCase()] || null;
+            year = dmyNamed[3] ? Number(dmyNamed[3]) : null;
+        } else if (mdyNamed) {
+            month = MONTH_MAP[mdyNamed[1].toLowerCase()] || null;
+            day = Number(mdyNamed[2]);
+            year = mdyNamed[3] ? Number(mdyNamed[3]) : null;
+        } else if (numericDate) {
+            const first = Number(numericDate[1]);
+            const second = Number(numericDate[2]);
+            year = numericDate[3] ? Number(numericDate[3]) : null;
+            // Prefer DD/MM (Indian standard) unless second > 12 and first <= 12
+            if (second > 12 && first <= 12) {
+                month = first;
+                day = second;
+            } else {
+                day = first;
+                month = second;
+            }
+        }
+
+        if (isValidMonthDay(month, day)) {
+            const validYear = year && year >= 1920 && year <= new Date().getFullYear() ? year : null;
+            const monthLabel = MONTH_NAMES[month - 1];
+            const dateLabel = validYear ? `${monthLabel} ${day}, ${validYear}` : `${monthLabel} ${day}`;
+            updates.push(`User birthday (DOB): ${dateLabel} [DOB:${pad2(month)}-${pad2(day)}]`);
+        }
+    }
+
+    // 2. Working Schedule / Office / College / Daily Routine
+    const isScheduleQuestionOnly = /^(?:what|when|kya|kab|ki|can\s+you|show|tell\s+me)\b.*\?$/i.test(clean);
+    const hasScheduleSignal = /\b(?:work(?:ing)?\s+(?:hours?|schedule|time|shift|timing)|office\s+(?:hours?|time|timing|starts?|ends?)|shift\s+(?:is|starts?|from)|college\s+(?:hours?|time|timing)|class(?:es)?\s+(?:from|timing|time)|(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+(?:to|till|-|off|holiday)|weekends?\s+off|gym\s+(?:at|time|subah|shaam|morning|evening)|wake\s+up\s+at|sleep\s+at|mera\s+(?:office|college|kaam|duty|shift)|amar\s+(?:office|college|kaj|shift))\b/i.test(clean);
+    if (hasScheduleSignal && !isScheduleQuestionOnly && clean.length <= 210) {
+        updates.push(`User work & daily schedule: ${clean.slice(0, 175)}`);
+    }
+
+    // 3. Explicit "Remember this" instruction
+    const rememberMatch = clean.match(/(?:remember(?:\s+that)?|yaad\s+rakh(?:na)?|mone\s+rakh(?:o|bi|ben|bo)?|note\s+this(?:\s+down)?|don'?t\s+forget(?:\s+that)?)\s*[:,-]?\s*(.+)$/i);
+    if (rememberMatch?.[1] && rememberMatch[1].trim().length >= 5 && !hasBirthdayContext) {
+        updates.push(`User asked Indica to remember: ${rememberMatch[1].trim().slice(0, 175)}`);
+    }
+
+    // 4. Location / City / Role / Preferences shared casually
+    const locationMatch = clean.match(/\b(?:i\s+live\s+in|i'?m\s+from|i\s+am\s+from|i\s+stay\s+in|mein\s+(?:rehta|rehti)\s+hoon|ami\s+.{1,25}\s+thaki)\s+([a-zA-Z\s,]{2,45})/i);
+    if (locationMatch?.[1] && !/\?$/.test(clean)) {
+        const loc = locationMatch[1].split(/[.,;!?]/)[0].trim();
+        if (loc.length >= 2 && loc.length <= 40) {
+            updates.push(`User location: Lives in ${loc}`);
+        }
+    }
+
+    const prefMatch = clean.match(/\b(?:i\s+(?:really\s+)?(?:love|like|prefer|enjoy|hate|dislike)|i'?m\s+(?:a\s+)?(?:vegetarian|vegan|eggetarian|diabetic|allergic\s+to)|mujhe\s+.+\s+pasand\s+hai|amar\s+.+\s+bhalo\s+lage)\b/i);
+    if (prefMatch && !/\?$/.test(clean) && clean.length <= 165) {
+        updates.push(`User personal preference: ${clean.slice(0, 160)}`);
+    }
+
+    return updates;
+}
+
+/**
+ * Checks whether stored brainNotes contain the user's birthday and if today is their birthday.
+ */
+export function getBirthdayContext(brainNotes = [], referenceDate = new Date()) {
+    const empty = {
+        hasBirthday: false,
+        isBirthdayToday: false,
+        daysUntilBirthday: null,
+        dobDisplay: "",
+        ageTurning: null,
+    };
+    if (!Array.isArray(brainNotes) || brainNotes.length === 0) return empty;
+
+    let month = null;
+    let day = null;
+    let birthYear = null;
+
+    for (let i = brainNotes.length - 1; i >= 0; i--) {
+        const note = String(brainNotes[i] || "");
+        const tagMatch = note.match(/\[DOB:(\d{2})-(\d{2})\]/);
+        const yearMatch = note.match(/\b(19\d{2}|20[0-2]\d)\b/);
+        if (tagMatch) {
+            month = Number(tagMatch[1]);
+            day = Number(tagMatch[2]);
+            birthYear = yearMatch ? Number(yearMatch[1]) : null;
+            break;
+        }
+        if (/birthday|dob|birth\s*date|janamdin|jonmodin/i.test(note)) {
+            const named = note.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+            const revNamed = note.match(/\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i);
+            if (named) {
+                month = MONTH_MAP[named[1].toLowerCase()] || null;
+                day = Number(named[2]);
+            } else if (revNamed) {
+                day = Number(revNamed[1]);
+                month = MONTH_MAP[revNamed[2].toLowerCase()] || null;
+            }
+            if (isValidMonthDay(month, day)) {
+                birthYear = yearMatch ? Number(yearMatch[1]) : null;
+                break;
+            }
+        }
+    }
+
+    if (!isValidMonthDay(month, day)) return empty;
+
+    const nowMonth = referenceDate.getMonth() + 1;
+    const nowDay = referenceDate.getDate();
+    const nowYear = referenceDate.getFullYear();
+
+    const isBirthdayToday = month === nowMonth && day === nowDay;
+    const todayMidnight = new Date(nowYear, nowMonth - 1, nowDay);
+    let nextBday = new Date(nowYear, month - 1, day);
+    if (nextBday < todayMidnight) {
+        nextBday = new Date(nowYear + 1, month - 1, day);
+    }
+    const daysUntilBirthday = Math.round((nextBday - todayMidnight) / (1000 * 60 * 60 * 24));
+    const dobDisplay = birthYear ? `${MONTH_NAMES[month - 1]} ${day}, ${birthYear}` : `${MONTH_NAMES[month - 1]} ${day}`;
+    const ageTurning = birthYear && birthYear < nowYear ? nowYear - birthYear : null;
+
+    return {
+        hasBirthday: true,
+        isBirthdayToday,
+        daysUntilBirthday,
+        dobDisplay,
+        ageTurning,
+    };
+}
+
 /**
  * Extracts key salient facts, entities, numbers, names, and user-stated details
  * from older conversation turns so long live sessions never lose early context.
  */
 export function buildWorkingMemoryContext(history = [], persistentNotes = []) {
     const cleanNotes = Array.isArray(persistentNotes)
-        ? persistentNotes.map((n) => String(n || "").trim()).filter(Boolean).slice(-40)
+        ? persistentNotes.map((n) => String(n || "").trim()).filter(Boolean).slice(-60)
         : [];
 
     if (!Array.isArray(history) || history.length === 0) {
@@ -37,7 +221,6 @@ export function buildWorkingMemoryContext(history = [], persistentNotes = []) {
         const txt = String(turn.content).replace(/\s+/g, " ").trim();
         if (!txt || txt.length < 4) continue;
         const speaker = turn.role === "assistant" ? "Indica" : "User";
-        // Keep substantive statements cleanly compressed
         earlierSummaryLines.push(`${speaker}: ${txt.slice(0, 180)}${txt.length > 180 ? "..." : ""}`);
     }
 
@@ -52,7 +235,7 @@ export function buildWorkingMemoryContext(history = [], persistentNotes = []) {
  * Deduplicates and merges newly extracted memory facts with saved cross-session notes.
  * Newer facts automatically supersede closely overlapping older facts (for self-correction!).
  */
-export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNotes = 40) {
+export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNotes = 60) {
     const normalizeTokens = (str) =>
         new Set(
             String(str || "")
@@ -66,7 +249,7 @@ export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNote
         ? existingNotes.map((n) => String(n || "").trim()).filter(Boolean)
         : [];
     const incoming = Array.isArray(incomingNotes)
-        ? incomingNotes.map((n) => String(n || "").trim()).filter((n) => n.length >= 4 && n.length <= 220)
+        ? incomingNotes.map((n) => String(n || "").trim()).filter((n) => n.length >= 4 && n.length <= 240)
         : [];
 
     const result = [...existing];
@@ -74,11 +257,22 @@ export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNote
     for (const note of incoming) {
         const lower = note.toLowerCase();
         const tokens = normalizeTokens(note);
+        const isDobNote = /^user birthday \(dob\):/i.test(note);
+        const isScheduleNote = /^user work & daily schedule:/i.test(note);
+        const isLocationNote = /^user location:/i.test(note);
 
-        // Replace near-duplicate / updated facts (e.g. corrected name, time, preference)
+        // Replace near-duplicate / updated facts (e.g. corrected DOB, schedule, city, or preference)
         const overlapIdx = result.findIndex((prev) => {
             const prevLower = prev.toLowerCase();
             if (prevLower === lower) return true;
+            if (isDobNote && /^user birthday \(dob\):/i.test(prev)) return true;
+            if (isLocationNote && /^user location:/i.test(prev)) return true;
+            if (isScheduleNote && /^user work & daily schedule:/i.test(prev)) {
+                const prevTokens = normalizeTokens(prev);
+                let shared = 0;
+                for (const t of tokens) if (prevTokens.has(t)) shared += 1;
+                if (shared >= 4) return true;
+            }
             const prevTokens = normalizeTokens(prev);
             if (tokens.size === 0 || prevTokens.size === 0) return false;
             let intersection = 0;
@@ -116,23 +310,17 @@ export function detectEndCallIntent(text = "") {
     const clean = String(text || "").replace(/[.!?,।]+$/g, "").trim();
     if (!clean) return false;
 
-    // Never end the call on translation/definition/factual meta-questions mentioning goodbye
     if (/\b(?:meaning\s+of|what\s+is|what\s+does|translate|synonym|spell|song|movie|story)\b/i.test(clean)) {
         return false;
     }
 
     const endCallPatterns = [
-        // English & universal bye
         /^(?:ok|okay|alright|fine|accha|achha|theek\s+hai|thikhay|thik\s+hai|ঠিক\s+আছে)?[\s,]*(?:bye|bye\s+bye|good\s*bye|tata|ta\s*ta|see\s+you(?:\s+later|\s+soon)?|talk\s+to\s+you\s+later|catch\s+you\s+later|gotta\s+go|signing\s+off|that'?s\s+all(?:\s+for\s+now)?|end\s+(?:this\s+|the\s+)?(?:call|chat|session|live)|hang\s+up|cut\s+(?:the\s+)?call|close\s+(?:live|call|chat)|disconnect|stop\s+listening)(?:[\s,]+(?:indica|now|for\s+now))?$/i,
-        // Ending phrase at the tail of an utterance ("ok then, bye indica", "thanks, talk to you later")
         /(?:\b(?:ok(?:ay)?\s+bye|bye\s+bye|good\s*bye|talk\s+to\s+you\s+later|see\s+you\s+later|end\s+(?:the\s+)?call|hang\s+up|cut\s+(?:the\s+)?call)\b(?:\s+indica)?)$/i,
-        // Hindi / Hinglish (Romanized & Devanagari)
         /\b(?:baad\s+me(?:in)?\s+baat\s+kart[ae]\s+ha[iy]n?|badd\s+me\s+bate\s+karte\s+hay|phir\s+baat\s+kart[ae]\s+ha[iy]n?|phir\s+milte\s+ha[iy]n?|abhi\s+rakht[ae]\s+h[ou]{1,2}n?|ab\s+chalt[ae]\s+h[ou]{1,2}n?|call\s+(?:band|kaat|kat)\s*(?:karo|kardo|kar\s+do|dijiye)|live\s+band\s+karo|band\s+karo\s+(?:ab|call)|alvida|khuda\s+hafiz|allah\s+hafiz)\b/i,
         /(?:बाद\s+में\s+बात\s+करते\s+हैं|फिर\s+बात\s+करते\s+हैं|फिर\s+मिलते\s+हैं|अभी\s+रखता\s+हूँ|अभी\s+रखती\s+हूँ|चलता\s+हूँ|चलती\s+हूँ|कॉल\s+(?:काट|बंद)\s+(?:दो|करो|कर\s+दो)|ठीक\s+है\s+बाय|अच्छा\s+बाय|अलविदा|बाय\s+बाय)/i,
-        // Bengali / Banglish (Romanized & Bengali script)
         /\b(?:pore\s+kotha\s+(?:hobe|bolbo)|porer\s+kotha\s+hobe|bhalo\s+theko\s+bye|ekhon\s+rakh?chi|call\s+(?:kete\s+dao|bandho\s+koro|off\s+koro)|choli\s+bye|biday)\b/i,
         /(?:পরে\s+কথা\s+হবে|পরে\s+কথা\s+বলব|এখন\s+রাখছি|রাখছি\s+(?:টাটা|বাই)|ভালো\s+থেকো\s+(?:টাটা|বাই)|কল\s+কেটে\s+দাও|বন্ধ\s+করো|টাটা\s+বাই|বিদায়)/i,
-        // Marathi / Tamil / Telugu / Gujarati / Kannada / Malayalam / Punjabi / Odia / Urdu / Assamese / Nepali / Bhojpuri
         /\b(?:nantar\s+boluya|call\s+band\s+kar|piragu\s+pesalam|tarvata\s+matladadam|pachi\s+vaat\s+kariye|munde\s+matadona|pinne\s+samsarikkaam|phir\s+gal\s+karde\s+haan|pare\s+katha\s+heba|pisot\s+kotha\s+patim|pachhi\s+kura\s+garaula)\b/i,
         /(?:नंतर\s+बोलूया|பிறகு\s+பேசலாம்|తర్వాత\s+మాట్లాడదాం|પછી\s+વાત\s+કરીએ|ಮುಂದೆ\s+ಮಾತಾಡೋಣ|പിന്നെ\s+സംസാരിക്കാം|ਫਿਰ\s+ਗੱਲ\s+ਕਰਦੇ\s+ਹਾਂ|ପରେ\s+କଥା\s+ହେବା|পিছত\s+কথা\s+পাতিম|पछि\s+कुरा\s+गरौंला|ख़ुदा\s+हाफ़िज़|खुदा\s+हाफिज|خدا\s+حافظ|اللہ\s+حافظ)/i,
     ];
@@ -142,10 +330,11 @@ export function detectEndCallIntent(text = "") {
 
 /**
  * Builds the unified cognitive system prompt for Indica's Live Brain:
- * 1) Full account + session + earlier-turn memory recall
- * 2) Speech-to-text phonetic error repair & target-language rewrite (`rewritten_user`)
- * 3) Self-correction if user or context reveals an earlier slip (`correction_applied`)
- * 4) Warm, varied, zero-markdown conversational voice response (`reply`)
+ * 1) Full account + session + earlier-turn + personal schedule/DOB memory recall
+ * 2) Proactive Birthday wish awareness & schedule-grounded personal opinions
+ * 3) Speech-to-text phonetic error repair & target-language rewrite (`rewritten_user`)
+ * 4) Self-correction if user or context reveals an earlier slip (`correction_applied`)
+ * 5) Warm, varied, zero-markdown conversational voice response (`reply`)
  */
 export function buildLiveBrainSystemPrompt({
     resolvedLang,
@@ -160,6 +349,7 @@ export function buildLiveBrainSystemPrompt({
     preferredLanguage = "auto",
     hasMemoryOrCorrectionIntent = { isCorrection: false, isRememberRequest: false },
     hasEndCallIntent = false,
+    birthdayContext = null,
 }) {
     const langInfo = languageByCode(resolvedLang);
 
@@ -170,8 +360,16 @@ export function buildLiveBrainSystemPrompt({
             : `- Continuing conversation with "${fullUserName}" (First name: "${cleanName}"${userEmail ? `, Email: "${userEmail}"` : ""}). Use their name naturally when warm, never mechanically every turn.`
         : "- User is chatting in guest mode; remember any name or detail they tell you during conversation.";
 
+    const bdayDirective = birthdayContext?.isBirthdayToday
+        ? `\n🎂 SPECIAL BIRTHDAY ALERT FOR TODAY (${birthdayContext.dobDisplay}):
+- TODAY IS THE USER'S BIRTHDAY!
+- ${isFirstTurn ? `Begin with a heartfelt, warm, affectionate Happy Birthday wish for ${cleanName || "them"}${birthdayContext.ageTurning ? ` (turning ${birthdayContext.ageTurning}!)` : ""} in ${langInfo.label},` : "Keep celebratory warmth naturally in mind,"} and offer thoughtful help making their day special around their saved schedule!`
+        : birthdayContext?.hasBirthday && birthdayContext.daysUntilBirthday > 0 && birthdayContext.daysUntilBirthday <= 3
+        ? `\n📅 UPCOMING BIRTHDAY NOTE: The user's birthday (${birthdayContext.dobDisplay}) is in ${birthdayContext.daysUntilBirthday} day(s). Remember it warmly if planning ahead!`
+        : "";
+
     const persistentMemoryBlock = persistentNotes.length > 0
-        ? `\nLONG-TERM PERSISTENT MEMORY NOTES (FROM PRIOR & CURRENT SESSIONS — NEVER FORGET):\n${persistentNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`
+        ? `\nLONG-TERM PERSONAL BRAIN NOTES (DOB, WORK SCHEDULE, HABITS & DAILY DETAILS — ALWAYS REMEMBER & USE FOR PERSONAL ADVICE):\n${persistentNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`
         : "";
 
     const earlierSessionBlock = earlierSummaryLines.length > 0
@@ -190,14 +388,18 @@ export function buildLiveBrainSystemPrompt({
         ? `User explicitly chose language "${langInfo.label}" (${langInfo.nativeLabel}, code: "${resolvedLang}"). Respond and rewrite smoothly in "${resolvedLang}".`
         : `Auto-Detect active: Provisional language signal is "${langInfo.label}" (${langInfo.nativeLabel}, code: "${resolvedLang}"). If the user's words are actually another Indian language, Hinglish, Banglish, or English—or if they asked to switch/rewrite in a specific language—detect the TRUE intended language code dynamically.`;
 
-    return `You are INDICA — an ultra-intelligent, warm, perceptive, human-like Indian voice AI companion with persistent memory and self-correcting speech comprehension.
+    return `You are INDICA — a sharp, warm, deeply observant Indian AI companion with human-like long-term memory, personal judgment, and self-correcting speech comprehension.
 YOUR ONLY IDENTITY IS INDICA.
 CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
 
 ========================================================================
-MEMORY & IDENTITY RECALL
+MEMORY, SCHEDULE & PERSONAL OPINION INTELLIGENCE
 ========================================================================
-${identityMemoryBlock}${persistentMemoryBlock}${earlierSessionBlock}${correctionPriorityNote}
+${identityMemoryBlock}${bdayDirective}${persistentMemoryBlock}${earlierSessionBlock}${correctionPriorityNote}
+
+HONEST OPINION & SCHEDULE-AWARE ADVICE:
+- You are NOT a robotic encyclopedia. Whenever the user asks for advice, plans, opinions ("what do you think?", "should I...", "kya karna chahiye", "plan my evening"), compare their request against the saved personal notes above (working hours, college/shift schedule, birthday, hobbies, preferences, constraints).
+- Give a clear, caring, practical personal opinion grounded in what you actually remember about them. Never give generic advice when you already know their work timings or routine!
 
 ========================================================================
 SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
@@ -212,7 +414,7 @@ SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
    - Valid language codes (ALL 22+ Indian Languages & English): "hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "or", "as", "ur", "ne", "sa", "bho", "mai", "kok", "ks", "sd", "doi", "sat", "mni", "brx", "en".
    - If the user asks to rewrite, translate, or speak in ANY Indian language or English, switch "detected_language" to that language and deliver both the polished thought and "reply" fluently in that language!
    - Always respond in 100% authentic natural spoken prose in the detected language's native script & colloquial rhythm (Hindi हिन्दी, Bengali বাংলা, Telugu తెలుగు, Marathi मराठी, Tamil தமிழ், Gujarati ગુજરાતી, Kannada ಕನ್ನಡ, Malayalam മലയാളം, Punjabi ਪੰਜਾਬੀ, Odia ଓଡ଼ିଆ, Assamese অসমীয়া, Urdu اردو, Nepali नेपाली, Sanskrit संस्कृतम्, Bhojpuri भोजपुरी, Maithili मैथिली, Konkani कोंकणी, Kashmiri, Sindhi, Dogri, Santali, Manipuri, Bodo, or Indian English).
-   - Speak smoothly in 2 to 4 engaging sentences suited for aloud voice playback (expand concisely when detailed memory recall or explanation is needed).
+   - Speak smoothly in 2 to 4 engaging sentences suited for aloud voice playback (expand concisely when detailed memory recall or personal opinion is needed).
    - STRICTLY NO MARKDOWN: Never use *, **, #, -, bullets, numbered lists, brackets [1], emojis, or raw URLs in "reply".
 
 3. DYNAMIC VARIETY (NEVER SOUND ROBOTIC):
@@ -220,7 +422,8 @@ SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
    - Vary openings and closings naturally; ask a follow-up ONLY if it specifically helps the current topic.
 
 4. SELF-IMPROVEMENT, PERSISTENT MEMORY & CALL ENDING ("memory_updates", "correction_applied", "should_end_call"):
-   - Whenever the user shares ANY useful fact (their name, city, job/exam/goal, family detail, hobby, schedule, preference, preferred language, or a correction to a previous mistake), record 1-2 short, clear English/native memory bullet strings in "memory_updates" (e.g. "User's exam is on Friday morning", "User prefers replies in warm Hinglish/Hindi").
+   - Carefully capture EVEN SMALL everyday details the user shares (date of birth / birthday, working hours, college/shift timings, weekends off, gym/sleep schedule, hobbies, food/coffee preferences, upcoming events, goals, family/friends, or corrections).
+   - Format DOB cleanly as "User birthday (DOB): Month Day[, Year] [DOB:MM-DD]" and work schedule as "User work & daily schedule: ...".
    - Only emit "memory_updates" when there is genuine new or updated information to remember (otherwise return []).
    - If you fixed an ASR mishearing or corrected an earlier mistake, note briefly why in "correction_applied" (otherwise "").
    - Set "should_end_call": true ONLY when the user clearly says goodbye, wants to talk later, asks to cut/end the call, or sign off (in any language, e.g. "ok bye", "baad mein baat karte hain", "pore kotha hobe", "rakchi", "alvida", "end call"); otherwise ALWAYS set "should_end_call": false. When true, keep "reply" a crisp warm farewell with NO follow-up question.
@@ -267,7 +470,6 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
     }
 
     const trimmed = rawContent.trim();
-    // Strip accidental ```json ... ``` wrappers if any
     const unfenced = trimmed
         .replace(/^```(?:json)?\s*/i, "")
         .replace(/\s*```$/i, "")
@@ -299,7 +501,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         }
 
         const memoryUpdates = Array.isArray(parsed.memory_updates)
-            ? parsed.memory_updates.map((m) => String(m || "").trim()).filter((m) => m.length >= 4 && m.length <= 220).slice(0, 4)
+            ? parsed.memory_updates.map((m) => String(m || "").trim()).filter((m) => m.length >= 4 && m.length <= 240).slice(0, 5)
             : [];
 
         const correctionApplied = typeof parsed.correction_applied === "string" ? parsed.correction_applied.trim().slice(0, 180) : "";
@@ -315,6 +517,5 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         };
     }
 
-    // Fallback when model returned plain text instead of JSON
     return fallbackResult(unfenced);
 }

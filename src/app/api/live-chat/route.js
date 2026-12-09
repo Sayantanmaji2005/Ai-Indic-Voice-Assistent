@@ -7,6 +7,9 @@ import {
     buildWorkingMemoryContext,
     detectCorrectionOrMemoryIntent,
     detectEndCallIntent,
+    extractPersonalMemoryUpdates,
+    getBirthdayContext,
+    mergeMemoryNotes,
     parseCognitiveBrainOutput,
 } from "@/lib/live-brain";
 
@@ -165,12 +168,16 @@ export async function POST(request) {
         const fullUserName = String(userName || cleanName || "").trim();
         const isFirstTurn = !Array.isArray(history) || history.length === 0;
 
-        // 3. Full Session + Persistent Long-Term Memory Context
+        // 3. Full Session + Persistent Long-Term Memory Context + Birthday/Schedule Awareness
         const {
             earlierSummaryLines,
             recentTurns,
             persistentNotes,
         } = buildWorkingMemoryContext(history, memoryNotes);
+
+        const deterministicMemories = extractPersonalMemoryUpdates(cleanMsg);
+        const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 60);
+        const birthdayContext = getBirthdayContext(enrichedNotes);
 
         const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
         const hasEndCallIntent = detectEndCallIntent(cleanMsg);
@@ -182,12 +189,13 @@ export async function POST(request) {
             cleanName,
             userEmail,
             isFirstTurn,
-            persistentNotes,
+            persistentNotes: enrichedNotes,
             earlierSummaryLines,
             sourceContext,
             preferredLanguage: language,
             hasMemoryOrCorrectionIntent,
             hasEndCallIntent,
+            birthdayContext,
         });
 
         const conversationMessages = [
@@ -339,7 +347,7 @@ export async function POST(request) {
         const parsedBrain = parseCognitiveBrainOutput(rawBrainOutput, resolvedLang, cleanMsg);
         let replyText = parsedBrain.reply;
         const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
-        const memoryUpdates = parsedBrain.memoryUpdates || [];
+        const memoryUpdates = mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 8);
         const correctionApplied = parsedBrain.correctionApplied || "";
         const endCall = Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
 

@@ -138,6 +138,23 @@ function isMobileDevice() {
 }
 
 const WAKE_PREF_STORAGE_KEY = "indica_wake_armed";
+const DESKTOP_AUTO_WAKE_KEY = "indica_desktop_auto_wake";
+const BOOT_WAKE_APPLIED_SESSION_KEY = "indica_boot_wake_applied";
+
+function isDesktopBootAutoEnable() {
+    if (typeof window === "undefined") return false;
+    try {
+        const params = new URLSearchParams(window.location.search || "");
+        const fromParam = params.get("autostart") === "voice" || params.get("source") === "desktop";
+        const isStandalone =
+            window.matchMedia?.("(display-mode: standalone)")?.matches ||
+            window.navigator?.standalone === true;
+        const desktopAutoPref = window.localStorage?.getItem(DESKTOP_AUTO_WAKE_KEY) === "1";
+        return Boolean(fromParam || isStandalone || desktopAutoPref);
+    } catch {
+        return false;
+    }
+}
 
 function readPersistedWakePref() {
     if (typeof window === "undefined") return null;
@@ -236,6 +253,27 @@ export function useWakeWord({
             const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             const hasMedia = Boolean(navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
             setWakeModeSupported(Boolean(Recognition || hasMedia));
+
+            // On Desktop App / PC boot launch, automatically flip disabled Hay Indica -> ON
+            let alreadyBootApplied = false;
+            try {
+                alreadyBootApplied = window.sessionStorage?.getItem(BOOT_WAKE_APPLIED_SESSION_KEY) === "1";
+            } catch {
+                alreadyBootApplied = false;
+            }
+
+            if (!alreadyBootApplied && isDesktopBootAutoEnable()) {
+                try {
+                    window.sessionStorage?.setItem(BOOT_WAKE_APPLIED_SESSION_KEY, "1");
+                } catch {
+                    // ignore
+                }
+                writePersistedWakePref("1");
+                userMutedWakeRef.current = false;
+                userArmedRef.current = true;
+                setNeedsTapToArm(false);
+                return;
+            }
 
             // Hydrate persisted user preference so refresh preserves ON or OFF state cleanly
             const savedPref = readPersistedWakePref();
@@ -1092,6 +1130,27 @@ export function useWakeWord({
             window.removeEventListener("keydown", handleUserGesture);
         };
     }, [enabled, ensureWakeAudioContext, initSpeechRecognition, startWhisperVadFallback]);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const onEnableDesktopWake = () => {
+            try {
+                window.localStorage?.setItem(DESKTOP_AUTO_WAKE_KEY, "1");
+                window.sessionStorage?.setItem(BOOT_WAKE_APPLIED_SESSION_KEY, "1");
+            } catch {
+                // ignore
+            }
+            if (enabledRef.current) {
+                startWakeWordListener();
+            } else {
+                writePersistedWakePref("1");
+                userMutedWakeRef.current = false;
+                userArmedRef.current = true;
+            }
+        };
+        window.addEventListener("indica:enable-desktop-wake", onEnableDesktopWake);
+        return () => window.removeEventListener("indica:enable-desktop-wake", onEnableDesktopWake);
+    }, [startWakeWordListener]);
 
     useEffect(() => {
         return () => {

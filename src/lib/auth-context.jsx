@@ -1,6 +1,6 @@
 "use client";
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { mergeMemoryNotes } from "@/lib/live-brain";
+import { getBirthdayContext, mergeMemoryNotes } from "@/lib/live-brain";
 
 const AuthContext = createContext(undefined);
 const STORAGE_KEY_USER = "indica_user_session";
@@ -511,49 +511,137 @@ export function AuthProvider({ children }) {
         }
     }, []);
 
-    // 1.5 Persistent Per-Account Name & Brain Fact Memory for Long-Term Recall & Self-Correction
+    // 1.5 Persistent Per-Account Name & Brain Fact Memory (local + MongoDB cloud sync)
     useEffect(() => {
         if (typeof window === "undefined") return;
+        let cancelled = false;
         const memKey = getAccountMemoryKey(user);
+        let localNotes = [];
         try {
             const savedRaw = localStorage.getItem(memKey);
             const parsed = savedRaw ? JSON.parse(savedRaw) : null;
-            const loadedNotes = Array.isArray(parsed?.brainNotes) ? parsed.brainNotes.filter(Boolean).slice(-40) : [];
-            brainNotesRef.current = loadedNotes;
-            setBrainNotes(loadedNotes);
+            localNotes = Array.isArray(parsed?.brainNotes) ? parsed.brainNotes.filter(Boolean).slice(-60) : [];
+            brainNotesRef.current = localNotes;
+            setBrainNotes(localNotes);
         } catch {
             brainNotesRef.current = [];
             setBrainNotes([]);
         }
+
+        if (user?.id) {
+            fetch("/api/memory")
+                .then((r) => r.json())
+                .then((data) => {
+                    if (cancelled || !data?.success || !Array.isArray(data.brainNotes)) return;
+                    const merged = mergeMemoryNotes(data.brainNotes, brainNotesRef.current || localNotes, 60);
+                    brainNotesRef.current = merged;
+                    setBrainNotes(merged);
+                    try {
+                        const resolvedName = resolveAccountDisplayName(user);
+                        const firstName = extractFirstName(resolvedName);
+                        localStorage.setItem(
+                            memKey,
+                            JSON.stringify({
+                                userName: resolvedName || user?.name || "",
+                                userFirstName: firstName || resolvedName || "",
+                                userEmail: user?.email || "",
+                                brainNotes: merged,
+                                updatedAt: Date.now(),
+                            })
+                        );
+                    } catch {
+                        // ignore quota
+                    }
+                    if (merged.length > data.brainNotes.length) {
+                        fetch("/api/memory", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ notes: merged }),
+                        }).catch(() => {});
+                    }
+                })
+                .catch(() => {});
+        }
+
+        return () => {
+            cancelled = true;
+        };
     }, [user?.email, user?.name, user?.id, user]);
 
     const saveBrainMemoryNotes = useCallback((incomingNotes = []) => {
         if (!Array.isArray(incomingNotes) || incomingNotes.length === 0) return;
-        const nextNotes = mergeMemoryNotes(brainNotesRef.current || [], incomingNotes, 40);
+        const nextNotes = mergeMemoryNotes(brainNotesRef.current || [], incomingNotes, 60);
         brainNotesRef.current = nextNotes;
         setBrainNotes(nextNotes);
 
-        if (typeof window === "undefined") return;
-        try {
-            const memKey = getAccountMemoryKey(user);
-            const resolvedName = resolveAccountDisplayName(user);
-            const firstName = extractFirstName(resolvedName);
-            const payload = {
-                userName: resolvedName || user?.name || "",
-                userFirstName: firstName || resolvedName || "",
-                userEmail: user?.email || "",
-                brainNotes: nextNotes,
-                updatedAt: Date.now(),
-            };
-            localStorage.setItem(memKey, JSON.stringify(payload));
-        } catch {
-            // ignore storage quota errors
+        if (typeof window !== "undefined") {
+            try {
+                const memKey = getAccountMemoryKey(user);
+                const resolvedName = resolveAccountDisplayName(user);
+                const firstName = extractFirstName(resolvedName);
+                const payload = {
+                    userName: resolvedName || user?.name || "",
+                    userFirstName: firstName || resolvedName || "",
+                    userEmail: user?.email || "",
+                    brainNotes: nextNotes,
+                    updatedAt: Date.now(),
+                };
+                localStorage.setItem(memKey, JSON.stringify(payload));
+            } catch {
+                // ignore storage quota errors
+            }
+        }
+
+        if (user?.id) {
+            fetch("/api/memory", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ notes: nextNotes }),
+            }).catch(() => {});
+        }
+    }, [user]);
+
+    const removeBrainMemoryNote = useCallback((noteText = "") => {
+        const target = String(noteText || "").trim();
+        const nextNotes = target ? (brainNotesRef.current || []).filter((n) => n !== target) : [];
+        brainNotesRef.current = nextNotes;
+        setBrainNotes(nextNotes);
+
+        if (typeof window !== "undefined") {
+            try {
+                const memKey = getAccountMemoryKey(user);
+                const resolvedName = resolveAccountDisplayName(user);
+                const firstName = extractFirstName(resolvedName);
+                localStorage.setItem(
+                    memKey,
+                    JSON.stringify({
+                        userName: resolvedName || user?.name || "",
+                        userFirstName: firstName || resolvedName || "",
+                        userEmail: user?.email || "",
+                        brainNotes: nextNotes,
+                        updatedAt: Date.now(),
+                    })
+                );
+            } catch {
+                // ignore
+            }
+        }
+
+        if (user?.id) {
+            fetch("/api/memory", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ note: target }),
+            }).catch(() => {});
         }
     }, [user]);
 
     const userMemory = useMemo(() => {
+        const birthdayContext = getBirthdayContext(brainNotes);
         if (!user) {
-            return brainNotes.length > 0 ? { userName: "", userFirstName: "", userEmail: "", brainNotes } : null;
+            return brainNotes.length > 0
+                ? { userName: "", userFirstName: "", userEmail: "", brainNotes, birthdayContext }
+                : null;
         }
         const resolvedName = resolveAccountDisplayName(user);
         const firstName = extractFirstName(resolvedName);
@@ -563,6 +651,7 @@ export function AuthProvider({ children }) {
             userFirstName: firstName || resolvedName || "",
             userEmail: user.email || "",
             brainNotes,
+            birthdayContext,
         };
     }, [user, brainNotes]);
 
@@ -1034,6 +1123,7 @@ export function AuthProvider({ children }) {
                 user,
                 userMemory,
                 saveBrainMemoryNotes,
+                removeBrainMemoryNote,
                 isAuthenticated: !!user,
                 isInitialized,
                 isLoading,

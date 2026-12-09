@@ -22,6 +22,8 @@ import {
   Layers,
   Workflow,
   Code2,
+  Download,
+  Monitor,
   Menu,
   X,
 } from "lucide-react";
@@ -1015,6 +1017,10 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [canInstallPwa, setCanInstallPwa] = useState(false);
+  const [isInstalledApp, setIsInstalledApp] = useState(false);
+  const [installFeedback, setInstallFeedback] = useState("");
+  const [showBrowserInstallGuide, setShowBrowserInstallGuide] = useState(false);
 
   const containerRef = useRef(null);
   const currentPrompt = SAMPLE_PROMPTS[selectedPromptIdx];
@@ -1038,6 +1044,68 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       document.body.style.height = prevBodyHeight;
     };
   }, []);
+
+  // Track PWA desktop installation readiness & standalone display state
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncPwaState = () => {
+      const standalone =
+        window.matchMedia?.("(display-mode: standalone)")?.matches ||
+        window.navigator?.standalone === true;
+      setIsInstalledApp(Boolean(standalone));
+      setCanInstallPwa(Boolean(window.__indicaInstallPrompt));
+    };
+    syncPwaState();
+    window.addEventListener("indica:pwa-status", syncPwaState);
+    return () => window.removeEventListener("indica:pwa-status", syncPwaState);
+  }, []);
+
+  const handleInstallDesktopApp = async () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage?.setItem("indica_desktop_auto_wake", "1");
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent("indica:enable-desktop-wake"));
+
+    const promptEvent = window.__indicaInstallPrompt;
+    if (promptEvent && typeof promptEvent.prompt === "function") {
+      try {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice?.outcome === "accepted") {
+          window.__indicaInstallPrompt = null;
+          setCanInstallPwa(false);
+          setIsInstalledApp(true);
+          setInstallFeedback("Indica Desktop App installed. Hay Indica auto-wake is enabled.");
+          return;
+        }
+      } catch {
+        // fall through to browser menu guide
+      }
+    }
+    setShowBrowserInstallGuide((prev) => !prev);
+    setInstallFeedback("Hay Indica auto-wake is armed. Use Chrome or Edge's Install icon in the address bar, or use the Windows Auto-Start script below.");
+  };
+
+  const handleDownloadWindowsLauncher = () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage?.setItem("indica_desktop_auto_wake", "1");
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent("indica:enable-desktop-wake"));
+    const url = `/api/desktop-launcher?os=windows&origin=${encodeURIComponent(window.location.origin)}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Indica-Desktop-Setup.bat";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setInstallFeedback("Downloading Indica-Desktop-Setup.bat — run it once to add Indica to Windows Startup and launch in app mode.");
+  };
 
   // High-performance 120 FPS Scroll-driven Reveal Observer + Continuous Live Scroll Scrub
   useEffect(() => {
@@ -1322,6 +1390,17 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               <span>Open Search Workspace</span>
               <ArrowRight size={15} />
             </LiquidNavControl>
+          </div>
+
+          <div className="hero-desktop-footnote">
+            <a
+              href="#download-app"
+              onClick={(e) => handleNavClick(e, "download-app")}
+              className="hero-desktop-download-link"
+            >
+              <Download size={13} />
+              <span>Install Indica Desktop App &amp; PC Auto-Start</span>
+            </a>
           </div>
         </div>
 
@@ -1867,6 +1946,91 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       </section>
 
       {/* =========================================================================
+          8.5 DESKTOP WEB APPLICATION DOWNLOAD & AUTO-BOOT SECTION (HANDCRAFTED)
+          ========================================================================= */}
+      <section id="download-app" className="desktop-app-section">
+        <div className="editorial-container">
+          <div className="desktop-app-grid">
+            <div className="desktop-app-intro scroll-reveal" data-live-scroll>
+              <span className="editorial-eyebrow">Desktop Web Application</span>
+              <h2 className="editorial-heading-lg desktop-app-heading">
+                Keep Indica on your desktop, ready the second you open your PC.
+              </h2>
+              <p className="desktop-app-lead">
+                Install Indica as a quiet, standalone desktop web application. When launched from your desktop or Windows startup, hands-free &ldquo;Hay Indica&rdquo; wake listening turns on automatically—while its memory keeps track of your work schedule, upcoming birthday, and everyday preferences.
+              </p>
+
+              <div className="desktop-app-actions">
+                <LiquidNavControl
+                  as="button"
+                  type="button"
+                  className="editorial-pill-btn-black editorial-liquid-card-btn desktop-primary-download-btn"
+                  onClick={handleInstallDesktopApp}
+                >
+                  <Download size={16} />
+                  <span>
+                    {isInstalledApp
+                      ? "Installed as Desktop App"
+                      : canInstallPwa
+                      ? "Download Desktop App"
+                      : "Install Indica Web App"}
+                  </span>
+                </LiquidNavControl>
+
+                <button
+                  type="button"
+                  className="desktop-startup-script-btn"
+                  onClick={handleDownloadWindowsLauncher}
+                >
+                  <Monitor size={15} />
+                  <span>Windows PC Auto-Start (.bat)</span>
+                </button>
+              </div>
+
+              {(installFeedback || showBrowserInstallGuide) && (
+                <div className="desktop-install-note" role="status">
+                  {installFeedback && <p className="desktop-install-msg">{installFeedback}</p>}
+                  {showBrowserInstallGuide && (
+                    <ol className="desktop-install-steps">
+                      <li>In Chrome or Microsoft Edge, click the <strong>Install app</strong> icon in the address bar (or menu → <strong>Apps → Install this site as an app</strong>).</li>
+                      <li>Or run <strong>Indica-Desktop-Setup.bat</strong> once to create a Desktop icon and register Windows Startup launch with <code>?autostart=voice</code>.</li>
+                      <li>Allow microphone permission once when prompted—every launch afterward arms &ldquo;Hay Indica&rdquo; automatically.</li>
+                    </ol>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="desktop-app-ledger scroll-reveal scroll-delay-1" data-live-scroll>
+              <div className="desktop-ledger-row">
+                <span className="desktop-ledger-num">01</span>
+                <div className="desktop-ledger-copy">
+                  <h3>Standalone Desktop Window</h3>
+                  <p>Runs cleanly in its own frameless window from your Desktop or taskbar with zero tab clutter.</p>
+                </div>
+              </div>
+
+              <div className="desktop-ledger-row">
+                <span className="desktop-ledger-num">02</span>
+                <div className="desktop-ledger-copy">
+                  <h3>Hands-Free Wake on Launch</h3>
+                  <p>Automatically switches disabled &ldquo;Hay Indica&rdquo; listening to ON when opened as a desktop app, so you speak without clicking.</p>
+                </div>
+              </div>
+
+              <div className="desktop-ledger-row">
+                <span className="desktop-ledger-num">03</span>
+                <div className="desktop-ledger-copy">
+                  <h3>Sharp Personal Memory</h3>
+                  <p>Remembers your date of birth to wish you on your birthday, adapts to your office or college schedule, and recalls small daily notes when giving advice.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
           9. FAQ ACCORDION SECTION (BONE #f6f5f5)
           ========================================================================= */}
       <section id="faq" className="editorial-faq-section">
@@ -1955,6 +2119,9 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               </a>
               <a href="#trust" onClick={(e) => handleNavClick(e, "trust")} className="editorial-footer-link">
                 Data Sovereignty
+              </a>
+              <a href="#download-app" onClick={(e) => handleNavClick(e, "download-app")} className="editorial-footer-link">
+                Desktop Web App
               </a>
             </div>
 

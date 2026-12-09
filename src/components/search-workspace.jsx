@@ -64,6 +64,7 @@ import { ConversationActionMenu } from "@/components/conversation-action-menu";
 import { DeleteChatModal } from "@/components/delete-chat-modal";
 import { analyzeAcousticDNA } from "@/lib/voice-cloning";
 import { DocumentTemplateShowcase } from "@/components/document-template-showcase";
+import { extractPersonalMemoryUpdates } from "@/lib/live-brain";
 
 function LiquidModePill({ children, baseClass = "search-mode-pill", className = "", onClick, title, ...props }) {
   const btnRef = useRef(null);
@@ -1073,7 +1074,7 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
             }
         }
     };
-    const { user, userMemory, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
+    const { user, userMemory, saveBrainMemoryNotes, addToHistory, history, isAuthenticated, openAuthModal, deleteHistoryItem, togglePinHistoryItem } = useAuth();
     const [convMenuAnchor, setConvMenuAnchor] = useState(null);
     const [pendingDeleteActiveChat, setPendingDeleteActiveChat] = useState(null);
     const [translateModalTarget, setTranslateModalTarget] = useState(null);
@@ -1220,12 +1221,22 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
             const effectiveMode = shouldGenerateImage ? "generate_image" : nextMode;
 
             const isFirstTurnOfChat = !overrideChatId && activeMessages.length === 0 && !result;
-            const userContextPayload = userMemory?.userFirstName
+            const localMemUpdates = trimmed ? extractPersonalMemoryUpdates(trimmed) : [];
+            if (localMemUpdates.length > 0) {
+                saveBrainMemoryNotes?.(localMemUpdates);
+            }
+            const clientTimeStr = typeof window !== "undefined"
+                ? new Date().toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" })
+                : "";
+            const userContextPayload = (userMemory?.userFirstName || (userMemory?.brainNotes && userMemory.brainNotes.length > 0) || localMemUpdates.length > 0)
                 ? {
-                    userName: userMemory.userName,
-                    userFirstName: userMemory.userFirstName,
-                    userEmail: userMemory.userEmail,
+                    userName: userMemory?.userName || "",
+                    userFirstName: userMemory?.userFirstName || "",
+                    userEmail: userMemory?.userEmail || "",
                     isFirstTurn: isFirstTurnOfChat,
+                    brainNotes: [...(userMemory?.brainNotes || []), ...localMemUpdates],
+                    birthdayContext: userMemory?.birthdayContext || null,
+                    clientTime: clientTimeStr,
                 }
                 : undefined;
 
@@ -1247,6 +1258,10 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                         data: fileToAnalyze.data,
                     } : undefined,
                 });
+
+            if (Array.isArray(data?.memoryUpdates) && data.memoryUpdates.length > 0) {
+                saveBrainMemoryNotes?.(data.memoryUpdates);
+            }
 
             // Prepare compact attachment snapshot (compressed photo thumbnail or PDF/doc metadata) for safe history
             let attachmentSnapshot = null;
@@ -1604,17 +1619,35 @@ export const SearchWorkspace = React.memo(function SearchWorkspace({
                 <div className={`headline-block ${!hasConversationView ? "hero-centered" : ""}`}>
                   {!hasConversationView ? (
                     <div className="pro-workspace-hero">
-                      <div className="pro-greeting-pill">
+                      <div className={`pro-greeting-pill ${userMemory?.birthdayContext?.isBirthdayToday ? "is-birthday" : ""}`}>
                         <span className="pro-greeting-dot" />
-                        <span>{firstName ? `${timeGreeting}, ${firstName}` : "Neural Indic Intelligence"}</span>
+                        <span>
+                          {userMemory?.birthdayContext?.isBirthdayToday
+                            ? `Happy Birthday, ${firstName || "Friend"}${userMemory.birthdayContext.ageTurning ? ` — ${userMemory.birthdayContext.ageTurning}` : ""}`
+                            : firstName
+                            ? `${timeGreeting}, ${firstName}`
+                            : "Neural Indic Intelligence"}
+                        </span>
                       </div>
                       <h1 className="pro-workspace-title">
                         Every Voice Has a Question. <br />
                         <span className="pro-italic-serif">INDICA Has the Answer.</span>
                       </h1>
                       <p className="pro-workspace-subtitle">
-                        Ask naturally in any Indian language. Indica retrieves live multi-engine evidence, analyzes documents, and converses with authentic human warmth.
+                        {userMemory?.birthdayContext?.isBirthdayToday
+                          ? `Wishing you a joyful birthday, ${firstName || "my friend"}! Ask me anything or let's plan a memorable day around your schedule.`
+                          : "Ask naturally in any Indian language. Indica retrieves live multi-engine evidence, analyzes documents, and converses with authentic human warmth."}
                       </p>
+                      {userMemory?.birthdayContext?.isBirthdayToday && (
+                        <button
+                          type="button"
+                          className="pro-birthday-action-pill"
+                          onClick={() => void submitSearch(`It is my birthday today! Give me warm wishes and suggest how I can celebrate well around my work schedule and hobbies.`, "ai", true)}
+                        >
+                          <Sparkles size={13} />
+                          <span>Hear your personal Birthday Wish &amp; Day Plan</span>
+                        </button>
+                      )}
                     </div>
                   ) : result ? (
                     <div className="result-header-block">

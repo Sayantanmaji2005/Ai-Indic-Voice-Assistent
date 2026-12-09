@@ -1603,9 +1603,38 @@ export function IndicaLiveAssistant({
                     processUserSpokenTurn(initialPrompt.trim());
                 }, 220);
             } else {
-                timer = setTimeout(() => {
-                    startListeningRef.current?.();
-                }, 380);
+                const bday = userMemoryRef.current?.birthdayContext;
+                const bdayKey = `indica_live_bday_wished_${new Date().getFullYear()}`;
+                let alreadyWishedToday = false;
+                try {
+                    alreadyWishedToday = window.localStorage?.getItem(bdayKey) === "1";
+                } catch {
+                    alreadyWishedToday = false;
+                }
+                if (bday?.isBirthdayToday && !alreadyWishedToday) {
+                    try {
+                        window.localStorage?.setItem(bdayKey, "1");
+                    } catch {
+                        // ignore
+                    }
+                    const first = userMemoryRef.current?.userFirstName;
+                    const lang = selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current;
+                    const wishLine = lang === "bn"
+                        ? `শুভ জন্মদিন${first ? ` ${first}` : ""}! আজকের দিনটা আপনার খুব সুন্দর ও আনন্দময় কাটুক। বলুন, আজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?`
+                        : lang === "hi"
+                        ? `जन्मदिन की ढेरों शुभकामनाएँ${first ? ` ${first}` : ""}! आशा है आपका आज का दिन बहुत खास रहे। बताइए, आज मैं आपकी क्या मदद कर सकती हूँ?`
+                        : `Happy Birthday${first ? `, ${first}` : ""}! Wishing you a truly wonderful year ahead. Tell me, how can I help make your day special?`;
+                    timer = setTimeout(() => {
+                        isProcessingTurnRef.current = true;
+                        setCurrentAiText(wishLine);
+                        setState("speaking");
+                        void playAiSpokenResponse(wishLine, lang);
+                    }, 360);
+                } else {
+                    timer = setTimeout(() => {
+                        startListeningRef.current?.();
+                    }, 380);
+                }
             }
         }
 

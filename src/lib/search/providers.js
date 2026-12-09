@@ -1,5 +1,6 @@
 import { extractAttachmentContent, classifyDocumentType } from "@/lib/server/ocr-service";
 import { detectLanguage, languageByCode } from "@/lib/languages";
+import { extractPersonalMemoryUpdates, getBirthdayContext, mergeMemoryNotes } from "@/lib/live-brain";
 const fallbackSources = [
     {
         id: "britannica",
@@ -353,15 +354,30 @@ MANDATORY LANGUAGE FIDELITY RULES:
    - NEVER read markdown headings, raw bullets, citations, brackets, or math formatting.
    - End softly with a warm, caring closing.
    - Set "detectedLanguage": "${resolvedLangInfo.code}".`;
-        const accountMemoryDirective = cleanFirstName
-            ? isFirstTurn
-                ? `\nSIGNED-IN USER MEMORY & PERSONALIZED FIRST GREETING:
-- Signed-in User: "${fullUserName}" (Preferred First Name: "${cleanFirstName}"${userContext?.userEmail ? `, Email: "${userContext.userEmail}"` : ""}).
-- THIS IS THE FIRST TURN OF THIS CONVERSATION:
-  • Right at the opening of "spokenExplanation" (and cleanly at the start of "executiveSummary" unless generating a formal standalone PDF/Word document body), warmly address "${cleanFirstName}" by name in the user's language (e.g., "Hey ${cleanFirstName}, ...", "नमस्ते ${cleanFirstName}, ...", "নমস্কার ${cleanFirstName}, ...") before immediately delivering the accurate answer!
-  • Remember "${fullUserName}" in conversation memory if the user asks their name.`
-                : `\nSIGNED-IN USER MEMORY:
-- Signed-in User: "${fullUserName}" (First name: "${cleanFirstName}"). Remember who they are if they refer to themselves or ask their name, and address them naturally by name only when contextually fitting.`
+        const deterministicMem = extractPersonalMemoryUpdates(query);
+        const savedBrainNotes = mergeMemoryNotes(
+            Array.isArray(userContext?.brainNotes) ? userContext.brainNotes : [],
+            deterministicMem,
+            60
+        );
+        const bdayInfo = userContext?.birthdayContext?.hasBirthday
+            ? userContext.birthdayContext
+            : getBirthdayContext(savedBrainNotes);
+        const birthdayBannerPrompt = bdayInfo?.isBirthdayToday
+            ? `\n- 🎂 TODAY IS THE USER'S BIRTHDAY (${bdayInfo.dobDisplay})${bdayInfo.ageTurning ? ` — Turning ${bdayInfo.ageTurning}!` : ""}: Warmly wish them a heartfelt Happy Birthday right at the start of "spokenExplanation" & "executiveSummary" unless writing a formal document, and weave warm awareness if they mention today's plans!`
+            : bdayInfo?.hasBirthday && bdayInfo.daysUntilBirthday > 0 && bdayInfo.daysUntilBirthday <= 3
+            ? `\n- 📅 UPCOMING BIRTHDAY: User's birthday (${bdayInfo.dobDisplay}) is in ${bdayInfo.daysUntilBirthday} day(s).`
+            : "";
+        const personalBrainBlock = savedBrainNotes.length > 0
+            ? `\nSAVED PERSONAL BRAIN NOTES (DOB, WORK SCHEDULE, HABITS & DAILY DETAILS — ALWAYS APPLY FOR PERSONALIZED OPINIONS & ADVICE):\n${savedBrainNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n- OPINION & SCHEDULE DIRECTIVE: If the user asks for advice, daily planning, time-based suggestions, or "what do you think?", factor in their saved working hours, DOB, goals, and preferences to give a crisp, caring, human-like personal opinion grounded in what they shared!`
+            : "";
+
+        const accountMemoryDirective = (cleanFirstName || savedBrainNotes.length > 0 || birthdayBannerPrompt)
+            ? `\nPERSONAL USER MEMORY & IDENTITY (${userContext?.clientTime || new Date().toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" })}):
+${cleanFirstName ? (isFirstTurn
+                ? `- Signed-in User: "${fullUserName}" (Preferred First Name: "${cleanFirstName}"${userContext?.userEmail ? `, Email: "${userContext.userEmail}"` : ""}).
+- THIS IS THE FIRST TURN OF THIS CONVERSATION: Warmly address "${cleanFirstName}" by name right at the opening of "spokenExplanation" (and cleanly at the start of "executiveSummary" unless generating a standalone PDF/Word document body) before delivering the answer!`
+                : `- Continuing conversation with "${fullUserName}" (First name: "${cleanFirstName}"). Address them naturally by name only when contextually warm.`) : ""}${birthdayBannerPrompt}${personalBrainBlock}`
             : "";
 
         const systemPrompt = `You are INDICA SUPER-INTELLIGENCE — India's premier cognitive AI assistant and deep search engine.
@@ -454,7 +470,8 @@ JSON SCHEMA (Respond ONLY with valid JSON):
     "High-value follow-up inquiry 3"
   ],
   "confidence": "high",
-  "whyThisAnswer": "Synthesized with Indica Super-Intelligence grounded against live multi-engine sources."${hasStructuredDocContext ? `,
+  "whyThisAnswer": "Synthesized with Indica Super-Intelligence grounded against live multi-engine sources.",
+  "memoryUpdates": ["Optional concise personal fact shared by the user in this message (e.g. 'User birthday (DOB): December 9 [DOB:12-09]', 'User work & daily schedule: ...', 'User preference: ...'), or [] if none"]${hasStructuredDocContext ? `,
   "documentCategory": "resume_cv | medical_report | prescription | invoice_bill | academic_marksheet | id_document | formal_letter | general_document",
   "documentTitle": "Concise document title",
   "documentTemplate": {
@@ -550,6 +567,7 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                     parsed.keyFacts
                                 ),
                                 isGeneratedDocument: isDocComposer,
+                                memoryUpdates: mergeMemoryNotes(deterministicMem, Array.isArray(parsed.memoryUpdates) ? parsed.memoryUpdates : [], 8),
                                 ocrSource: ocrResult.source || "gemini_multimodal_vision",
                             };
                         }
@@ -617,6 +635,7 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                     parsed.keyFacts
                                 ),
                                 isGeneratedDocument: isDocComposer,
+                                memoryUpdates: mergeMemoryNotes(deterministicMem, Array.isArray(parsed.memoryUpdates) ? parsed.memoryUpdates : [], 8),
                                 ocrSource: ocrResult.source,
                             };
                         }
@@ -674,6 +693,7 @@ JSON SCHEMA (Respond ONLY with valid JSON):
                                 parsed.keyFacts
                             ),
                             isGeneratedDocument: isDocComposer,
+                            memoryUpdates: mergeMemoryNotes(deterministicMem, Array.isArray(parsed.memoryUpdates) ? parsed.memoryUpdates : [], 8),
                             ocrSource: ocrResult.source,
                         };
                     }
