@@ -569,6 +569,7 @@ export function IndicaLiveAssistant({
     }, [conversationHistory, currentUserText, currentAiText, state]);
 
     const [liveSearchSources, setLiveSearchSources] = useState([]);
+    const [isLinkRequest, setIsLinkRequest] = useState(false);
     const [lastSearchQuery, setLastSearchQuery] = useState("");
 
     // References
@@ -1099,6 +1100,8 @@ export function IndicaLiveAssistant({
         isProcessingTurnRef.current = true;
         liveTextRef.current = "";
         userSpokeRef.current = false;
+        setLiveSearchSources([]);
+        setIsLinkRequest(false);
         setState("thinking");
         setCurrentUserText("");
         setCurrentAiText("");
@@ -1146,6 +1149,7 @@ export function IndicaLiveAssistant({
             const rewrittenUser = (data.rewrittenUser && String(data.rewrittenUser).trim()) || text;
             const reply = data.reply || (selectedLanguageRef.current === "bn" ? "আমি আপনার কথা শুনেছি।" : "I hear you clearly.");
             const replyLang = data.language || selectedLanguageRef.current;
+            setIsLinkRequest(Boolean(data.linkRequest));
 
             if (data.language) {
                 detectedLanguageRef.current = data.language;
@@ -1948,6 +1952,10 @@ export function IndicaLiveAssistant({
     }
 
     const hasDialogueContent = conversationHistory.length > 0 || Boolean(currentUserText);
+    const latestAssistantTurnIndex = conversationHistory.reduce(
+        (lastIndex, turn, index) => turn.role === "assistant" ? index : lastIndex,
+        -1
+    );
 
     return (
         <div className={`indica-live-aesthetic-wrapper ${isClosing ? "is-closing" : "is-entering"}`}>
@@ -2098,17 +2106,47 @@ export function IndicaLiveAssistant({
                                 ) : (
                                     <>
                                         {conversationHistory.map((turn, idx) => (
-                                            <div
-                                                key={`hist-${idx}`}
-                                                className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}
-                                            >
-                                                <div className="turn-header">
-                                                    <span className="turn-author">
-                                                        {turn.role === "user" ? "You" : "Indica"}
-                                                    </span>
+                                            <React.Fragment key={`hist-${idx}`}>
+                                                <div className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}>
+                                                    <div className="turn-header">
+                                                        <span className="turn-author">
+                                                            {turn.role === "user" ? "You" : "Indica"}
+                                                        </span>
+                                                    </div>
+                                                    <div className="turn-bubble">{turn.content}</div>
                                                 </div>
-                                                <div className="turn-bubble">{turn.content}</div>
-                                            </div>
+                                                {turn.role === "assistant" && idx === latestAssistantTurnIndex && (isLinkRequest || liveSearchSources.length > 0) && (
+                                                    <div className="indica-live-related-links" aria-label="Related links">
+                                                        <div className="indica-live-related-links-title">Related links</div>
+                                                        {liveSearchSources.length > 0 ? (
+                                                            <div className="indica-live-related-links-list">
+                                                                {liveSearchSources.map((source, linkIndex) => {
+                                                                    let domain = "";
+                                                                    try {
+                                                                        domain = new URL(source.url).hostname.replace(/^www\./, "");
+                                                                    } catch {
+                                                                        domain = source.publisher || "Web source";
+                                                                    }
+                                                                    return (
+                                                                        <a
+                                                                            key={`${source.url}-${linkIndex}`}
+                                                                            href={source.url}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="indica-live-related-link"
+                                                                        >
+                                                                            <span>{source.title || domain}</span>
+                                                                            <small>{domain}</small>
+                                                                        </a>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        ) : (
+                                                            <p className="indica-live-related-links-empty">I couldn’t verify a matching link right now.</p>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </React.Fragment>
                                         ))}
 
                                         {/* Live streaming speech capture with instant Send button */}
