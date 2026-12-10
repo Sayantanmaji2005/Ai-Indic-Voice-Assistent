@@ -1861,7 +1861,7 @@ export function IndicaLiveAssistant({
             // speech session / Whisper capture so the next user turn is still heard.
             startListeningRef.current?.();
             idleHangupHandlerRef.current?.();
-        }, 5 * 60 * 1000);
+        }, 60 * 1000);
     }, [isOpen, isClosing, resetIdleTimer]);
     idleHangupHandlerRef.current = scheduleIdleHangup;
 
