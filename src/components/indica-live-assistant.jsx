@@ -1553,6 +1553,7 @@ export function IndicaLiveAssistant({
                 const threshold = Math.max(0.015, noiseFloor * 2.05);
 
                 if (rms > threshold) {
+                    if (!hasDetectedSpeech) resetIdleTimer();
                     if (!hasDetectedSpeech && preRollChunks.length > 0) {
                         audioChunksRef.current.push(...preRollChunks);
                         preRollChunks.length = 0;
@@ -1579,7 +1580,7 @@ export function IndicaLiveAssistant({
             console.warn("Amplified Whisper capture notice:", err);
             setState("idle");
         }
-    }, [ensureMicStreamConnected, stopVadCapture, transcribeWithServerWhisper]);
+    }, [ensureMicStreamConnected, resetIdleTimer, stopVadCapture, transcribeWithServerWhisper]);
 
     // Start speech recognition listening with strict session token isolation + parallel boosted Whisper shadow capture
     const startListening = useCallback(async () => {
