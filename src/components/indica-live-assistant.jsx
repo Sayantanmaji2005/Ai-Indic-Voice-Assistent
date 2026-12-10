@@ -55,6 +55,72 @@ function estimateMinimumSpeechDurationMs(text) {
     return Math.max(500, (wordCount / 2.7) * 1000 * 0.55);
 }
 
+function getTimeAwareOpening(langCode) {
+    const hour = new Date().getHours();
+    const period = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 21 ? "evening" : "night";
+    const code = langCode || "en";
+
+    if (code === "hi") {
+        const greeting = period === "morning" ? "सुप्रभात!" : period === "afternoon" ? "नमस्कार!" : period === "evening" ? "शुभ संध्या!" : "शुभ रात्रि!";
+        return `${greeting} मैं इंडिका, आपकी वॉइस साथी हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?`;
+    }
+    if (code === "bn") {
+        const greeting = period === "morning" ? "শুভ সকাল!" : period === "afternoon" ? "শুভ দুপুর!" : period === "evening" ? "শুভ সন্ধ্যা!" : "শুভ রাত্রি!";
+        return `${greeting} আমি ইন্ডিকা, আপনার ভয়েস সঙ্গী। বলুন, আজ কীভাবে সাহায্য করতে পারি?`;
+    }
+
+    const greetings = {
+        en: { morning: "Good morning!", afternoon: "Good afternoon!", evening: "Good evening!", night: "Good night!" },
+        mr: { morning: "शुभ सकाळ!", afternoon: "नमस्कार!", evening: "शुभ संध्याकाळ!", night: "शुभ रात्री!" },
+        ta: { morning: "காலை வணக்கம்!", afternoon: "வணக்கம்!", evening: "மாலை வணக்கம்!", night: "இரவு வணக்கம்!" },
+        te: { morning: "శుభోదయం!", afternoon: "నమస్కారం!", evening: "శుభ సాయంత్రం!", night: "శుభరాత్రి!" },
+        gu: { morning: "સુપ્રભાત!", afternoon: "નમસ્તે!", evening: "શુભ સાંજ!", night: "શુભ રાત્રિ!" },
+        pa: { morning: "ਸ਼ੁਭ ਸਵੇਰ!", afternoon: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ!", evening: "ਸ਼ੁਭ ਸ਼ਾਮ!", night: "ਸ਼ੁਭ ਰਾਤਰੀ!" },
+        kn: { morning: "ಶುಭೋದಯ!", afternoon: "ನಮಸ್ಕಾರ!", evening: "ಶುಭ ಸಂಜೆ!", night: "ಶುಭ ರಾತ್ರಿ!" },
+        ml: { morning: "സുപ്രഭാതം!", afternoon: "നമസ്കാരം!", evening: "ശുഭ സായാഹ്നം!", night: "ശുഭ രാത്രി!" },
+        ur: { morning: "صبح بخیر!", afternoon: "آداب!", evening: "شام بخیر!", night: "شب بخیر!" },
+        or: { morning: "ଶୁଭ ସକାଳ!", afternoon: "ନମସ୍କାର!", evening: "ଶୁଭ ସନ୍ଧ୍ୟା!", night: "ଶୁଭ ରାତ୍ରି!" },
+        as: { morning: "শুভ পুৱা!", afternoon: "নমস্কাৰ!", evening: "শুভ সন্ধিয়া!", night: "শুভ ৰাতি!" },
+        ne: { morning: "शुभ प्रभात!", afternoon: "नमस्कार!", evening: "शुभ सन्ध्या!", night: "शुभ रात्रि!" },
+        bho: { morning: "राम-राम, शुभ बिहान!", afternoon: "प्रणाम!", evening: "शुभ साँझ!", night: "शुभ रात!" },
+        mai: { morning: "सुप्रभात!", afternoon: "प्रणाम!", evening: "शुभ साँझ!", night: "शुभ रात्रि!" },
+        sa: { morning: "सुप्रभातम्!", afternoon: "नमस्कारः!", evening: "शुभसन्ध्या!", night: "शुभरात्रिः!" },
+        kok: { morning: "शुभ सकाळ!", afternoon: "नमस्कार!", evening: "शुभ सांज!", night: "शुभ रात!" },
+        ks: { morning: "صبح بخیر!", afternoon: "آداب!", evening: "شام بخیر!", night: "شب بخیر!" },
+        sd: { morning: "صبح جو سلام!", afternoon: "آداب!", evening: "شام جو سلام!", night: "رات جو سلام!" },
+        doi: { morning: "शुभ प्रभात!", afternoon: "नमस्कार!", evening: "शुभ संध्या!", night: "शुभ रात्री!" },
+        sat: { morning: "ᱥᱟᱱᱟᱢ ᱡᱚᱦᱟᱨ!", afternoon: "ᱡᱚᱦᱟᱨ!", evening: "ᱥᱟᱱᱟᱢ ᱡᱚᱦᱟᱨ!", night: "ᱡᱚᱦᱟᱨ!" },
+        mni: { morning: "ꯁꯨꯕ ꯅꯨꯃꯤꯠ!", afternoon: "ꯈꯨꯔꯨꯝꯖꯔꯤ!", evening: "ꯁꯨꯕ ꯊꯥꯡꯖ!", night: "ꯁꯨꯕ ꯅꯤꯡꯊꯧ!" },
+        brx: { morning: "फुंनि मोजां!", afternoon: "खुलुमबाय!", evening: "सांनि मोजां!", night: "हरनि मोजां!" },
+    };
+    const greeting = greetings[code]?.[period];
+    const agent = getVoiceAgentForLanguage(code);
+    const nativeGreeting = agent.greeting.replace(/^[^.!?।]+[.!?।]\s*/u, `${greeting || ""} `).trim();
+    return nativeGreeting || `${greeting || "Hello!"} I'm Indica, your voice companion. How could I assist you?`;
+}
+
+function isStandaloneIndicaWake(text) {
+    const normalized = String(text || "").normalize("NFKC").trim().replace(/[.!?,;:،۔！？]+$/u, "").toLowerCase();
+    return /^(?:(?:hey|hi|hello|okay|ok|yo)\s+)*(?:indica|indika|indigo)$/iu.test(normalized);
+}
+
+function getIdleGoodbye(langCode) {
+    const messages = {
+        en: "It's been quiet for a little while, so I'll let you go. Bye for now, and I'm here whenever you need me.",
+        hi: "काफ़ी देर से आपकी आवाज़ नहीं आई, इसलिए मैं अभी कॉल बंद कर रही हूँ। फिर मिलते हैं, अपना ख़याल रखिए।",
+        bn: "অনেকক্ষণ আপনার কথা শুনিনি, তাই এবার কলটা শেষ করছি। আবার কথা হবে—ভালো থাকবেন।",
+        mr: "खूप वेळ तुमचा आवाज ऐकू आला नाही, म्हणून आता कॉल संपवते. पुन्हा बोलूया—काळजी घ्या.",
+        ta: "நீண்ட நேரமாக உங்கள் குரல் கேட்கவில்லை, அதனால் இப்போது அழைப்பை முடிக்கிறேன். மீண்டும் பேசலாம், கவனமாக இருங்கள்.",
+        te: "చాలాసేపటి నుంచి మీ మాట వినిపించలేదు, అందుకే ఇప్పుడు కాల్ ముగిస్తున్నాను. మళ్లీ మాట్లాడుకుందాం, జాగ్రత్తగా ఉండండి.",
+        gu: "ઘણા સમયથી તમારો અવાજ સંભળાયો નથી, એટલે હવે કૉલ પૂરો કરું છું. ફરી વાત કરીશું, ધ્યાન રાખજો.",
+        pa: "ਕਾਫ਼ੀ ਦੇਰ ਤੋਂ ਤੁਹਾਡੀ ਆਵਾਜ਼ ਨਹੀਂ ਸੁਣੀ, ਇਸ ਲਈ ਹੁਣ ਕਾਲ ਖ਼ਤਮ ਕਰਦੀ ਹਾਂ। ਫਿਰ ਗੱਲ ਕਰਾਂਗੇ, ਆਪਣਾ ਧਿਆਨ ਰੱਖਿਓ।",
+        kn: "ಬಹಳ ಸಮಯದಿಂದ ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ, ಹಾಗಾಗಿ ಈಗ ಕರೆಯನ್ನು ಮುಗಿಸುತ್ತೇನೆ. ಮತ್ತೆ ಮಾತನಾಡೋಣ, ಜಾಗ್ರತೆ.",
+        ml: "കുറേ നേരമായി നിങ്ങളുടെ ശബ്ദം കേട്ടില്ല, അതിനാൽ ഇപ്പോൾ കോൾ അവസാനിപ്പിക്കുകയാണ്. വീണ്ടും സംസാരിക്കാം, ശ്രദ്ധിക്കണേ.",
+        ur: "کافی دیر سے آپ کی آواز نہیں آئی، اس لیے اب کال ختم کرتی ہوں۔ پھر بات ہوگی، اپنا خیال رکھیے۔",
+    };
+    return messages[langCode] || messages.en;
+}
+
 // Synthesizes a crisp modern descending dual-tone phone call disconnect sound via Web Audio API
 async function playCallHangupSound() {
     if (typeof window === "undefined") return;
@@ -607,6 +673,7 @@ export function IndicaLiveAssistant({
     const detectedLanguageRef = useRef(null);
     const startListeningRef = useRef(null);
     const idleFollowupTimerRef = useRef(null);
+    const idleHangupHandlerRef = useRef(null);
     const idlePromptCountRef = useRef(0);
     const consecutiveErrorsRef = useRef(0);
     const sessionTokenRef = useRef(0);
@@ -829,6 +896,7 @@ export function IndicaLiveAssistant({
 
         if (!isMutedRef.current && !isEndingCallRef.current) {
             setState("listening");
+            idleHangupHandlerRef.current?.();
             setTimeout(() => {
                 if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current && !isEndingCallRef.current) {
                     startListeningRef.current?.();
@@ -1065,6 +1133,47 @@ export function IndicaLiveAssistant({
         const cleanedInput = cleanVoiceTranscript(spokenText || "") || spokenText?.trim();
         const text = cleanedInput?.trim();
         if (!text || isProcessingTurnRef.current) return;
+
+        // A wake word by itself is a conversational cue, not a request for the AI brain.
+        if (isStandaloneIndicaWake(text)) {
+            resetIdleTimer();
+            stopVadCapture();
+            if (shadowRecorderRef.current && shadowRecorderRef.current.state !== "inactive") {
+                try {
+                    shadowRecorderRef.current.stop();
+                } catch {
+                    // ignore
+                }
+            }
+            shadowRecorderRef.current = null;
+            shadowChunksRef.current = [];
+            if (silenceTimerRef.current) {
+                clearTimeout(silenceTimerRef.current);
+                silenceTimerRef.current = null;
+            }
+            sessionTokenRef.current += 1;
+            if (recognitionRef.current) {
+                try {
+                    recognitionRef.current.onresult = null;
+                    recognitionRef.current.onend = null;
+                    recognitionRef.current.onerror = null;
+                    recognitionRef.current.abort();
+                } catch {
+                    // ignore
+                }
+                recognitionRef.current = null;
+            }
+            isProcessingTurnRef.current = true;
+            liveTextRef.current = "";
+            userSpokeRef.current = false;
+            setCurrentUserText("");
+            const ackLang = detectedLanguageRef.current || selectedLanguageRef.current;
+            const ack = ackLang === "hi" ? "हम्म, जी?" : ackLang === "bn" ? "হুম, বলুন?" : "Mm-hmm?";
+            setCurrentAiText(ack);
+            setState("speaking");
+            await playAiSpokenResponse(ack, ackLang === "auto" ? "en" : ackLang);
+            return;
+        }
 
         resetIdleTimer();
         if (silenceTimerRef.current) {
@@ -1746,6 +1855,23 @@ export function IndicaLiveAssistant({
     processUserSpokenTurnRef.current = processUserSpokenTurn;
     const playAiSpokenResponseRef = useRef(playAiSpokenResponse);
     playAiSpokenResponseRef.current = playAiSpokenResponse;
+    const scheduleIdleHangup = useCallback(() => {
+        resetIdleTimer();
+        if (!isOpen || isClosing || isMutedRef.current || isEndingCallRef.current) return;
+        idleFollowupTimerRef.current = setTimeout(() => {
+            idleFollowupTimerRef.current = null;
+            if (isMutedRef.current || isEndingCallRef.current || isProcessingTurnRef.current || stateRef.current !== "listening") return;
+
+            const lang = detectedLanguageRef.current || selectedLanguageRef.current;
+            const goodbye = getIdleGoodbye(lang === "auto" ? "en" : lang);
+            stopVadCapture();
+            pendingEndCallRef.current = true;
+            setCurrentAiText(goodbye);
+            setState("speaking");
+            void playAiSpokenResponseRef.current?.(goodbye, lang === "auto" ? "en" : lang);
+        }, 5 * 60 * 1000);
+    }, [isOpen, isClosing, resetIdleTimer, stopVadCapture]);
+    idleHangupHandlerRef.current = scheduleIdleHangup;
 
     // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
     useEffect(() => {
@@ -1788,8 +1914,13 @@ export function IndicaLiveAssistant({
                         void playAiSpokenResponseRef.current?.(wishLine, lang);
                     }, 360);
                 } else {
+                    const openingLang = selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current;
+                    const openingLine = getTimeAwareOpening(openingLang);
                     timer = setTimeout(() => {
-                        startListeningRef.current?.();
+                        isProcessingTurnRef.current = true;
+                        setCurrentAiText(openingLine);
+                        setState("speaking");
+                        void playAiSpokenResponseRef.current?.(openingLine, openingLang);
                     }, 380);
                 }
             }
@@ -1901,8 +2032,10 @@ export function IndicaLiveAssistant({
             setIsMuted(false);
             isProcessingTurnRef.current = false;
             setState("listening");
+            idleHangupHandlerRef.current?.();
             setTimeout(() => startListeningRef.current?.(), 100);
         } else {
+            resetIdleTimer();
             setIsMuted(true);
             sessionTokenRef.current += 1;
             stopAiSpeech();
