@@ -56,8 +56,20 @@ function estimateMinimumSpeechDurationMs(text) {
 }
 
 function getTimeAwareOpening(langCode) {
-    const hour = new Date().getHours();
-    const period = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 21 ? "evening" : "night";
+    const now = new Date();
+    let hour = now.getHours();
+    try {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const localHour = new Intl.DateTimeFormat("en", {
+            timeZone,
+            hour: "2-digit",
+            hourCycle: "h23",
+        }).formatToParts(now).find((part) => part.type === "hour")?.value;
+        if (localHour) hour = Number(localHour);
+    } catch {
+        // Fall back to the device's local clock if timezone data is unavailable.
+    }
+    const period = hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 22 ? "evening" : "night";
     const code = langCode || "en";
 
     if (code === "hi") {
