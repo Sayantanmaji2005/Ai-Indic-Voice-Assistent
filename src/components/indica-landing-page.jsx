@@ -1391,17 +1391,6 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
               <ArrowRight size={15} />
             </LiquidNavControl>
           </div>
-
-          <div className="hero-desktop-footnote">
-            <a
-              href="#download-app"
-              onClick={(e) => handleNavClick(e, "download-app")}
-              className="hero-desktop-download-link"
-            >
-              <Download size={13} />
-              <span>Install Indica Desktop App &amp; PC Auto-Start</span>
-            </a>
-          </div>
         </div>
 
         {/* Live Acoustic Frequency Waveform Pillars (Rising upwards from bottom edge - Pure White, 120 FPS GPU Accelerated) */}
