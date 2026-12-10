@@ -116,23 +116,6 @@ function isStandaloneIndicaWake(text) {
     return /^(?:(?:hey|hi|hello|okay|ok|yo)\s+)*(?:indica|indika|indigo)$/iu.test(normalized);
 }
 
-function getIdleGoodbye(langCode) {
-    const messages = {
-        en: "It's been quiet for a little while, so I'll let you go. Bye for now, and I'm here whenever you need me.",
-        hi: "काफ़ी देर से आपकी आवाज़ नहीं आई, इसलिए मैं अभी कॉल बंद कर रही हूँ। फिर मिलते हैं, अपना ख़याल रखिए।",
-        bn: "অনেকক্ষণ আপনার কথা শুনিনি, তাই এবার কলটা শেষ করছি। আবার কথা হবে—ভালো থাকবেন।",
-        mr: "खूप वेळ तुमचा आवाज ऐकू आला नाही, म्हणून आता कॉल संपवते. पुन्हा बोलूया—काळजी घ्या.",
-        ta: "நீண்ட நேரமாக உங்கள் குரல் கேட்கவில்லை, அதனால் இப்போது அழைப்பை முடிக்கிறேன். மீண்டும் பேசலாம், கவனமாக இருங்கள்.",
-        te: "చాలాసేపటి నుంచి మీ మాట వినిపించలేదు, అందుకే ఇప్పుడు కాల్ ముగిస్తున్నాను. మళ్లీ మాట్లాడుకుందాం, జాగ్రత్తగా ఉండండి.",
-        gu: "ઘણા સમયથી તમારો અવાજ સંભળાયો નથી, એટલે હવે કૉલ પૂરો કરું છું. ફરી વાત કરીશું, ધ્યાન રાખજો.",
-        pa: "ਕਾਫ਼ੀ ਦੇਰ ਤੋਂ ਤੁਹਾਡੀ ਆਵਾਜ਼ ਨਹੀਂ ਸੁਣੀ, ਇਸ ਲਈ ਹੁਣ ਕਾਲ ਖ਼ਤਮ ਕਰਦੀ ਹਾਂ। ਫਿਰ ਗੱਲ ਕਰਾਂਗੇ, ਆਪਣਾ ਧਿਆਨ ਰੱਖਿਓ।",
-        kn: "ಬಹಳ ಸಮಯದಿಂದ ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ, ಹಾಗಾಗಿ ಈಗ ಕರೆಯನ್ನು ಮುಗಿಸುತ್ತೇನೆ. ಮತ್ತೆ ಮಾತನಾಡೋಣ, ಜಾಗ್ರತೆ.",
-        ml: "കുറേ നേരമായി നിങ്ങളുടെ ശബ്ദം കേട്ടില്ല, അതിനാൽ ഇപ്പോൾ കോൾ അവസാനിപ്പിക്കുകയാണ്. വീണ്ടും സംസാരിക്കാം, ശ്രദ്ധിക്കണേ.",
-        ur: "کافی دیر سے آپ کی آواز نہیں آئی، اس لیے اب کال ختم کرتی ہوں۔ پھر بات ہوگی، اپنا خیال رکھیے۔",
-    };
-    return messages[langCode] || messages.en;
-}
-
 // Synthesizes a crisp modern descending dual-tone phone call disconnect sound via Web Audio API
 async function playCallHangupSound() {
     if (typeof window === "undefined") return;
@@ -1874,15 +1857,12 @@ export function IndicaLiveAssistant({
             idleFollowupTimerRef.current = null;
             if (isMutedRef.current || isEndingCallRef.current || isProcessingTurnRef.current || stateRef.current !== "listening") return;
 
-            const lang = detectedLanguageRef.current || selectedLanguageRef.current;
-            const goodbye = getIdleGoodbye(lang === "auto" ? "en" : lang);
-            stopVadCapture();
-            pendingEndCallRef.current = true;
-            setCurrentAiText(goodbye);
-            setState("speaking");
-            void playAiSpokenResponseRef.current?.(goodbye, lang === "auto" ? "en" : lang);
+            // Keep long pauses from ending the live call. Refresh the browser's
+            // speech session / Whisper capture so the next user turn is still heard.
+            startListeningRef.current?.();
+            idleHangupHandlerRef.current?.();
         }, 5 * 60 * 1000);
-    }, [isOpen, isClosing, resetIdleTimer, stopVadCapture]);
+    }, [isOpen, isClosing, resetIdleTimer]);
     idleHangupHandlerRef.current = scheduleIdleHangup;
 
     // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
