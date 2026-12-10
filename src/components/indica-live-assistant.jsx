@@ -1164,7 +1164,7 @@ export function IndicaLiveAssistant({
             userSpokeRef.current = false;
             setCurrentUserText("");
             const ackLang = detectedLanguageRef.current || selectedLanguageRef.current;
-            const ack = ackLang === "hi" ? "हम्म, जी?" : ackLang === "bn" ? "হুম, বলুন?" : "Mm-hmm?";
+            const ack = ackLang === "hi" ? "हम्म, जी?" : ackLang === "bn" ? "হুম, বলুন?" : "Hmm? I'm listening.";
             setCurrentAiText(ack);
             setState("speaking");
             await playAiSpokenResponse(ack, ackLang === "auto" ? "en" : ackLang);
@@ -1223,7 +1223,7 @@ export function IndicaLiveAssistant({
                 ? "हम्म, सुन रही हूँ।"
                 : backchannelLang === "bn"
                 ? "হুম, শুনছি।"
-                : "Mm-hmm, I'm listening.";
+                : "Hmm, I'm listening.";
             if (backchannelTimerRef.current) clearTimeout(backchannelTimerRef.current);
             backchannelTimerRef.current = setTimeout(() => {
                 backchannelTimerRef.current = null;
