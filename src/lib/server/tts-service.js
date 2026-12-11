@@ -330,7 +330,9 @@ export class ServerTtsService {
             if (isMultilingualV2) voiceSettings.speed = 1.0;
 
             try {
-                const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?optimize_streaming_latency=2&output_format=mp3_44100_128`, {
+                const query = new URLSearchParams({ output_format: "mp3_44100_128" });
+                if (!isV4) query.set("optimize_streaming_latency", "2");
+                const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?${query}`, {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
