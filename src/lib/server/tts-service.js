@@ -312,11 +312,17 @@ export class ServerTtsService {
                     },
                 }),
             });
-            if (!response.ok)
+            if (!response.ok) {
+                console.warn("ElevenLabs TTS request failed:", {
+                    status: response.status,
+                    language: langCode,
+                    customVoice: Boolean(customVoiceId),
+                });
                 return null;
+            }
             return await response.arrayBuffer();
-        }
-        catch {
+        } catch (error) {
+            console.warn("ElevenLabs TTS request error:", error?.message || "Unknown request error");
             return null;
         }
     }

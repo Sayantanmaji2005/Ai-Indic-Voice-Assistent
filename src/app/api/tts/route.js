@@ -8,7 +8,13 @@ export async function POST(request) {
         }
         const audioBuffer = await ServerTtsService.synthesize(text, language, voiceId);
         if (!audioBuffer) {
-            return NextResponse.json({ success: false, fallback: true, message: "TTS not available or failed" });
+            return NextResponse.json(
+                { success: false, fallback: true, message: "Speech audio is temporarily unavailable. Use browser speech or try again shortly." },
+                {
+                    status: 503,
+                    headers: { "Retry-After": "10" },
+                }
+            );
         }
         return new Response(audioBuffer, {
             status: 200,

@@ -501,6 +501,8 @@ export async function POST(request) {
                 if (res.ok) {
                     const data = await res.json();
                     rawBrainOutput = data.choices?.[0]?.message?.content?.trim() || "";
+                } else {
+                    console.warn("OpenAI live chat fallback failed:", { status: res.status });
                 }
             } catch (e) {
                 console.warn("OpenAI live chat notice:", e);

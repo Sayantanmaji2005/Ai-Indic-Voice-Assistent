@@ -337,6 +337,8 @@ export async function POST(request) {
                             engine: "openai-whisper-1",
                         });
                     }
+                } else {
+                    console.warn("OpenAI Whisper fallback failed:", { status: res.status });
                 }
             } catch (openAiErr) {
                 console.warn("OpenAI Whisper fallback exception:", openAiErr);
