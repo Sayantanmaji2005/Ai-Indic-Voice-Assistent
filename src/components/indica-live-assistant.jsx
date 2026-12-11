@@ -668,7 +668,6 @@ export function IndicaLiveAssistant({
     const detectedLanguageRef = useRef(null);
     const startListeningRef = useRef(null);
     const idleFollowupTimerRef = useRef(null);
-    const backchannelTimerRef = useRef(null);
     const idleHangupHandlerRef = useRef(null);
     const idlePromptCountRef = useRef(0);
     const consecutiveErrorsRef = useRef(0);
@@ -1212,36 +1211,6 @@ export function IndicaLiveAssistant({
         setCurrentAiText("");
         setLastSearchQuery(text);
 
-        // Give a short spoken acknowledgment if the answer takes a moment,
-        // like a natural listening backchannel, without delaying the request.
-        if (typeof window !== "undefined" && window.speechSynthesis) {
-            const backchannelLang = selectedLanguageRef.current === "auto"
-                ? analyzeLanguageSignals(text, "auto", detectedLanguageRef.current || "en").language
-                : selectedLanguageRef.current;
-            const langInfo = languageByCode(backchannelLang === "auto" ? "en" : backchannelLang);
-            const backchannel = backchannelLang === "hi"
-                ? "हम्म, सुन रही हूँ।"
-                : backchannelLang === "bn"
-                ? "হুম, শুনছি।"
-                : "Hmm, I'm listening.";
-            if (backchannelTimerRef.current) clearTimeout(backchannelTimerRef.current);
-            backchannelTimerRef.current = setTimeout(() => {
-                backchannelTimerRef.current = null;
-                if (!isProcessingTurnRef.current || stateRef.current !== "thinking") return;
-                const utterance = new SpeechSynthesisUtterance(backchannel);
-                utterance.lang = langInfo.speechCode || "en-IN";
-                utterance.rate = 1.05;
-                utterance.pitch = 1;
-                utterance.volume = 0.72;
-                const shortCode = langInfo.code.toLowerCase();
-                const voice = window.speechSynthesis.getVoices().find((candidate) =>
-                    candidate.lang.toLowerCase().startsWith(shortCode)
-                );
-                if (voice) utterance.voice = voice;
-                window.speechSynthesis.speak(utterance);
-            }, 850);
-        }
-
         const prevHistory = conversationHistoryRef.current || [];
         const provisionalHistory = [...prevHistory, { role: "user", content: text }];
         conversationHistoryRef.current = provisionalHistory;
@@ -1280,10 +1249,6 @@ export function IndicaLiveAssistant({
                 throw new Error(`Live chat HTTP ${res.status}`);
             }
 
-            if (backchannelTimerRef.current) {
-                clearTimeout(backchannelTimerRef.current);
-                backchannelTimerRef.current = null;
-            }
             const data = await res.json();
             const rewrittenUser = (data.rewrittenUser && String(data.rewrittenUser).trim()) || text;
             const reply = data.reply || (selectedLanguageRef.current === "bn" ? "আমি আপনার কথা শুনেছি।" : "I hear you clearly.");
@@ -1340,10 +1305,6 @@ export function IndicaLiveAssistant({
                 openAuthModal?.();
             }
         } catch (err) {
-            if (backchannelTimerRef.current) {
-                clearTimeout(backchannelTimerRef.current);
-                backchannelTimerRef.current = null;
-            }
             console.error("Live turn processing error:", err);
             const fallbackLang = detectedLanguageRef.current || selectedLanguageRef.current;
             const fallbackReply = fallbackLang === "bn"
@@ -1960,10 +1921,6 @@ export function IndicaLiveAssistant({
 
         return () => {
             if (timer) clearTimeout(timer);
-            if (backchannelTimerRef.current) {
-                clearTimeout(backchannelTimerRef.current);
-                backchannelTimerRef.current = null;
-            }
             sessionTokenRef.current += 1;
             resetIdleTimer();
             stopAiSpeech();
