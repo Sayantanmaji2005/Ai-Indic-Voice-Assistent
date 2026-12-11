@@ -232,8 +232,12 @@ function buildIndicCanvasPdf({ title, subtitle, executiveSummary, blocks, source
       if (subtitle) {
         context.fillStyle = "#6b7280";
         context.font = `400 20px ${FONT_FAMILY}`;
-        context.fillText(stripInlineFormatting(subtitle), MARGIN_X, ty + 4);
-        ty += 34;
+        const subtitleLines = wrapCanvasText(context, stripInlineFormatting(subtitle), CONTENT_W);
+        for (const line of subtitleLines) {
+          context.fillText(line, MARGIN_X, ty + 4);
+          ty += 26;
+        }
+        ty += 8;
       }
 
       context.strokeStyle = "#e5e7eb";
@@ -246,8 +250,13 @@ function buildIndicCanvasPdf({ title, subtitle, executiveSummary, blocks, source
     } else {
       context.fillStyle = "#9ca3af";
       context.font = `600 18px ${FONT_FAMILY}`;
-      context.fillText(stripInlineFormatting(title).slice(0, 80), MARGIN_X, 66);
-      y = 108;
+      const continuationTitle = wrapCanvasText(context, stripInlineFormatting(title), CONTENT_W);
+      let titleY = 56;
+      for (const line of continuationTitle) {
+        context.fillText(line, MARGIN_X, titleY);
+        titleY += 24;
+      }
+      y = Math.max(108, titleY + 12);
     }
 
     pages.push(c);
@@ -265,9 +274,22 @@ function buildIndicCanvasPdf({ title, subtitle, executiveSummary, blocks, source
       const candidate = current ? `${current} ${w}` : w;
       if (context.measureText(candidate).width <= maxWidth) {
         current = candidate;
-      } else {
-        if (current) lines.push(current);
-        current = w;
+        continue;
+      }
+
+      if (current) lines.push(current);
+      current = "";
+
+      // URLs, email addresses, and other unbroken tokens still need to fit
+      // inside the page instead of being clipped at the right edge.
+      for (const char of Array.from(w)) {
+        const charCandidate = current + char;
+        if (current && context.measureText(charCandidate).width > maxWidth) {
+          lines.push(current);
+          current = char;
+        } else {
+          current = charCandidate;
+        }
       }
     }
     if (current) lines.push(current);
