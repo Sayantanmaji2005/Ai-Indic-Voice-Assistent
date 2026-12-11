@@ -43,6 +43,186 @@ function containsNonLatinScript(text = "") {
   return /[^\u0000-\u024F\u2000-\u206F\s]/.test(String(text || ""));
 }
 
+function normalizeResumeText(text = "") {
+  return String(text || "")
+    // Some generated resume fields arrive with tracking encoded as literal
+    // spaces between letters (for example, "T a r g e t  R o l e").
+    .replace(/(^|\s)((?:[A-Za-z]\s+){1,}[A-Za-z])(?=\s|[.,:;!?/|)]|$)/gm, (_, prefix, spacedWord) =>
+      `${prefix}${spacedWord.replace(/\s+/g, "")}`
+    )
+    .replace(/[\t ]{2,}/g, " ")
+    .trim();
+}
+
+function normalizeResumeBlocks(blocks = []) {
+  return blocks.map((block) => ({
+    ...block,
+    ...(block.text ? { text: normalizeResumeText(block.text) } : {}),
+    ...(Array.isArray(block.items) ? { items: block.items.map(normalizeResumeText) } : {}),
+    ...(Array.isArray(block.headers) ? { headers: block.headers.map(normalizeResumeText) } : {}),
+    ...(Array.isArray(block.rows) ? { rows: block.rows.map((row) => row.map(normalizeResumeText)) } : {}),
+  }));
+}
+
+function buildResumePdf({ title, executiveSummary, blocks, fileName }) {
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 19;
+  const contentWidth = pageWidth - margin * 2;
+  const bottom = pageHeight - 17;
+  let y = 22;
+
+  const drawPageTop = (continuation = false) => {
+    doc.setFillColor(15, 39, 56);
+    doc.rect(0, 0, pageWidth, 3, "F");
+    doc.setFillColor(18, 116, 122);
+    doc.rect(0, 3, pageWidth, 1, "F");
+    if (continuation) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`${title}  |  RESUME`, margin, 13);
+    }
+    y = continuation ? 21 : 23;
+  };
+
+  const addPage = () => {
+    doc.addPage();
+    drawPageTop(true);
+  };
+
+  const ensureSpace = (height) => {
+    if (y + height > bottom) addPage();
+  };
+
+  const drawWrappedLines = (text, { font = "normal", size = 9.5, x = margin, width = contentWidth, lineHeight = 4.8, color = [39, 50, 62] } = {}) => {
+    doc.setFont("helvetica", font);
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+    const lines = doc.splitTextToSize(normalizeResumeText(stripInlineFormatting(text)), width);
+    for (const line of lines) {
+      ensureSpace(lineHeight);
+      doc.text(line, x, y);
+      y += lineHeight;
+    }
+    return lines.length;
+  };
+
+  drawPageTop();
+  const candidateName = normalizeResumeText(stripInlineFormatting(title))
+    .replace(/\s+(?:resume|cv)\s+(?:analysis|profile|review)$/i, "") || "Professional Resume";
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(23);
+  doc.setTextColor(15, 39, 56);
+  const nameLines = doc.splitTextToSize(candidateName, contentWidth);
+  for (const line of nameLines) {
+    ensureSpace(10);
+    doc.text(line, margin, y);
+    y += 10;
+  }
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(18, 116, 122);
+  doc.text("PROFESSIONAL RESUME", margin, y + 1);
+  y += 8;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 7;
+
+  const drawSectionHeading = (heading) => {
+    ensureSpace(12);
+    y += 2;
+    doc.setFillColor(18, 116, 122);
+    doc.rect(margin, y - 3, 1.1, 5.2, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 39, 56);
+    doc.text(normalizeResumeText(stripInlineFormatting(heading)).toUpperCase(), margin + 3, y + 1);
+    y += 7;
+  };
+
+  if (executiveSummary) {
+    drawSectionHeading("Profile Summary");
+    drawWrappedLines(executiveSummary, { size: 9.4, lineHeight: 4.7 });
+    y += 3;
+  }
+
+  for (const block of blocks) {
+    if (block.type === "hr") {
+      ensureSpace(5);
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 4;
+      continue;
+    }
+
+    if (["h1", "h2", "h3", "h4"].includes(block.type)) {
+      drawSectionHeading(block.text);
+      continue;
+    }
+
+    if (block.type === "paragraph" || block.type === "quote") {
+      drawWrappedLines(block.text, { size: block.type === "quote" ? 9 : 9.4, lineHeight: 4.7 });
+      y += 2;
+      continue;
+    }
+
+    if (block.type === "bullets" || block.type === "numbers") {
+      const fontSize = 9.2;
+      const lineHeight = 4.6;
+      for (const [index, item] of block.items.entries()) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(fontSize);
+        const lines = doc.splitTextToSize(normalizeResumeText(stripInlineFormatting(item)), contentWidth - 7);
+        lines.forEach((line, lineIndex) => {
+          ensureSpace(lineHeight);
+          if (lineIndex === 0) {
+            doc.setTextColor(18, 116, 122);
+            doc.text(block.type === "numbers" ? `${index + 1}.` : "•", margin + 1, y);
+          }
+          doc.setTextColor(39, 50, 62);
+          doc.text(line, margin + 6, y);
+          y += lineHeight;
+        });
+        y += 1;
+      }
+      y += 2;
+      continue;
+    }
+
+    if (block.type === "table" && block.headers?.length) {
+      ensureSpace(16);
+      autoTable(doc, {
+        startY: y,
+        head: [block.headers],
+        body: block.rows || [],
+        margin: { left: margin, right: margin },
+        styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2.2, overflow: "linebreak", textColor: [39, 50, 62] },
+        headStyles: { fillColor: [15, 39, 56], textColor: [255, 255, 255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [245, 248, 250] },
+      });
+      y = (doc.lastAutoTable?.finalY || y + 16) + 5;
+    }
+  }
+
+  const totalPages = doc.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, pageHeight - 13, pageWidth - margin, pageHeight - 13);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(120, 132, 145);
+    doc.text("Resume", margin, pageHeight - 8);
+    doc.text(`${page} / ${totalPages}`, pageWidth - margin, pageHeight - 8, { align: "right" });
+  }
+
+  doc.save(`${sanitizeFileName(fileName || candidateName)}.pdf`);
+  return `${sanitizeFileName(fileName || candidateName)}.pdf`;
+}
+
 /**
  * Parses markdown into structured document blocks for both PDF and Word generation.
  */
@@ -503,16 +683,30 @@ export function exportToPdf({
   category = "",
   fileName,
 }) {
-  const blocks = parseDocBlocks(content);
-  const fullText = `${title}\n${subtitle}\n${executiveSummary}\n${content}`;
+  const isResume = String(category || "").toLowerCase() === "resume_cv";
+  const normalizedTitle = isResume ? normalizeResumeText(title) : title;
+  const normalizedSubtitle = isResume ? normalizeResumeText(subtitle) : subtitle;
+  const normalizedSummary = isResume ? normalizeResumeText(executiveSummary) : executiveSummary;
+  const parsedBlocks = parseDocBlocks(content);
+  const blocks = isResume ? normalizeResumeBlocks(parsedBlocks) : parsedBlocks;
+  const fullText = `${normalizedTitle}\n${normalizedSubtitle}\n${normalizedSummary}\n${content}`;
 
-  const outputName = `${sanitizeFileName(fileName || title)}.pdf`;
+  if (isResume && !containsNonLatinScript(fullText)) {
+    return buildResumePdf({
+      title: normalizedTitle,
+      executiveSummary: normalizedSummary,
+      blocks,
+      fileName,
+    });
+  }
+
+  const outputName = `${sanitizeFileName(fileName || normalizedTitle)}.pdf`;
 
   if (containsNonLatinScript(fullText)) {
     const indicPdf = buildIndicCanvasPdf({
-      title,
-      subtitle,
-      executiveSummary,
+      title: normalizedTitle,
+      subtitle: normalizedSubtitle,
+      executiveSummary: normalizedSummary,
       blocks,
       sources,
       category,
@@ -558,15 +752,15 @@ export function exportToPdf({
   doc.setFont("helvetica", "bold");
   doc.setFontSize(17);
   doc.setTextColor(11, 37, 42);
-  const titleLines = doc.splitTextToSize(stripInlineFormatting(title), maxWidth);
+  const titleLines = doc.splitTextToSize(stripInlineFormatting(normalizedTitle), maxWidth);
   doc.text(titleLines, marginX, y);
   y += titleLines.length * 7.2 + 2;
 
-  if (subtitle) {
+  if (normalizedSubtitle) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(107, 114, 128);
-    doc.text(stripInlineFormatting(subtitle), marginX, y);
+    doc.text(stripInlineFormatting(normalizedSubtitle), marginX, y);
     y += 5;
   }
 
@@ -574,10 +768,10 @@ export function exportToPdf({
   doc.line(marginX, y, pageWidth - marginX, y);
   y += 8;
 
-  if (executiveSummary) {
+  if (normalizedSummary) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
-    const sumLines = doc.splitTextToSize(stripInlineFormatting(executiveSummary), maxWidth - 10);
+    const sumLines = doc.splitTextToSize(stripInlineFormatting(normalizedSummary), maxWidth - 10);
     const boxH = 10 + sumLines.length * 5;
     ensureSpace(boxH + 6);
     doc.setFillColor(249, 245, 239);
