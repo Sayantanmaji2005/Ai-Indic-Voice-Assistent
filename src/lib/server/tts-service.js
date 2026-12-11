@@ -165,6 +165,22 @@ const GOOGLE_TTS_LANG_FALLBACK = {
     mni: "bn",
 };
 
+// Eleven v4 Turbo can enforce the language for native pronunciation. Languages
+// without a direct ISO code supported by the model use their closest script or
+// spoken-language fallback while keeping their own voice profile and override.
+const ELEVENLABS_LANGUAGE_CODES = {
+    bho: "hi",
+    mai: "hi",
+    sa: "hi",
+    sat: "hi",
+    brx: "hi",
+    mni: "bn",
+};
+
+function normLanguageEnvCode(langCode) {
+    return String(langCode || "").replace(/[^a-z0-9]/gi, "").toUpperCase();
+}
+
 export class ServerTtsService {
     /**
      * Prepares clean, natural spoken text for lifelike human voice synthesis
@@ -293,40 +309,59 @@ export class ServerTtsService {
         if (!apiKey)
             return null;
         const profile = LANGUAGE_ACOUSTIC_PROFILES[langCode] || LANGUAGE_ACOUSTIC_PROFILES.hi;
-        const voiceId = customVoiceId || process.env.ELEVENLABS_VOICE_ID || profile.preferredVoice || "cgSgspJ2msm6clMCkdW9";
-        try {
-            const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?optimize_streaming_latency=2&output_format=mp3_44100_128`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "xi-api-key": apiKey,
-                    Accept: "audio/mpeg",
-                },
-                body: JSON.stringify({
-                    text,
-                    model_id: "eleven_multilingual_v2",
-                    voice_settings: {
-                        stability: profile.stability,
-                        similarity_boost: profile.similarity_boost,
-                        style: profile.style,
-                        use_speaker_boost: profile.use_speaker_boost,
+        const languageVoiceId = process.env[`ELEVENLABS_VOICE_ID_${normLanguageEnvCode(langCode)}`];
+        const voiceId = customVoiceId || languageVoiceId || process.env.ELEVENLABS_VOICE_ID || profile.preferredVoice || "cgSgspJ2msm6clMCkdW9";
+        const preferredModel = process.env.ELEVENLABS_TTS_MODEL || "eleven_v4_turbo";
+        const models = [...new Set([preferredModel, "eleven_v3", "eleven_multilingual_v2"])]
+            .filter((model) => model !== "eleven_flash_v2_5");
+
+        for (const modelId of models) {
+            const isV4 = modelId.startsWith("eleven_v4");
+            const isMultilingualV2 = modelId === "eleven_multilingual_v2";
+            const voiceSettings = {
+                stability: profile.stability,
+                similarity_boost: profile.similarity_boost,
+            };
+            if (!isV4) {
+                voiceSettings.style = profile.style;
+                voiceSettings.use_speaker_boost = false;
+            }
+            // v4 sets natural default pacing; v2 supports an explicit 1.0 speed.
+            if (isMultilingualV2) voiceSettings.speed = 1.0;
+
+            try {
+                const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?optimize_streaming_latency=2&output_format=mp3_44100_128`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "xi-api-key": apiKey,
+                        Accept: "audio/mpeg",
                     },
-                }),
-                signal: AbortSignal.timeout(10000),
-            });
-            if (!response.ok) {
+                    body: JSON.stringify({
+                        text,
+                        model_id: modelId,
+                        ...(!isMultilingualV2 ? { language_code: ELEVENLABS_LANGUAGE_CODES[langCode] || langCode } : {}),
+                        voice_settings: voiceSettings,
+                    }),
+                    signal: AbortSignal.timeout(10000),
+                });
+                if (response.ok) return await response.arrayBuffer();
+
                 console.warn("ElevenLabs TTS request failed:", {
                     status: response.status,
                     language: langCode,
+                    model: modelId,
                     customVoice: Boolean(customVoiceId),
                 });
+                // A model/voice compatibility rejection can use the next supported model.
+                // Auth, quota, and rate-limit failures should fall through immediately.
+                if (response.status !== 400 && response.status !== 422) return null;
+            } catch (error) {
+                console.warn("ElevenLabs TTS request error:", error?.message || "Unknown request error");
                 return null;
             }
-            return await response.arrayBuffer();
-        } catch (error) {
-            console.warn("ElevenLabs TTS request error:", error?.message || "Unknown request error");
-            return null;
         }
+        return null;
     }
     /**
      * Generates genuine native human speech using studio-grade Indic Neural Models.
@@ -339,7 +374,7 @@ export class ServerTtsService {
             const voice = NATIVE_INDIC_NEURAL_VOICES[langCode] || NATIVE_INDIC_NEURAL_VOICES.hi;
             const tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            const { audioStream } = await tts.toStream(text, { pitch: "+0Hz", rate: "+2%", volume: "+0%" });
+            const { audioStream } = await tts.toStream(text, { pitch: "+0Hz", rate: "+0%", volume: "+0%" });
             const chunks = [];
             return new Promise((resolve) => {
                 const timeout = setTimeout(() => {
