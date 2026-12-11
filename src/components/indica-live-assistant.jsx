@@ -50,11 +50,6 @@ function splitSpeechIntoChunks(text, maxLength = 180) {
     return chunks;
 }
 
-function estimateMinimumSpeechDurationMs(text) {
-    const wordCount = String(text || "").trim().split(/\s+/u).filter(Boolean).length;
-    return Math.max(500, (wordCount / 2.7) * 1000 * 0.55);
-}
-
 function getTimeAwareOpening(langCode) {
     const now = new Date();
     let hour = now.getHours();
@@ -1073,11 +1068,6 @@ export function IndicaLiveAssistant({
                     ttsAnalyserRef.current = null;
 
                     audio.onended = () => {
-                        const minimumExpectedMs = estimateMinimumSpeechDurationMs(text);
-                        if (audio.currentTime * 1000 < minimumExpectedMs) {
-                            fallbackFromAudio();
-                            return;
-                        }
                         clearSpeechSafetyTimer();
                         clearAudioProgressTimer();
                         URL.revokeObjectURL(audioUrl);
@@ -1244,7 +1234,7 @@ export function IndicaLiveAssistant({
                     userFirstName: activeMem?.userFirstName || "",
                     userEmail: activeMem?.userEmail || "",
                 }),
-                signal: AbortSignal.timeout(15000),
+                signal: AbortSignal.timeout(20000),
             });
 
             if (!res.ok) {

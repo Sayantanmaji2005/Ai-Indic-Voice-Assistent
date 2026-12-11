@@ -378,28 +378,21 @@ export class ServerTtsService {
         if (!speechText)
             return null;
 
-        // 1. If user provided a specific custom voice ID (e.g. cloned voice): use ElevenLabs first
-        if (customVoiceId) {
-            const customAudio = await this.synthesizeElevenLabs(speechText, normLang, customVoiceId);
-            if (customAudio && customAudio.byteLength > 0) {
-                return customAudio;
-            }
-        }
-
-        // 2. PRIMARY: Dedicated Native Indic Neural Voices (Tanishaa for Bengali, Swara for Hindi, Aarohi for Marathi, Neerja for Indian English, etc.)
-        // Provides 100% authentic, human-grade conversational speech with true native phonetics and zero foreign accent.
-        const nativeNeuralAudio = await this.synthesizeEdgeNeural(speechText, normLang);
-        if (nativeNeuralAudio && nativeNeuralAudio.byteLength > 0) {
-            return nativeNeuralAudio;
-        }
-
-        // 3. ElevenLabs Multilingual v2 Fallback
+        // Prefer the configured ElevenLabs voice first. Its key and voice ID are
+        // configured for this app; trying Edge first can add a long delay before
+        // the preferred voice is even requested.
         const elevenAudio = await this.synthesizeElevenLabs(speechText, normLang, customVoiceId);
         if (elevenAudio && elevenAudio.byteLength > 0) {
             return elevenAudio;
         }
 
-        // 4. Google Indic Neural Speech Fallback
+        // Keep Edge Neural and Google as server-side fallbacks before the client
+        // needs to fall back to the browser's generic voice.
+        const nativeNeuralAudio = await this.synthesizeEdgeNeural(speechText, normLang);
+        if (nativeNeuralAudio && nativeNeuralAudio.byteLength > 0) {
+            return nativeNeuralAudio;
+        }
+
         const googleLang = GOOGLE_TTS_LANG_FALLBACK[normLang] || normLang;
         const nativeAudio = await this.synthesizeNativeIndic(speechText, googleLang);
         if (nativeAudio && nativeAudio.byteLength > 0) {

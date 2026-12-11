@@ -370,19 +370,10 @@ export async function POST(request) {
 
         let rawBrainOutput = "";
 
-        // 4. Try Groq Verified Ultra-Fast Cognitive Models with JSON structure
+        // 4. Try the configured Groq model first. Serially walking a list of
+        // models can exceed the live client's response deadline on quota/model errors.
         if (groqKey) {
-            const models = Array.from(
-                new Set(
-                    [
-                        process.env.GROQ_MODEL,
-                        "openai/gpt-oss-20b",
-                        "qwen/qwen3.8-27b",
-                        "openai/gpt-oss-120b",
-                        "allam-2-7b",
-                    ].filter(Boolean)
-                )
-            );
+            const models = [process.env.GROQ_MODEL || "openai/gpt-oss-20b"];
 
             for (const model of models) {
                 try {
@@ -402,7 +393,7 @@ export async function POST(request) {
                             Authorization: `Bearer ${groqKey}`,
                         },
                         body: JSON.stringify(payload),
-                        signal: AbortSignal.timeout(9000),
+                        signal: AbortSignal.timeout(6500),
                     });
 
                     if (res.ok) {
@@ -412,29 +403,8 @@ export async function POST(request) {
                             rawBrainOutput = content;
                             break;
                         }
-                    } else if (useJsonMode) {
-                        const retryRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-                            method: "POST",
-                            headers: {
-                                "Content-Type": "application/json",
-                                Authorization: `Bearer ${groqKey}`,
-                            },
-                            body: JSON.stringify({
-                                model,
-                                messages: conversationMessages,
-                                temperature: 0.65,
-                                max_tokens: 460,
-                            }),
-                            signal: AbortSignal.timeout(9000),
-                        });
-                        if (retryRes.ok) {
-                            const retryData = await retryRes.json();
-                            const content = retryData.choices?.[0]?.message?.content?.trim();
-                            if (content) {
-                                rawBrainOutput = content;
-                                break;
-                            }
-                        }
+                    } else {
+                        console.warn("Groq live chat returned a non-success status:", { status: res.status, model });
                     }
                 } catch (e) {
                     console.warn(`Groq live chat ${model} notice:`, e);
@@ -445,7 +415,7 @@ export async function POST(request) {
         // 5. Fallback to Gemini Flash if configured
         const geminiKey = process.env.GEMINI_API_KEY;
         if (!rawBrainOutput && geminiKey) {
-            for (const gModel of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+            for (const gModel of ["gemini-2.5-flash"]) {
                 try {
                     const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${gModel}:generateContent?key=${geminiKey}`;
                     const flatPrompt = [
@@ -463,7 +433,7 @@ export async function POST(request) {
                                 temperature: 0.65,
                             },
                         }),
-                        signal: AbortSignal.timeout(8000),
+                        signal: AbortSignal.timeout(5000),
                     });
                     if (gRes.ok) {
                         const gData = await gRes.json();
@@ -495,7 +465,7 @@ export async function POST(request) {
                         max_tokens: 320,
                         response_format: { type: "json_object" },
                     }),
-                    signal: AbortSignal.timeout(8000),
+                    signal: AbortSignal.timeout(5000),
                 });
 
                 if (res.ok) {
