@@ -1017,7 +1017,9 @@ export function IndicaLiveAssistant({
                     text,
                     language: lang,
                 }),
-                signal: AbortSignal.timeout(10000),
+                // Server synthesis may try Edge Neural and one or more provider
+                // fallbacks before it can return a complete audio file.
+                signal: AbortSignal.timeout(30000),
             });
 
             if (ttsRes.ok) {

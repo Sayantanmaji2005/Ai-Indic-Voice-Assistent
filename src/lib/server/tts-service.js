@@ -267,6 +267,7 @@ export class ServerTtsService {
                         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
                     },
                     cache: "no-store",
+                    signal: AbortSignal.timeout(6000),
                 });
                 if (res.ok) {
                     const buf = Buffer.from(await res.arrayBuffer());
@@ -311,6 +312,7 @@ export class ServerTtsService {
                         use_speaker_boost: profile.use_speaker_boost,
                     },
                 }),
+                signal: AbortSignal.timeout(10000),
             });
             if (!response.ok) {
                 console.warn("ElevenLabs TTS request failed:", {
@@ -341,8 +343,9 @@ export class ServerTtsService {
             const chunks = [];
             return new Promise((resolve) => {
                 const timeout = setTimeout(() => {
+                    audioStream.destroy();
                     resolve(null);
-                }, 8000);
+                }, 12000);
                 audioStream.on("data", (chunk) => chunks.push(chunk));
                 audioStream.on("end", () => {
                     clearTimeout(timeout);
