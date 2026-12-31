@@ -13147,158 +13147,90 @@ a {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 15px;
-  padding: 9px 18px;
+  gap: 13px;
+  padding: 8px 16px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(255, 254, 251, 0.96) 0%, rgba(246, 242, 233, 0.92) 100%);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1.25px solid rgba(10, 14, 18, 0.14);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -1px 0 rgba(10, 14, 18, 0.05),
-    0 14px 36px rgba(10, 14, 18, 0.12),
-    0 3px 10px rgba(10, 14, 18, 0.06);
-  isolation: isolate;
-}
-
-.indica-live-floating-dock::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0.34;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.14'/%3E%3C/svg%3E");
-  mix-blend-mode: multiply;
-  z-index: 0;
+  background: rgba(255, 253, 249, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1.75px solid #0a0e12;
+  box-shadow: 0 12px 30px rgba(10, 14, 18, 0.14);
 }
 
 .indica-live-dock-btn {
   position: relative;
-  z-index: 1;
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  background: radial-gradient(circle at 32% 24%, #ffffff 0%, #f5f1e7 64%, #eae2d3 100%);
-  border: 1.2px solid rgba(10, 14, 18, 0.13);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-    inset 0 -1.5px 2px rgba(10, 14, 18, 0.06),
-    0 2px 6px rgba(10, 14, 18, 0.07);
-  color: #111820;
+  background: #f5f2ea;
+  border: 1.5px solid rgba(10, 14, 18, 0.68);
+  box-shadow: 0 2px 0 rgba(10, 14, 18, 0.08);
+  color: #0a0e12;
   cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
-}
-
-.indica-live-dock-btn::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0.42;
-  background-image: radial-gradient(rgba(10, 14, 18, 0.08) 0.55px, transparent 0.55px);
-  background-size: 4px 4px;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease;
 }
 
 .indica-live-dock-btn .indica-dock-svg-icon {
-  position: relative;
-  z-index: 1;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  filter: drop-shadow(0 0.5px 0 rgba(255, 255, 255, 0.65));
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .indica-live-dock-btn:hover {
-  background: radial-gradient(circle at 32% 24%, #ffffff 0%, #efe9dc 62%, #e1d8c5 100%);
-  border-color: rgba(10, 14, 18, 0.28);
-  transform: translateY(-1.5px) scale(1.06);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    inset 0 -1.5px 2px rgba(10, 14, 18, 0.08),
-    0 5px 14px rgba(10, 14, 18, 0.12);
+  background: #ffffff;
+  border-color: #0a0e12;
+  transform: translateY(-1.5px);
+  box-shadow: 0 3px 0 #0a0e12;
 }
 
 .indica-live-dock-btn:active {
-  transform: scale(0.94);
+  transform: translateY(0) scale(0.95);
+  box-shadow: none;
 }
 
 .indica-live-dock-btn.active {
   color: #0a0e12;
-  border: 1.5px solid #0a0e12;
-  background: radial-gradient(circle at 32% 24%, #ffffff 0%, #f6f2e8 66%, #e7dfd0 100%);
-  box-shadow:
-    0 0 0 2px rgba(10, 14, 18, 0.07),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    0 3px 10px rgba(10, 14, 18, 0.11);
+  background: #ffffff;
+  border: 1.85px solid #0a0e12;
+  box-shadow: 0 2.5px 0 #0a0e12;
 }
 
 .indica-live-dock-btn.mic-action {
-  width: 52px;
-  height: 52px;
-  background: radial-gradient(circle at 32% 22%, #29323c 0%, #10161c 58%, #070a0d 100%);
-  border: 1.5px solid #0a0e12;
+  width: 50px;
+  height: 50px;
+  background: #0a0e12;
+  border: 2px solid #0a0e12;
   color: #ffffff;
-  box-shadow:
-    0 0 0 3px rgba(10, 14, 18, 0.07),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.28),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.48),
-    0 8px 22px rgba(10, 14, 18, 0.34);
-}
-
-.indica-live-dock-btn.mic-action::before {
-  opacity: 0.35;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 0.55px, transparent 0.55px);
-  background-size: 3.5px 3.5px;
-}
-
-.indica-live-dock-btn.mic-action .indica-dock-svg-icon {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  box-shadow: 0 0 0 3px rgba(10, 14, 18, 0.08), 0 6px 16px rgba(10, 14, 18, 0.24);
 }
 
 .indica-live-dock-btn.mic-action:hover {
-  background: radial-gradient(circle at 32% 22%, #34404d 0%, #171f27 58%, #0a0e12 100%);
-  transform: translateY(-1.5px) scale(1.07);
-  box-shadow:
-    0 0 0 4px rgba(10, 14, 18, 0.1),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.34),
-    0 10px 26px rgba(10, 14, 18, 0.38);
+  background: #171e26;
+  border-color: #0a0e12;
+  transform: translateY(-1.5px);
+  box-shadow: 0 0 0 4px rgba(10, 14, 18, 0.12), 0 8px 20px rgba(10, 14, 18, 0.28);
 }
 
 .indica-live-dock-btn.mic-action.muted {
-  background: radial-gradient(circle at 32% 22%, #a6aeb8 0%, #868f9b 62%, #6e7784 100%);
-  border-color: rgba(10, 14, 18, 0.16);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.35),
-    0 3px 10px rgba(10, 14, 18, 0.15);
+  background: #8d96a3;
+  border-color: #0a0e12;
+  box-shadow: 0 2px 0 rgba(10, 14, 18, 0.16);
   color: #ffffff;
 }
 
 .indica-live-dock-btn.end-call {
-  background: radial-gradient(circle at 32% 24%, #fff8f8 0%, #fdecec 64%, #fad9d9 100%);
-  border: 1.35px solid #fca5a5;
+  background: #fff5f5;
+  border: 1.65px solid #dc2626;
   color: #dc2626;
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-    0 2px 8px rgba(220, 38, 38, 0.12);
-}
-
-.indica-live-dock-btn.end-call::before {
-  background-image: radial-gradient(rgba(220, 38, 38, 0.1) 0.55px, transparent 0.55px);
+  box-shadow: 0 2px 0 rgba(220, 38, 38, 0.16);
 }
 
 .indica-live-dock-btn.end-call:hover {
-  background: radial-gradient(circle at 32% 22%, #ef4444 0%, #dc2626 62%, #b91c1c 100%);
+  background: #dc2626;
   color: #ffffff;
-  border-color: #b91c1c;
-  box-shadow:
-    0 0 0 3px rgba(220, 38, 38, 0.16),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.32),
-    0 6px 16px rgba(220, 38, 38, 0.36);
+  border-color: #991b1b;
+  box-shadow: 0 3px 0 #991b1b;
 }
 
 /* ==========================================================================
@@ -14236,17 +14168,10 @@ a {
 }
 
 .indica-live-dock-btn.is-screen-active {
-  background: radial-gradient(circle at 32% 24%, #ffffff 0%, #edf4ff 64%, #dbeafe 100%);
-  border: 1.5px solid #1d4ed8;
+  background: #eff6ff;
+  border: 1.85px solid #1d4ed8;
   color: #1d4ed8;
-  box-shadow:
-    0 0 0 2.5px rgba(29, 78, 216, 0.13),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
-    0 4px 12px rgba(29, 78, 216, 0.16);
-}
-
-.indica-live-dock-btn.is-screen-active::before {
-  background-image: radial-gradient(rgba(29, 78, 216, 0.11) 0.55px, transparent 0.55px);
+  box-shadow: 0 2.5px 0 rgba(29, 78, 216, 0.25);
 }
 
 .indica-pasted-shot-chip {
