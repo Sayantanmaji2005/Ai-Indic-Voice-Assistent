@@ -2026,17 +2026,20 @@ export function IndicaLiveAssistant({
 
                 const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
                 utterance.lang = langInfo.speechCode || "en-IN";
-                utterance.pitch = 1.14;
-                utterance.rate = Math.max(0.86, 0.98 - Math.min(chunkAttempts, 3) * 0.05);
+                utterance.pitch = 1.02;
+                utterance.rate = Math.max(0.86, 0.99 - Math.min(chunkAttempts, 3) * 0.05);
 
                 const voices = window.speechSynthesis.getVoices();
                 const langPrefix = langInfo.code.toLowerCase();
                 const langVoices = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
-                const FEMALE_VOICE_RX = /(?:swara|neerja|tanishaa|heera|kalpana|pallavi|shruti|aarohi|dhwani|sapna|sobhana|gul|zira|aria|jenny|michelle|emma|samantha|victoria|kavya|lekha|female|woman|girl)/i;
+                const NATURAL_FEMALE_RX = /(?:natural|online).*(?:ava|swara|neerja|tanishaa|pallavi|shruti|aarohi|dhwani|sapna|sobhana|gul|aria|jenny|emma)/i;
+                const FEMALE_VOICE_RX = /(?:ava|swara|neerja|tanishaa|heera|kalpana|pallavi|shruti|aarohi|dhwani|sapna|sobhana|gul|zira|aria|jenny|michelle|emma|samantha|victoria|kavya|lekha|female|woman|girl)/i;
                 const MALE_VOICE_RX = /\b(?:david|mark|george|ravi|prabhat|hemant|ojas|rishi|madhur|kalidas|male|man)\b/i;
                 const matchingVoice =
+                    langVoices.find((v) => NATURAL_FEMALE_RX.test(v.name)) ||
                     langVoices.find((v) => FEMALE_VOICE_RX.test(v.name)) ||
                     langVoices.find((v) => !MALE_VOICE_RX.test(v.name)) ||
+                    voices.find((v) => NATURAL_FEMALE_RX.test(v.name)) ||
                     voices.find((v) => FEMALE_VOICE_RX.test(v.name)) ||
                     langVoices[0];
                 if (matchingVoice && chunkAttempts < 2) utterance.voice = matchingVoice;

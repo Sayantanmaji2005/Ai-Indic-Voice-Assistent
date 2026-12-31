@@ -128,7 +128,7 @@ const LANGUAGE_ACOUSTIC_PROFILES = {
 const NATIVE_INDIC_NEURAL_VOICES = {
     bn: "bn-IN-TanishaaNeural",            // Authentic Bengali Female (Warm, sweet, natural colloquial cadence)
     hi: "hi-IN-SwaraNeural",               // Authentic Hindi Female (Sweet, warm, human cadence)
-    en: "en-IN-NeerjaExpressiveNeural",    // Authentic Indian English Expressive Female (Sweet, melodic, alive)
+    en: "en-US-AvaMultilingualNeural",    // Copilot conversational multilingual female (Expressive, Caring, Friendly)
     ta: "ta-IN-PallaviNeural",             // Authentic Tamil Female
     te: "te-IN-ShrutiNeural",              // Authentic Telugu Female
     mr: "mr-IN-AarohiNeural",              // Authentic Marathi Female
@@ -183,33 +183,35 @@ function normLanguageEnvCode(langCode) {
 
 function getEmotionProsodyProfile(emotion = "") {
     const clean = String(emotion || "").toLowerCase().trim();
+    // Always keep Edge Neural pitch at native "+0Hz" to prevent robotic vocoder pitch-shift artifacts;
+    // convey emotional nuance purely through natural tempo and authentic voice selection.
     if (clean === "happy" || clean === "excited" || clean === "overjoyed" || clean === "proud" || clean === "playful") {
         return {
-            edgePitch: "+7Hz",
-            edgeRate: "+4%",
+            edgePitch: "+0Hz",
+            edgeRate: "+2%",
             stabilityDelta: -0.08,
             styleDelta: 0.16,
         };
     }
     if (clean === "sad" || clean === "tired" || clean === "stressed" || clean === "frustrated" || clean === "tender" || clean === "caring" || clean === "concerned") {
         return {
-            edgePitch: "+4Hz",
-            edgeRate: "-2%",
+            edgePitch: "+0Hz",
+            edgeRate: "-4%",
             stabilityDelta: 0.06,
             styleDelta: -0.04,
         };
     }
     if (clean === "touched" || clean === "warm" || clean === "peaceful") {
         return {
-            edgePitch: "+5Hz",
-            edgeRate: "+1%",
+            edgePitch: "+0Hz",
+            edgeRate: "-1%",
             stabilityDelta: 0,
             styleDelta: 0.1,
         };
     }
     return {
-        edgePitch: "+5Hz",
-        edgeRate: "+2%",
+        edgePitch: "+0Hz",
+        edgeRate: "+0%",
         stabilityDelta: -0.02,
         styleDelta: 0.06,
     };
@@ -259,10 +261,12 @@ export class ServerTtsService {
             // Convert currency symbols to natural spoken words in the target language
             .replace(/₹\s*(\d[\d,.]*)/g, `$1 ${profile.currencyWord}`)
             .replace(/(\d+)\s*%/g, `$1 ${profile.percentWord}`)
+            // Replace ampersands cleanly for natural spoken pronunciation
+            .replace(/\s+&\s+/g, langCode === "bn" ? " আর " : langCode === "hi" ? " और " : " and ")
             // Normalize danda (।) with breath pause
             .replace(/([।])\s*/g, "$1 ")
-            // Convert gentle conversational ellipses into natural breath pauses
-            .replace(/\.{2,}/g, ", ")
+            // Preserve gentle 3-dot ellipses for natural human pauses; collapse excessive dots
+            .replace(/\.{4,}/g, "...")
             // Replace multiple newlines with a natural breath pause
             .replace(/\n{2,}/g, ". ")
             .replace(/\n/g, ", ")
@@ -433,6 +437,7 @@ export class ServerTtsService {
      * (Tanishaa for Bengali, Swara for Hindi, Neerja for Indian English, etc.).
      */
     static async synthesizeEdgeNeural(text, langCode, emotion = "") {
+        let tts = null;
         try {
             const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
                 ? NATIVE_INDIC_NEURAL_VOICES[langCode]
@@ -440,33 +445,52 @@ export class ServerTtsService {
             if (!voice) return null;
             const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
             const emotionProsody = getEmotionProsodyProfile(emotion);
-            const tts = new MsEdgeTTS();
+            tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            const { audioStream } = await tts.toStream(text, {
+            const xmlSafeText = String(text || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+            const { audioStream } = await tts.toStream(xmlSafeText, {
                 pitch: emotionProsody.edgePitch,
                 rate: emotionProsody.edgeRate,
                 volume: "+0%",
             });
             const chunks = [];
             return new Promise((resolve) => {
+                const closeSafely = () => {
+                    try {
+                        tts?.close?.();
+                    } catch {
+                        // ignore
+                    }
+                };
                 const timeout = setTimeout(() => {
                     audioStream.destroy();
+                    closeSafely();
                     resolve(null);
                 }, 12000);
                 audioStream.on("data", (chunk) => chunks.push(chunk));
                 audioStream.on("end", () => {
                     clearTimeout(timeout);
+                    closeSafely();
                     if (!chunks.length) return resolve(null);
                     const buf = Buffer.concat(chunks);
                     resolve(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
                 });
                 audioStream.on("error", (err) => {
                     clearTimeout(timeout);
+                    closeSafely();
                     console.warn("Edge neural stream error:", err);
                     resolve(null);
                 });
             });
         } catch (err) {
+            try {
+                tts?.close?.();
+            } catch {
+                // ignore
+            }
             console.warn("Edge neural synthesis init error:", err);
             return null;
         }
