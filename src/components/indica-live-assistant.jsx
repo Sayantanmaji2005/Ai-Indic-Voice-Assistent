@@ -846,6 +846,7 @@ export function IndicaLiveAssistant({
     const mediaPlayerRef = useRef(null);
     const pcCompanionConnectedRef = useRef(false);
     const companionWatchArmedRef = useRef(false);
+    const consecutiveSttErrorsRef = useRef(0);
     const vocalMetricsRef = useRef({ samples: [], speechStartAt: 0 });
 
     useEffect(() => {
@@ -1441,6 +1442,11 @@ export function IndicaLiveAssistant({
             setPcCompanionConnected(ok);
             if (ok) {
                 companionWatchArmedRef.current = true;
+                try {
+                    localStorage.setItem("indica_pc_companion_armed", "1");
+                } catch {
+                    // ignore
+                }
             }
             return ok;
         } catch {
@@ -1451,7 +1457,17 @@ export function IndicaLiveAssistant({
 
     useEffect(() => {
         if (!isOpen || isClosing) return;
-        void checkPcCompanionHealth();
+        let wasPreviouslyArmed = false;
+        try {
+            wasPreviouslyArmed = localStorage.getItem("indica_pc_companion_armed") === "1";
+        } catch {
+            wasPreviouslyArmed = false;
+        }
+        const isLocalOrigin = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+        if (wasPreviouslyArmed || isLocalOrigin) {
+            companionWatchArmedRef.current = true;
+            void checkPcCompanionHealth();
+        }
         const onFocus = () => {
             if (!companionWatchArmedRef.current) return;
             void checkPcCompanionHealth();
@@ -2558,6 +2574,7 @@ export function IndicaLiveAssistant({
             });
 
             if (res.ok) {
+                consecutiveSttErrorsRef.current = 0;
                 const data = await res.json();
                 if (data.success && data.text?.trim()) {
                     if (data.detectedLanguage) {
@@ -2567,14 +2584,28 @@ export function IndicaLiveAssistant({
                     await processUserSpokenTurn(data.text.trim());
                     return true;
                 }
+            } else {
+                consecutiveSttErrorsRef.current += 1;
             }
         } catch (e) {
+            consecutiveSttErrorsRef.current += 1;
             console.warn("Server STT notice:", e);
         }
 
         if (fallbackBrowserText && fallbackBrowserText.trim()) {
             await processUserSpokenTurn(fallbackBrowserText.trim());
             return true;
+        }
+
+        if (consecutiveSttErrorsRef.current >= 3) {
+            // Back off cleanly when STT endpoint is unreachable so we don't flood the server
+            consecutiveSttErrorsRef.current = 0;
+            preferWhisperCaptureRef.current = false;
+            setState("listening");
+            setTimeout(() => {
+                startListeningRef.current?.();
+            }, 2200);
+            return false;
         }
 
         setState("listening");
@@ -3521,6 +3552,11 @@ export function IndicaLiveAssistant({
                             className="indica-pc-companion-pill"
                             onClick={() => {
                                 companionWatchArmedRef.current = true;
+                                try {
+                                    localStorage.setItem("indica_pc_companion_armed", "1");
+                                } catch {
+                                    // ignore
+                                }
                             }}
                             title="Download & run once on Windows so Indica can open Chrome, YouTube, Instagram & Spotify directly on your PC"
                         >
@@ -4237,6 +4273,11 @@ export function IndicaLiveAssistant({
                                         className="indica-media-footer-btn is-companion"
                                         onClick={() => {
                                             companionWatchArmedRef.current = true;
+                                            try {
+                                                localStorage.setItem("indica_pc_companion_armed", "1");
+                                            } catch {
+                                                // ignore
+                                            }
                                         }}
                                         title="Download & run once on Windows to auto-open sites & Spotify without popup blocks"
                                     >
