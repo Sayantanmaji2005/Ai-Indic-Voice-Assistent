@@ -279,13 +279,13 @@ async function playCallHangupSound() {
     }
 }
 
-// Precompute 3D Fibonacci Sphere + Ambient Sparkle Dust once for true 120 FPS GPU-sprite Canvas rendering
+// Precompute 3D Fibonacci Sphere + Ambient Orbiting Stardust once for 120 FPS GPU-sprite Canvas rendering
 const ORB_PARTICLES = (() => {
     const pts = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-    // Core & flowing holographic shell particles (980 crisp points — dense on larger sphere at 120fps)
-    const shellCount = 980;
+    // Dense 3D shell particles (1150 points for sculptural volumetric depth)
+    const shellCount = 1150;
     for (let i = 0; i < shellCount; i++) {
         const y = 1 - (i / (shellCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
@@ -298,27 +298,27 @@ const ORB_PARTICLES = (() => {
             z,
             lat: Math.asin(y),
             lon: theta % (Math.PI * 2),
-            size: i % 11 === 0 ? 3.8 : i % 3 === 0 ? 2.75 : 2.05,
+            size: i % 13 === 0 ? 4.2 : i % 4 === 0 ? 2.85 : 1.9,
             phase: (i * 0.37) % (Math.PI * 2),
             isHalo: false,
-            hueMix: (i % 7) / 6,
+            hueMix: (i % 9) / 8,
         });
     }
 
-    // Outer ambient stardust around rim (160 points)
-    const haloCount = 160;
+    // Outer orbital stardust around rim (200 points)
+    const haloCount = 200;
     for (let j = 0; j < haloCount; j++) {
         const y = 1 - (j / (haloCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = goldenAngle * (j + 313);
-        const spread = 1.03 + ((j * 19) % 100) / 360;
+        const spread = 1.04 + ((j * 19) % 100) / 310;
         pts.push({
             x: Math.cos(theta) * r * spread,
             y: y * spread,
             z: Math.sin(theta) * r * spread,
             lat: Math.asin(Math.max(-1, Math.min(1, y))),
             lon: theta % (Math.PI * 2),
-            size: 1.45 + ((j % 5) * 0.32),
+            size: 1.45 + ((j % 5) * 0.34),
             phase: (j * 0.73) % (Math.PI * 2),
             isHalo: true,
             hueMix: (j % 5) / 4,
@@ -415,9 +415,12 @@ function IndicaFullStageOrbCanvas({
         const micFreqData = new Uint8Array(64);
         const ttsFreqData = new Uint8Array(64);
 
-        const obsidianSprite = createParticleSprite("10, 14, 18");
-        const charcoalSprite = createParticleSprite("42, 50, 58");
-        const warmGoldSprite = createParticleSprite("198, 98, 42");
+        const obsidianSprite = createParticleSprite("18, 26, 46");
+        const sapphireSprite = createParticleSprite("66, 133, 244");
+        const cyanSprite = createParticleSprite("34, 211, 238");
+        const violetSprite = createParticleSprite("168, 85, 247");
+        const roseSprite = createParticleSprite("236, 72, 153");
+        const warmGoldSprite = createParticleSprite("245, 158, 11");
 
         const readAnalyserLevel = (analyser, buf) => {
             if (!analyser) return 0;
@@ -531,21 +534,76 @@ function IndicaFullStageOrbCanvas({
                         });
                     }
 
-                    // Single seamless soft mud-yellow / warm ivory glow strictly under sphere
-                    const coreInnerR = Math.max(1, sphereR * 0.08);
-                    const coreOuterR = Math.max(coreInnerR + 2, sphereR * 1.45);
-                    const coreGrad = ctx.createRadialGradient(cx, cy, coreInnerR, cx, cy, coreOuterR);
-                    coreGrad.addColorStop(0, `rgba(218, 178, 102, ${(isMuted ? 0.06 : 0.15 + smoothLevel * 0.09).toFixed(2)})`);
-                    coreGrad.addColorStop(0.55, `rgba(226, 198, 140, ${(isMuted ? 0.02 : 0.06 + smoothLevel * 0.05).toFixed(2)})`);
-                    coreGrad.addColorStop(1, "rgba(253, 250, 240, 0)");
-                    ctx.fillStyle = coreGrad;
+                    // Google Gemini Live Iridescent Orbiting Plasma Aurora strictly under sphere
+                    const isSpeakingState = state === "speaking" && !isMuted;
+                    const isThinkingState = state === "thinking" && !isMuted;
+                    const isActiveVoice = isUserSpeaking && state === "listening" && !isMuted;
+                    const heartbeatPulse = 0.5 + 0.5 * Math.sin(time * (isSpeakingState ? 3.8 : 2.1));
+
+                    const auroraSpeed = isThinkingState ? 1.8 : isSpeakingState ? 1.45 : 0.72;
+                    const auroraOrbitR = sphereR * (0.28 + smoothLevel * 0.14);
+                    const auroraLobes = [
+                        { ang: time * auroraSpeed, rgb: "66, 133, 244", alpha: isMuted ? 0.08 : 0.28 + smoothLevel * 0.14, scale: 1.42 },
+                        { ang: time * auroraSpeed + (Math.PI * 2) / 3, rgb: "168, 85, 247", alpha: isMuted ? 0.07 : 0.25 + smoothLevel * 0.14, scale: 1.38 },
+                        { ang: time * auroraSpeed + (Math.PI * 4) / 3, rgb: isSpeakingState ? "236, 72, 153" : "34, 211, 238", alpha: isMuted ? 0.06 : 0.24 + smoothLevel * 0.14, scale: 1.34 },
+                    ];
+
+                    for (const lobe of auroraLobes) {
+                        const lx = cx + Math.cos(lobe.ang) * auroraOrbitR;
+                        const ly = cy + Math.sin(lobe.ang * 1.15) * (auroraOrbitR * 0.85);
+                        const lobeR = Math.max(12, sphereR * lobe.scale);
+                        const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, lobeR);
+                        lg.addColorStop(0, `rgba(${lobe.rgb}, ${lobe.alpha.toFixed(2)})`);
+                        lg.addColorStop(0.5, `rgba(${lobe.rgb}, ${(lobe.alpha * 0.38).toFixed(2)})`);
+                        lg.addColorStop(1, "rgba(253, 250, 240, 0)");
+                        ctx.fillStyle = lg;
+                        ctx.beginPath();
+                        ctx.arc(lx, ly, lobeR, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+
+                    // Luminous pearlescent Gemini center core
+                    const nucleusR = Math.max(6, sphereR * (0.58 + smoothLevel * 0.14 + heartbeatPulse * 0.05));
+                    const nucleusGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, nucleusR);
+                    nucleusGrad.addColorStop(0, `rgba(255, 255, 255, ${(isMuted ? 0.38 : 0.86 + smoothLevel * 0.12).toFixed(2)})`);
+                    nucleusGrad.addColorStop(0.45, `rgba(219, 234, 254, ${(isMuted ? 0.14 : 0.42 + smoothLevel * 0.16).toFixed(2)})`);
+                    nucleusGrad.addColorStop(0.78, `rgba(233, 213, 255, ${(isMuted ? 0.05 : 0.18 + smoothLevel * 0.12).toFixed(2)})`);
+                    nucleusGrad.addColorStop(1, "rgba(253, 250, 240, 0)");
+                    ctx.fillStyle = nucleusGrad;
                     ctx.beginPath();
-                    ctx.arc(cx, cy, coreOuterR, 0, Math.PI * 2);
+                    ctx.arc(cx, cy, nucleusR, 0, Math.PI * 2);
                     ctx.fill();
+
+                    // Liquid rotating Gemini Conic Halo Ring around sphere perimeter
+                    if (typeof ctx.createConicGradient === "function") {
+                        const conic = ctx.createConicGradient(time * (isThinkingState ? 2.4 : 1.05), cx, cy);
+                        conic.addColorStop(0, "#4285F4");
+                        conic.addColorStop(0.24, "#22d3ee");
+                        conic.addColorStop(0.5, "#a855f7");
+                        conic.addColorStop(0.74, "#ec4899");
+                        conic.addColorStop(0.88, "#f59e0b");
+                        conic.addColorStop(1, "#4285F4");
+
+                        const ringR = sphereR * (0.99 + smoothLevel * 0.04);
+                        ctx.save();
+                        ctx.globalAlpha = isMuted ? 0.14 : 0.28 + smoothLevel * 0.28;
+                        ctx.strokeStyle = conic;
+                        ctx.lineWidth = 7 + smoothLevel * 5;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+                        ctx.stroke();
+
+                        ctx.globalAlpha = isMuted ? 0.25 : 0.72 + smoothLevel * 0.26;
+                        ctx.lineWidth = 1.65 + smoothLevel * 0.7;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
 
                     ctx.globalCompositeOperation = "source-over";
 
-                    // Update & draw expanding circular wave ripples spreading cleanly behind dialogue card
+                    // Update & draw fluid ultra-smooth circular Gemini wave ripples
                     for (let ri = ripples.length - 1; ri >= 0; ri--) {
                         const rp = ripples[ri];
                         rp.r += rp.speed * dt;
@@ -554,17 +612,17 @@ function IndicaFullStageOrbCanvas({
                             ripples.splice(ri, 1);
                             continue;
                         }
-                        const fade = Math.pow(1 - progress, 1.35);
-                        const baseAlpha = fade * (0.24 + rp.strength * 0.34);
+                        const fade = Math.pow(1 - progress, 1.45);
+                        const baseAlpha = fade * (0.26 + rp.strength * 0.36);
 
-                        const segs = 64;
-                        ctx.globalAlpha = baseAlpha * 0.42;
-                        ctx.strokeStyle = "#0a0e12";
-                        ctx.lineWidth = 0.85 + rp.strength * 0.55;
+                        const segs = 96;
+                        ctx.globalAlpha = baseAlpha * 0.44;
+                        ctx.strokeStyle = isSpeakingState ? "#a855f7" : isThinkingState ? "#4285F4" : isActiveVoice ? "#06b6d4" : "#6366f1";
+                        ctx.lineWidth = 0.95 + rp.strength * 0.65;
                         ctx.beginPath();
                         for (let s = 0; s <= segs; s++) {
                             const ang = (s / segs) * Math.PI * 2;
-                            const wobble = Math.sin(ang * 7 + time * 2.6 + rp.seed) * (2.5 + rp.strength * 8.0) * (1 - progress * 0.35);
+                            const wobble = (Math.sin(ang * 5 + time * 2.4 + rp.seed) * 0.7 + Math.cos(ang * 3 - time * 1.8) * 0.3) * (2.0 + rp.strength * 6.5) * (1 - progress * 0.4);
                             const rr = rp.r + wobble;
                             const px = cx + Math.cos(ang) * rr;
                             const py = cy + Math.sin(ang) * rr;
@@ -573,18 +631,18 @@ function IndicaFullStageOrbCanvas({
                         }
                         ctx.stroke();
 
-                        if (obsidianSprite && warmGoldSprite) {
-                            const beadCount = 48;
+                        if (sapphireSprite && cyanSprite && violetSprite && roseSprite) {
+                            const beadCount = 54;
                             for (let b = 0; b < beadCount; b++) {
                                 const ang = (b / beadCount) * Math.PI * 2 + rp.seed * 0.5 + progress * 0.35;
-                                const wobble = Math.sin(ang * 7 + time * 2.6 + rp.seed) * (2.5 + rp.strength * 8.0) * (1 - progress * 0.35);
+                                const wobble = (Math.sin(ang * 5 + time * 2.4 + rp.seed) * 0.7 + Math.cos(ang * 3 - time * 1.8) * 0.3) * (2.0 + rp.strength * 6.5) * (1 - progress * 0.4);
                                 const rr = rp.r + wobble;
                                 const bx = cx + Math.cos(ang) * rr;
                                 const by = cy + Math.sin(ang) * rr;
-                                const isWarmBead = b % 5 === 0;
-                                const sprite = isWarmBead ? warmGoldSprite : obsidianSprite;
-                                const sz = (isWarmBead ? 3.8 : 2.8) * (1 - progress * 0.4);
-                                ctx.globalAlpha = baseAlpha * (isWarmBead ? 0.85 : 0.9);
+                                const mod = b % 4;
+                                const sprite = mod === 0 ? sapphireSprite : mod === 1 ? cyanSprite : mod === 2 ? violetSprite : roseSprite;
+                                const sz = (mod % 2 === 0 ? 4.0 : 3.0) * (1 - progress * 0.42);
+                                ctx.globalAlpha = baseAlpha * 0.85;
                                 ctx.drawImage(sprite, bx - sz * 0.5, by - sz * 0.5, sz, sz);
                             }
                         }
@@ -595,19 +653,20 @@ function IndicaFullStageOrbCanvas({
                     const cosX = Math.cos(rotX);
                     const sinX = Math.sin(rotX);
                     const fov = sphereR * 3.1;
-                    const waveSpeed = state === "speaking" ? 3.2 : state === "thinking" ? 4.1 : 1.5;
+                    const waveSpeed = state === "thinking" ? 3.8 : state === "speaking" ? 3.0 : 1.35;
 
-                    // 5 flowing 3D silk mesh contours
-                    const ribbonCount = 5;
+                    // 7 silky smooth 3D Gemini iridescent harmonic ribbons
+                    const ribbonPalette = ["#4285F4", "#22d3ee", "#9b72cb", "#ec4899", "#3b82f6", "#a855f7", "#06b6d4"];
+                    const ribbonCount = ribbonPalette.length;
                     for (let rIdx = 0; rIdx < ribbonCount; rIdx++) {
-                        ctx.beginPath();
-                        const tiltOffset = (rIdx / ribbonCount) * Math.PI;
-                        const steps = 40;
+                        const inc = (rIdx / ribbonCount) * Math.PI;
+                        const steps = 96;
+                        const pts = [];
                         for (let s = 0; s <= steps; s++) {
                             const ang = (s / steps) * Math.PI * 2;
-                            const ripple = Math.sin(ang * 3 + time * waveSpeed + rIdx * 1.4) * (0.06 + smoothLevel * 0.14);
-                            const lat = Math.sin(ang * 2 + tiltOffset + time * 0.7) * 0.85;
-                            const rr = 1 + ripple;
+                            const flowWave = Math.sin(ang * 3 + time * waveSpeed + rIdx * 1.15) * (0.04 + smoothLevel * 0.12);
+                            const lat = Math.sin(ang + inc + time * 0.55) * 0.78;
+                            const rr = 0.96 + flowWave;
                             const px0 = Math.cos(ang) * Math.cos(lat) * rr;
                             const py0 = Math.sin(lat) * rr;
                             const pz0 = Math.sin(ang) * Math.cos(lat) * rr;
@@ -618,28 +677,48 @@ function IndicaFullStageOrbCanvas({
                             const rz2 = py0 * sinX + rz1 * cosX;
 
                             const persp = fov / Math.max(40, fov - rz2 * sphereR);
-                            const sx = cx + rx1 * sphereR * persp;
-                            const sy = cy + ry2 * sphereR * persp;
-                            if (s === 0) ctx.moveTo(sx, sy);
-                            else ctx.lineTo(sx, sy);
+                            pts.push({
+                                x: cx + rx1 * sphereR * persp,
+                                y: cy + ry2 * sphereR * persp,
+                            });
                         }
-                        const ribbonAlpha = isMuted ? 0.05 : 0.09 + smoothLevel * 0.13;
-                        ctx.globalAlpha = rIdx % 3 === 0 ? ribbonAlpha * 0.9 : ribbonAlpha;
-                        ctx.strokeStyle = rIdx % 3 === 0 ? "#b4762a" : "#0a0e12";
-                        ctx.lineWidth = 0.95 + smoothLevel * 0.6;
+
+                        ctx.beginPath();
+                        ctx.moveTo(pts[0].x, pts[0].y);
+                        for (let s = 1; s < pts.length; s++) {
+                            const xc = (pts[s - 1].x + pts[s].x) * 0.5;
+                            const yc = (pts[s - 1].y + pts[s].y) * 0.5;
+                            ctx.quadraticCurveTo(pts[s - 1].x, pts[s - 1].y, xc, yc);
+                        }
+                        ctx.closePath();
+
+                        const baseRibbonAlpha = isMuted ? 0.08 : 0.17 + smoothLevel * 0.22;
+                        const ribbonColor = ribbonPalette[rIdx];
+
+                        // Luminous iridescent aura stroke
+                        ctx.globalAlpha = baseRibbonAlpha * 0.55;
+                        ctx.strokeStyle = ribbonColor;
+                        ctx.lineWidth = 3.8 + smoothLevel * 1.8;
+                        ctx.stroke();
+
+                        // Crisp luminous filament core
+                        ctx.globalAlpha = baseRibbonAlpha * 1.25;
+                        ctx.strokeStyle = ribbonColor;
+                        ctx.lineWidth = 1.0 + smoothLevel * 0.55;
                         ctx.stroke();
                     }
 
-                    // Draw 980 3D Obsidian Particles using cached GPU texture blits (true 120fps)
-                    if (obsidianSprite && charcoalSprite && warmGoldSprite) {
+                    // Draw 1,350 flowing 3D Gemini jewel particles (Sapphire, Cyan, Violet, Rose, Obsidian)
+                    if (obsidianSprite && sapphireSprite && cyanSprite && violetSprite && roseSprite && warmGoldSprite) {
                         for (let i = 0; i < ORB_PARTICLES.length; i++) {
                             const p = ORB_PARTICLES[i];
-                            const wave1 = Math.sin(p.lat * 4.2 + p.lon * 2.5 + time * waveSpeed + p.phase * 0.4);
-                            const wave2 = Math.cos(p.lon * 3.8 - p.lat * 2.8 + time * (waveSpeed * 0.78));
+                            const curlDrift = Math.sin(p.lat * 2.5 + time * 0.9 + p.phase) * 0.08;
+                            const wave1 = Math.sin((p.lat + curlDrift) * 4.2 + p.lon * 2.6 + time * waveSpeed + p.phase * 0.4);
+                            const wave2 = Math.cos(p.lon * 3.6 - p.lat * 2.8 + time * (waveSpeed * 0.82));
                             const crest = wave1 * wave2;
                             const displace = p.isHalo
-                                ? smoothLevel * 0.18 * Math.sin(time * 2.4 + p.phase)
-                                : crest * (0.045 + smoothLevel * 0.18);
+                                ? smoothLevel * 0.18 * Math.sin(time * 2.2 + p.phase)
+                                : crest * (0.04 + smoothLevel * 0.16);
 
                             const radialFactor = 1 + displace;
                             const px = p.x * radialFactor;
@@ -656,33 +735,57 @@ function IndicaFullStageOrbCanvas({
                             const sy = cy + ry2 * sphereR * persp;
 
                             const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
-                            const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.15) * 0.34;
-                            const crestBoost = Math.max(0, crest) * (0.35 + smoothLevel * 0.45);
-                            let alpha = Math.max(0.12, Math.min(0.96, (0.18 + depthNorm * 0.62 + rimBoost + crestBoost) * (isMuted ? 0.35 : 1)));
+                            const rimBoost = Math.max(0, 1 - Math.abs(rz2) * 1.15) * 0.36;
+                            const crestBoost = Math.max(0, crest) * (0.38 + smoothLevel * 0.46);
+                            let alpha = Math.max(0.14, Math.min(0.96, (0.2 + depthNorm * 0.62 + rimBoost + crestBoost) * (isMuted ? 0.34 : 1)));
                             if (p.isHalo) {
-                                alpha *= 0.42 + smoothLevel * 0.45;
+                                alpha *= 0.45 + smoothLevel * 0.48;
                             }
 
-                            const drawSz = Math.max(1.6, p.size * persp * (0.72 + Math.max(0, crest) * 0.38 + smoothLevel * 0.22));
-                            const sprite =
-                                (crest > 0.42 && p.hueMix > 0.65) || (state === "thinking" && crest > 0.28)
-                                    ? warmGoldSprite
-                                    : depthNorm < 0.38
-                                    ? charcoalSprite
-                                    : obsidianSprite;
+                            const drawSz = Math.max(1.6, p.size * persp * (0.76 + Math.max(0, crest) * 0.42 + smoothLevel * 0.25));
+                            const colorPhase = (p.hueMix + time * 0.12) % 1;
+                            let sprite = obsidianSprite;
+                            if (depthNorm > 0.42 || crest > 0.12 || p.isHalo) {
+                                if (colorPhase < 0.28) sprite = sapphireSprite;
+                                else if (colorPhase < 0.54) sprite = cyanSprite;
+                                else if (colorPhase < 0.78) sprite = violetSprite;
+                                else if (isSpeakingState && colorPhase > 0.9) sprite = warmGoldSprite;
+                                else sprite = roseSprite;
+                            }
 
                             ctx.globalAlpha = alpha;
                             ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
                         }
                     }
 
-                    // Crisp subtle dark-ink outer orbital ring
-                    ctx.globalAlpha = isMuted ? 0.08 : 0.15 + smoothLevel * 0.18;
-                    ctx.strokeStyle = "#0b1216";
-                    ctx.lineWidth = 1.05;
-                    ctx.beginPath();
-                    ctx.arc(cx, cy, sphereR * 1.01, 0, Math.PI * 2);
-                    ctx.stroke();
+                    // Dual counter-rotating Gemini prism orbital rings & glowing star nodes
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    for (let ringIdx = 0; ringIdx < 2; ringIdx++) {
+                        const dir = ringIdx === 0 ? 1 : -1;
+                        const tilt = (ringIdx === 0 ? 0.38 : -0.46) + Math.sin(time * 0.5 + ringIdx) * 0.08;
+                        const ringRx = sphereR * (1.13 + ringIdx * 0.07 + smoothLevel * 0.04);
+                        const ringRy = ringRx * 0.32;
+                        ctx.save();
+                        ctx.rotate(tilt);
+                        ctx.globalAlpha = isMuted ? 0.08 : (ringIdx === 0 ? 0.22 : 0.18) + smoothLevel * 0.18;
+                        ctx.strokeStyle = ringIdx === 0 ? "#4285F4" : "#a855f7";
+                        ctx.lineWidth = ringIdx === 0 ? 1.15 : 0.95;
+                        ctx.beginPath();
+                        ctx.ellipse(0, 0, ringRx, ringRy, 0, 0, Math.PI * 2);
+                        ctx.stroke();
+
+                        if (cyanSprite && roseSprite) {
+                            const orbAng = time * (1.15 + smoothLevel * 0.9) * dir + ringIdx * 2.1;
+                            const ox = Math.cos(orbAng) * ringRx;
+                            const oy = Math.sin(orbAng) * ringRy;
+                            const nodeSize = 7.2 + smoothLevel * 3.0;
+                            ctx.globalAlpha = isMuted ? 0.24 : 0.9;
+                            ctx.drawImage(ringIdx === 0 ? cyanSprite : roseSprite, ox - nodeSize * 0.5, oy - nodeSize * 0.5, nodeSize, nodeSize);
+                        }
+                        ctx.restore();
+                    }
+                    ctx.restore();
 
                     ctx.restore();
                 }
