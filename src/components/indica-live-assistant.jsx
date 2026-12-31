@@ -33,6 +33,54 @@ function pickSupportedLiveMimeType() {
     return "";
 }
 
+function encodeMonoPcmWav(float32Chunks, inputSampleRate = 48000, targetSampleRate = 16000) {
+    if (!Array.isArray(float32Chunks) || float32Chunks.length === 0) return null;
+    let totalLen = 0;
+    for (const c of float32Chunks) totalLen += c.length;
+    if (totalLen === 0) return null;
+
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    for (const c of float32Chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+    }
+
+    const srcRate = Math.max(8000, Number(inputSampleRate) || 48000);
+    const ratio = srcRate / targetSampleRate;
+    const outLength = Math.max(1, Math.floor(merged.length / ratio));
+    const buffer = new ArrayBuffer(44 + outLength * 2);
+    const view = new DataView(buffer);
+
+    const writeStr = (pos, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+    };
+
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + outLength * 2, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, targetSampleRate, true);
+    view.setUint32(28, targetSampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, outLength * 2, true);
+
+    let byteOffset = 44;
+    for (let i = 0; i < outLength; i++) {
+        const srcIdx = Math.min(merged.length - 1, Math.floor(i * ratio));
+        const sample = Math.max(-1, Math.min(1, merged[srcIdx]));
+        view.setInt16(byteOffset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        byteOffset += 2;
+    }
+
+    return new Blob([buffer], { type: "audio/wav" });
+}
+
 function splitSpeechIntoChunks(text, maxLength = 180) {
     const sentences = String(text || "").match(/[^.!?।]+[.!?।]?/gu) || [String(text || "")];
     const chunks = [];
@@ -1000,6 +1048,10 @@ export function IndicaLiveAssistant({
     const orbAnchorRef = useRef(null);
     const micStreamRef = useRef(null);
     const micSourceNodeRef = useRef(null);
+    const micCompressorRef = useRef(null);
+    const pcmProcessorRef = useRef(null);
+    const pcmMuteGainRef = useRef(null);
+    const pcmChunksRef = useRef([]);
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
     const currentAudioRef = useRef(null);
@@ -1720,6 +1772,7 @@ export function IndicaLiveAssistant({
             // Destination stream for amplified Whisper capture (never connected to speakers!)
             const dest = ctx.createMediaStreamDestination();
             amplifiedDestRef.current = dest;
+            micCompressorRef.current = compressor;
 
             source.connect(highpass);
             highpass.connect(presenceEQ);
@@ -2539,18 +2592,27 @@ export function IndicaLiveAssistant({
         return parts.join(" | ").slice(0, 170);
     }, []);
 
-    // Fallback or Verification: Transcribe boosted audio using server Whisper Large v3
-    const transcribeWithServerWhisper = useCallback(async (overrideChunks = null, fallbackBrowserText = "") => {
-        const chunksToSend = Array.isArray(overrideChunks) && overrideChunks.length > 0
-            ? overrideChunks
-            : audioChunksRef.current;
-        if (!chunksToSend.length || isProcessingTurnRef.current) return false;
+    // Fallback or Verification: Transcribe boosted audio using server Whisper Large v3 / Gemini Audio
+    const transcribeWithServerWhisper = useCallback(async (overrideInput = null, fallbackBrowserText = "") => {
+        let audioBlob = null;
+        if (overrideInput instanceof Blob) {
+            audioBlob = overrideInput;
+        } else {
+            const chunksToSend = Array.isArray(overrideInput) && overrideInput.length > 0
+                ? overrideInput
+                : audioChunksRef.current;
+            if (!chunksToSend.length || isProcessingTurnRef.current) return false;
+            const fallbackMime = activeMimeTypeRef.current || "audio/webm";
+            audioBlob = new Blob(chunksToSend, { type: fallbackMime });
+            if (!overrideInput) audioChunksRef.current = [];
+        }
+
+        if (!audioBlob || isProcessingTurnRef.current) return false;
+
         try {
             setState("thinking");
-            const mime = activeMimeTypeRef.current || "audio/webm";
-            const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : "webm";
-            const audioBlob = new Blob(chunksToSend, { type: mime });
-            if (!overrideChunks) audioChunksRef.current = [];
+            const mime = audioBlob.type || activeMimeTypeRef.current || "audio/webm";
+            const ext = mime.includes("wav") ? "wav" : mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : "webm";
 
             if (audioBlob.size < 900 && !fallbackBrowserText) {
                 setState("listening");
@@ -2586,6 +2648,8 @@ export function IndicaLiveAssistant({
                 }
             } else {
                 consecutiveSttErrorsRef.current += 1;
+                const errPayload = await res.json().catch(() => ({}));
+                console.warn("Server STT failed:", res.status, errPayload?.diagnostics || errPayload?.message || "");
             }
         } catch (e) {
             consecutiveSttErrorsRef.current += 1;
@@ -2614,28 +2678,51 @@ export function IndicaLiveAssistant({
         return false;
     }, [buildSttContextHint, processUserSpokenTurn]);
 
-    // High-sensitivity amplified MediaRecorder + Adaptive Pre-Roll Voice Activity Detection (Whisper Large v3)
+    // High-sensitivity amplified PCM WAV + MediaRecorder Adaptive Pre-Roll Voice Activity Detection
     const stopVadCapture = useCallback(() => {
         if (vadIntervalRef.current) {
             clearInterval(vadIntervalRef.current);
             vadIntervalRef.current = null;
         }
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        if (pcmProcessorRef.current) {
             try {
-                mediaRecorderRef.current.stop();
+                pcmProcessorRef.current.onaudioprocess = null;
+                pcmProcessorRef.current.disconnect();
             } catch {
                 // ignore
             }
+            pcmProcessorRef.current = null;
         }
-        if (shadowRecorderRef.current && shadowRecorderRef.current.state !== "inactive") {
+        if (pcmMuteGainRef.current) {
             try {
-                shadowRecorderRef.current.stop();
+                pcmMuteGainRef.current.disconnect();
             } catch {
                 // ignore
             }
+            pcmMuteGainRef.current = null;
         }
-        mediaRecorderRef.current = null;
-        shadowRecorderRef.current = null;
+        if (mediaRecorderRef.current) {
+            try {
+                mediaRecorderRef.current.ondataavailable = null;
+                if (mediaRecorderRef.current.state !== "inactive") {
+                    mediaRecorderRef.current.stop();
+                }
+            } catch {
+                // ignore
+            }
+            mediaRecorderRef.current = null;
+        }
+        if (shadowRecorderRef.current) {
+            try {
+                shadowRecorderRef.current.ondataavailable = null;
+                if (shadowRecorderRef.current.state !== "inactive") {
+                    shadowRecorderRef.current.stop();
+                }
+            } catch {
+                // ignore
+            }
+            shadowRecorderRef.current = null;
+        }
         setIsHearingAudio(false);
     }, []);
 
@@ -2685,11 +2772,96 @@ export function IndicaLiveAssistant({
                 return;
             }
 
-            let hasDetectedSpeech = false;
-            let isRollingRecorder = false;
             const analyser = analyserRef.current;
             const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
+            const ctx = audioContextRef.current;
+            const canUseDirectPcmWav = Boolean(
+                analyserConnected &&
+                ctx &&
+                ctx.state === "running" &&
+                micCompressorRef.current &&
+                typeof ctx.createScriptProcessor === "function"
+            );
+
+            let hasDetectedSpeech = false;
             audioChunksRef.current = [];
+            pcmChunksRef.current = [];
+
+            if (canUseDirectPcmWav) {
+                // Primary desktop/unlocked-audio path: deterministic 16kHz PCM .wav ring-buffer.
+                // Completely eliminates Chromium/Edge MediaRecorder WebM muxing failures.
+                const preRollPcm = [];
+                let noiseFloor = 0.008;
+                let lastSpeechTs = Date.now();
+                const captureStartTs = Date.now();
+                let flushedTurn = false;
+
+                const processor = ctx.createScriptProcessor(4096, 1, 1);
+                const muteGain = ctx.createGain();
+                muteGain.gain.value = 0;
+
+                processor.onaudioprocess = (ev) => {
+                    if (flushedTurn || token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current) {
+                        return;
+                    }
+                    const input = ev.inputBuffer.getChannelData(0);
+                    const frame = new Float32Array(input.length);
+                    let sumSq = 0;
+                    for (let i = 0; i < input.length; i++) {
+                        const v = input[i];
+                        frame[i] = v;
+                        sumSq += v * v;
+                    }
+                    const rms = Math.sqrt(sumSq / Math.max(1, input.length));
+
+                    if (!hasDetectedSpeech) {
+                        noiseFloor = noiseFloor * 0.92 + Math.min(rms, 0.032) * 0.08;
+                    }
+                    const threshold = Math.max(0.015, noiseFloor * 2.05);
+
+                    if (rms > threshold) {
+                        if (!hasDetectedSpeech) {
+                            resetIdleTimer();
+                            if (preRollPcm.length > 0) {
+                                pcmChunksRef.current.push(...preRollPcm);
+                                preRollPcm.length = 0;
+                            }
+                        }
+                        hasDetectedSpeech = true;
+                        userSpokeRef.current = true;
+                        lastSpeechTs = Date.now();
+                        setIsHearingAudio(true);
+                        pcmChunksRef.current.push(frame);
+                    } else {
+                        setIsHearingAudio(false);
+                        if (!hasDetectedSpeech) {
+                            preRollPcm.push(frame);
+                            while (preRollPcm.length > 10) preRollPcm.shift();
+                        } else {
+                            pcmChunksRef.current.push(frame);
+                            const silentFor = Date.now() - lastSpeechTs;
+                            const captureElapsed = Date.now() - captureStartTs;
+                            if (silentFor > 900 || captureElapsed > 11500) {
+                                flushedTurn = true;
+                                const wavBlob = encodeMonoPcmWav(pcmChunksRef.current, ctx.sampleRate, 16000);
+                                pcmChunksRef.current = [];
+                                stopVadCapture();
+                                if (wavBlob && token === sessionTokenRef.current) {
+                                    void transcribeWithServerWhisper(wavBlob);
+                                }
+                            }
+                        }
+                    }
+                };
+
+                micCompressorRef.current.connect(processor);
+                processor.connect(muteGain);
+                muteGain.connect(ctx.destination);
+                pcmProcessorRef.current = processor;
+                pcmMuteGainRef.current = muteGain;
+                setState("listening");
+                return;
+            }
 
             const attachWhisperRecorder = () => {
                 if (typeof MediaRecorder === "undefined" || token !== sessionTokenRef.current || isMutedRef.current) return null;
@@ -2710,9 +2882,7 @@ export function IndicaLiveAssistant({
                 }
                 activeMimeTypeRef.current = recorder.mimeType || preferredMime || "audio/webm";
                 recorder.ondataavailable = (e) => {
-                    if (!e.data || e.data.size === 0 || isRollingRecorder) return;
-                    // Never shift() or splice() chunks from an active MediaRecorder stream:
-                    // WebM/MP4 files must keep an unbroken byte sequence starting at Chunk #0.
+                    if (!e.data || e.data.size === 0) return;
                     audioChunksRef.current.push(e.data);
                 };
                 recorder.start(220);
@@ -2724,7 +2894,7 @@ export function IndicaLiveAssistant({
 
             setState("listening");
 
-            // Adaptive RMS Voice Activity Detection loop: stays rock-solid across soft whispers & noisy environments
+            // Adaptive RMS Voice Activity Detection loop for suspended-AudioContext fallback
             if (vadIntervalRef.current) clearInterval(vadIntervalRef.current);
             let noiseFloor = 0.008;
             let lastSpeechTs = Date.now();
@@ -2736,7 +2906,6 @@ export function IndicaLiveAssistant({
                     return;
                 }
                 if (!analyserConnected || !analyser || !timeDomain || !audioContextRef.current || audioContextRef.current.state !== "running") {
-                    // Fallback time-window flush if mobile browser hasn't unlocked AudioContext analyser yet
                     if (Date.now() - captureStartTs > 4200 && audioChunksRef.current.length > 0) {
                         stopVadCapture();
                         setTimeout(() => {
@@ -2770,20 +2939,19 @@ export function IndicaLiveAssistant({
                     setIsHearingAudio(false);
                     const silentFor = Date.now() - lastSpeechTs;
                     const captureElapsed = Date.now() - captureStartTs;
-                    // While idle silence exceeds ~5s, roll over cleanly to a fresh MediaRecorder
-                    // so every utterance always starts from a valid unbroken WebM/MP4 header without growing RAM.
-                    if (!hasDetectedSpeech && audioChunksRef.current.length >= 24 && !isRollingRecorder) {
-                        isRollingRecorder = true;
+                    if (!hasDetectedSpeech && audioChunksRef.current.length >= 24) {
                         const oldRec = mediaRecorderRef.current;
-                        if (oldRec && oldRec.state !== "inactive") {
-                            try {
-                                oldRec.stop();
-                            } catch {
-                                // ignore
+                        if (oldRec) {
+                            oldRec.ondataavailable = null;
+                            if (oldRec.state !== "inactive") {
+                                try {
+                                    oldRec.stop();
+                                } catch {
+                                    // ignore
+                                }
                             }
                         }
                         audioChunksRef.current = [];
-                        isRollingRecorder = false;
                         attachWhisperRecorder();
                     } else if (hasDetectedSpeech && (silentFor > 900 || captureElapsed > 11500)) {
                         stopVadCapture();

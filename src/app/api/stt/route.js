@@ -102,6 +102,7 @@ const WHISPER_HALLUCINATIONS = [
     /^(?:please\s+)?(?:like,?\s+)?(?:share\s+and\s+)?subscribe(?:\s+to\s+(?:my|our)\s+channel)?[.!\s]*$/i,
     /^(?:subtitles\s+by|transcribed\s+by|captioned\s+by|amara\.org|mbc\s+news|copyright)[.\s\w-]*$/i,
     /^(?:you|bye|bye-bye|silence|music|applause|laughter|foreign|♪+)[.!\s]*$/i,
+    /^(?:https?:\/\/|www\.)\S+$/i,
     /^[.\s,?!\-_*~`'"]+$/,
 ];
 
