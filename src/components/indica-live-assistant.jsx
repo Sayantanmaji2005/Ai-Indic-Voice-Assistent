@@ -6,6 +6,7 @@ import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
 import { IndicaDockIcon } from "@/components/indica-dock-icons";
+import { normalizeHeartState, mapHeartToVoiceMood } from "@/lib/indica-heart";
 
 function isMobileLiveBrowser() {
     if (typeof navigator === "undefined") return false;
@@ -115,20 +116,90 @@ function getTimeAwareOpening(langCode, firstName = "") {
     }
     const period = hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 22 ? "evening" : "night";
     const code = langCode || "en";
-    const namePart = firstName ? ` ${firstName}` : "";
+    const pickFresh = (options) => options[Math.floor(Math.random() * options.length)];
 
     if (code === "hi") {
-        const greeting = period === "morning" ? "गुड मॉर्निंग" : period === "afternoon" ? "नमस्ते" : period === "evening" ? "गुड ईवनिंग" : "अरे वाह, अभी तक जाग रहे हो";
-        return `${greeting}${namePart}! हाँ बोलो, क्या चल रहा है आज?`;
+        const hiOpeners = {
+            morning: [
+                "गुड मॉर्निंग! आज मूड कैसा है, कुछ खास प्लान बनाया क्या?",
+                "सुप्रभात! फ्रेश-फ्रेश लग रहा है आज सब, चलो बताओ दिन की शुरुआत कैसी हुई?",
+                "उठ गए? बस मैं भी अभी सोच रही थी कि आज क्या नया करें!",
+                "गुड मॉर्निंग! उम्मीद है आज तुम्हारा दिन एकदम बढ़िया जाए। क्या चल रहा है?",
+            ],
+            afternoon: [
+                "हाय! काफी बिज़ी चल रहे थे क्या आज? आओ थोड़ी देर बातें करते हैं।",
+                "कैसे हो? दिन कैसा जा रहा है अभी तक?",
+                "चलो बढ़िया, थोड़ा ब्रेक ले ही लिया! बताओ क्या नया चल रहा है?",
+                "हाँ बोलो, मैं सुन रही हूँ — अभी दिमाग में क्या चल रहा है?",
+            ],
+            evening: [
+                "गुड ईवनिंग! आज का दिन कैसा निकला, सब ठीक रहा ना?",
+                "शाम हो गई, अब तो थोड़ा रिलैक्स करने का टाइम है! कैसा लग रहा है आज?",
+                "हाय! चाय-कॉफी हो गई या अभी काम में ही उलझे हुए हो?",
+                "बोलो ना, शाम का क्या सीन है आज — काम या कुछ मज़ेदार?",
+            ],
+            night: [
+                "इतनी रात तक नींद नहीं आ रही क्या? आओ, थोड़ा सुकून से बात करते हैं।",
+                "चुपचाप जाग रहे थे ना? अच्छा किया बात करने आ गए, क्या सोच रहे हो?",
+                "रात काफी हो गई है, थके तो नहीं हो ना? बताओ कैसा बीता आज का दिन?",
+                "सुनो, इतनी देर रात क्या चल रहा है — कोई नया आइडिया या बस यूँ ही मन किया बात करने का?",
+            ],
+        };
+        return pickFresh(hiOpeners[period]);
     }
     if (code === "bn") {
-        const greeting = period === "morning" ? "শুভ সকাল" : period === "afternoon" ? "হ্যালো" : period === "evening" ? "শুভ সন্ধ্যা" : "আরে, এখনো জেগে আছো";
-        return `${greeting}${namePart}! বলো, কেমন আছো? আজ কী নিয়ে কথা বলব?`;
+        const bnOpeners = {
+            morning: [
+                "শুভ সকাল! আজ মন-মেজাজ কেমন, দিনটা কেমন শুরু হলো?",
+                "ঘুম ভেঙেছে বেশ ফ্রেশ হয়ে? বলো, আজকের কী প্ল্যান?",
+                "গুড মর্নিং! আশা করি আজ দিনটা দারুণ কাটবে, কী চলছে বলো?",
+            ],
+            afternoon: [
+                "হ্যালো! এতক্ষণ খুব ব্যস্ত ছিলে নাকি? একটু গল্প করা যাক চলো।",
+                "কেমন আছো? দুপুর অবধি দিনটা কেমন গেল আজ?",
+                "বলো তো, মাথায় এখন কী ঘুরছে? মন দিয়ে শুনছি।",
+            ],
+            evening: [
+                "শুভ সন্ধ্যা! সারাদিনের পর একটু হালকা লাগছে তো?",
+                "সন্ধে হয়ে গেল, চা-কফি খেয়েছ নাকি এখনো কাজের চাপ চলছে?",
+                "হাই! বলো আজকের সন্ধের মুড কেমন?",
+            ],
+            night: [
+                "এত রাত অবধি জেগে আছো, ঘুম আসছে না নাকি? চলো, একটু গল্প করি।",
+                "চুপচাপ জেগে থাকতে থাকতে কথা বলতে ইচ্ছে করলো বুঝি? কেমন গেল আজকের দিনটা?",
+                "রাত তো অনেক হলো, শরীর ঠিক আছে তো? বলো, কী ভাবছ এত রাতে?",
+            ],
+        };
+        return pickFresh(bnOpeners[period]);
     }
     if (code === "en") {
-        const greeting = period === "morning" ? "Good morning" : period === "afternoon" ? "Hey" : period === "evening" ? "Good evening" : "Hey night owl";
-        return `${greeting}${namePart}! I'm right here — what's on your mind?`;
+        const enOpeners = {
+            morning: [
+                "Morning! How are you feeling today — ready to take on the day or still waking up?",
+                "Good morning! Something feels bright about today, what's on your mind first?",
+                "Hey, glad you popped in early! Tell me how your morning's kicking off.",
+            ],
+            afternoon: [
+                "Hey! Taking a little breather, or right in the middle of something fun?",
+                "Good afternoon! How's the day treating you so far?",
+                "Hi there, I'm all ears — what's happening right now?",
+            ],
+            evening: [
+                "Evening! How did today go — smooth sailing or a bit chaotic?",
+                "Good evening! Time to unwind a little, tell me everything.",
+                "Hey! Finally wrapping up for the day, or still going strong?",
+            ],
+            night: [
+                "Still awake this late? Come talk to me — what's keeping your mind busy tonight?",
+                "Looks like we're both up past midnight. How are you honestly feeling right now?",
+                "Quiet night vibes, huh? I'm right here — tell me whatever's on your heart.",
+                "Hey, glad you stopped by to chat tonight. Winding down or brainstorming something new?",
+            ],
+        };
+        return pickFresh(enOpeners[period]);
     }
+
+    const namePart = firstName ? ` ${firstName}` : "";
 
     const greetings = {
         mr: { morning: "शुभ सकाळ!", afternoon: "नमस्कार!", evening: "शुभ संध्याकाळ!", night: "शुभ रात्री!" },
@@ -883,6 +954,7 @@ export function IndicaLiveAssistant({
     const [isPipOpen, setIsPipOpen] = useState(false);
     const [detectedMood, setDetectedMood] = useState("");
     const [detectedMoodCue, setDetectedMoodCue] = useState("");
+    const [indicaHeart, setIndicaHeart] = useState(() => normalizeHeartState());
     const [pcCompanionConnected, setPcCompanionConnected] = useState(false);
     const [activeMediaPlayer, setActiveMediaPlayer] = useState(null);
     const [mediaPlayerPos, setMediaPlayerPos] = useState(null);
@@ -895,7 +967,26 @@ export function IndicaLiveAssistant({
     const pcCompanionConnectedRef = useRef(false);
     const companionWatchArmedRef = useRef(false);
     const consecutiveSttErrorsRef = useRef(0);
+    const indicaHeartRef = useRef(indicaHeart);
     const vocalMetricsRef = useRef({ samples: [], speechStartAt: 0 });
+
+    useEffect(() => {
+        indicaHeartRef.current = indicaHeart;
+    }, [indicaHeart]);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        try {
+            const savedRaw = localStorage.getItem("indica_heart_state_v1");
+            if (savedRaw) {
+                const hydrated = normalizeHeartState(JSON.parse(savedRaw));
+                setIndicaHeart(hydrated);
+                indicaHeartRef.current = hydrated;
+            }
+        } catch {
+            // ignore storage errors
+        }
+    }, []);
 
     useEffect(() => {
         pcCompanionConnectedRef.current = pcCompanionConnected;
@@ -1972,7 +2063,7 @@ export function IndicaLiveAssistant({
     }, [finishSpeakingAndListen]);
 
     // Synthesize high-fidelity voice and play cleanly
-    const playAiSpokenResponse = useCallback(async (text, lang) => {
+    const playAiSpokenResponse = useCallback(async (text, lang, emotion = "") => {
         stopAiSpeech();
 
         // Pause recognition while AI speaks to prevent echo loop
@@ -1996,6 +2087,7 @@ export function IndicaLiveAssistant({
                 body: JSON.stringify({
                     text,
                     language: lang,
+                    ...(emotion ? { emotion } : {}),
                 }),
                 // Server synthesis may try Edge Neural and one or more provider
                 // fallbacks before it can return a complete audio file.
@@ -2290,6 +2382,8 @@ export function IndicaLiveAssistant({
                     currentSessionId: liveSessionIdRef.current,
                     pastHistorySummaries,
                     ...(vocalToneSignal ? { vocalToneSignal } : {}),
+                    heartState: indicaHeartRef.current,
+                    localHour: new Date().getHours(),
                     stream: true,
                     ...(cameraFrame ? { cameraFrame, cameraFacingMode: cameraFacingRef.current } : {}),
                     ...(screenFrame ? { screenFrame } : {}),
@@ -2416,6 +2510,16 @@ export function IndicaLiveAssistant({
             const turnRecalledSessions = Number(data.recalledSessionsCount || 0);
             const turnEmotion = typeof data.detectedEmotion === "string" && data.detectedEmotion !== "neutral" ? data.detectedEmotion : "";
             const turnEmotionCue = typeof data.emotionCue === "string" ? data.emotionCue : "";
+            const nextHeart = data.heartState ? normalizeHeartState(data.heartState) : null;
+            if (nextHeart) {
+                setIndicaHeart(nextHeart);
+                indicaHeartRef.current = nextHeart;
+                try {
+                    localStorage.setItem("indica_heart_state_v1", JSON.stringify(nextHeart));
+                } catch {
+                    // ignore
+                }
+            }
             const turnBrowserAction = data.browserAction && data.browserAction.url ? data.browserAction : null;
             if (turnEmotion) {
                 setDetectedMood(turnEmotion);
@@ -2549,7 +2653,8 @@ export function IndicaLiveAssistant({
 
             pendingEndCallRef.current = Boolean(data.endCall);
             setState("speaking");
-            await playAiSpokenResponse(reply, replyLang);
+            const voiceMood = mapHeartToVoiceMood(nextHeart || indicaHeartRef.current, turnEmotion);
+            await playAiSpokenResponse(reply, replyLang, voiceMood);
             if (pendingPopupId && popupKeptOpen) {
                 schedulePopupAutoClose(pendingPopupId, 12000);
             }
@@ -3718,12 +3823,15 @@ export function IndicaLiveAssistant({
                             </span>
                         </>
                     )}
-                    {detectedMood && (
+                    {(detectedMood || indicaHeart?.feeling) && (
                         <>
                             <span className="indica-agent-sep">•</span>
-                            <span className="indica-vision-pill-tag is-mood" title={detectedMoodCue || `Detected mood: ${detectedMood}`}>
-                                <Heart size={10} />
-                                <span>{detectedMood}</span>
+                            <span
+                                className="indica-vision-pill-tag is-mood"
+                                title={indicaHeart?.innerThought || detectedMoodCue || `Heart: ${indicaHeart?.feeling || detectedMood}`}
+                            >
+                                <Heart size={10} className="indica-heart-beat-icon" />
+                                <span>{indicaHeart?.feeling || detectedMood}</span>
                             </span>
                         </>
                     )}

@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { ServerTtsService } from "@/lib/server/tts-service";
 export async function POST(request) {
     try {
-        const { text, language, voiceId } = (await request.json());
+        const { text, language, voiceId, emotion } = (await request.json());
         if (!text || !text.trim()) {
             return NextResponse.json({ success: false, message: "No text provided" }, { status: 400 });
         }
-        const audioBuffer = await ServerTtsService.synthesize(text, language, voiceId);
+        const audioBuffer = await ServerTtsService.synthesize(text, language, voiceId, emotion);
         if (!audioBuffer) {
             return NextResponse.json(
                 { success: false, fallback: true, message: "Speech audio is temporarily unavailable. Use browser speech or try again shortly." },

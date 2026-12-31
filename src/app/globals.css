@@ -14222,6 +14222,19 @@ a {
   text-transform: capitalize;
 }
 
+.indica-heart-beat-icon {
+  animation: indica-gentle-heartbeat 2.4s ease-in-out infinite;
+  fill: rgba(190, 24, 93, 0.22);
+}
+
+@keyframes indica-gentle-heartbeat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.22); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.14); }
+  70% { transform: scale(1); }
+}
+
 .indica-live-dock-btn.is-screen-active {
   background: radial-gradient(circle at 32% 24%, #ffffff 0%, #edf4ff 64%, #dbeafe 100%);
   border: 1.5px solid #1d4ed8;

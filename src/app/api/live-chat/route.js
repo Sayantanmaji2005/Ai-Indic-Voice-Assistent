@@ -20,6 +20,7 @@ import {
     parseCognitiveBrainOutput,
     retrieveRelevantPastConversations,
 } from "@/lib/live-brain";
+import { computePreTurnHeart, evolveHeartPostTurn } from "@/lib/indica-heart";
 
 function getFarewellFallback(langCode = "en") {
     switch (langCode) {
@@ -329,7 +330,7 @@ async function callTextBrain({ systemPrompt, recentTurns, cleanMsg, maxTokens = 
                 body: JSON.stringify({
                     model,
                     messages: conversationMessages,
-                    temperature: 0.72,
+                    temperature: 0.85,
                     max_tokens: maxTokens,
                     ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
                 }),
@@ -361,7 +362,7 @@ async function callTextBrain({ systemPrompt, recentTurns, cleanMsg, maxTokens = 
                     contents: [{ parts: [{ text: flatPrompt }] }],
                     generationConfig: {
                         response_mime_type: "application/json",
-                        temperature: 0.72,
+                        temperature: 0.85,
                         maxOutputTokens: maxTokens,
                     },
                 }),
@@ -555,6 +556,8 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         currentSessionId = "",
         pastHistorySummaries = [],
         vocalToneSignal = null,
+        heartState = null,
+        localHour = null,
     } = body;
 
     if (!rawInput || !String(rawInput).trim()) {
@@ -790,6 +793,15 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
 
     const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
     const hasEndCallIntent = detectEndCallIntent(cleanMsg);
+    const preTurnHeart = computePreTurnHeart({
+        prevHeart: heartState,
+        userText: cleanMsg,
+        vocalToneSignal,
+        localHour,
+        hasBirthdayToday: birthdayContext?.isBirthdayToday,
+        isFirstTurn,
+        cleanName,
+    });
 
     const buildPromptWithContext = (extraContext) => buildLiveBrainSystemPrompt({
         resolvedLang,
@@ -805,6 +817,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         hasMemoryOrCorrectionIntent,
         hasEndCallIntent,
         birthdayContext,
+        heartState: preTurnHeart,
         hasCameraVision,
         cameraFacingMode,
         hasScreenShare,
@@ -984,7 +997,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         if (endCall) {
             replyText = getFarewellFallback(resolvedLang);
         } else {
-            replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
+            replyText = agent.greeting;
         }
     }
 
@@ -1005,6 +1018,13 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         (parsedBrain.isNewTopic || hasDistinctBrowse || Boolean(parsedBrain.detailedSummary) || searchImages.length > 0 || Boolean(generatedImage))
     );
 
+    const finalHeartState = evolveHeartPostTurn({
+        currentHeart: preTurnHeart,
+        detectedEmotion: parsedBrain.detectedEmotion,
+        brainHeartFeeling: parsedBrain.heartFeeling,
+        brainHeartThought: parsedBrain.heartThought,
+    });
+
     return {
         status: 200,
         payload: {
@@ -1023,6 +1043,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             recalledSessionsCount: pastConversationSnippets.length,
             detectedEmotion: parsedBrain.detectedEmotion || "neutral",
             emotionCue: parsedBrain.emotionCue || "",
+            heartState: finalHeartState,
             browserAction: resolvedBrowserAction,
             generatedImage,
             language: resolvedLang,

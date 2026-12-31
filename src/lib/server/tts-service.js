@@ -181,6 +181,40 @@ function normLanguageEnvCode(langCode) {
     return String(langCode || "").replace(/[^a-z0-9]/gi, "").toUpperCase();
 }
 
+function getEmotionProsodyProfile(emotion = "") {
+    const clean = String(emotion || "").toLowerCase().trim();
+    if (clean === "happy" || clean === "excited" || clean === "overjoyed" || clean === "proud" || clean === "playful") {
+        return {
+            edgePitch: "+4Hz",
+            edgeRate: "+7%",
+            stabilityDelta: -0.08,
+            styleDelta: 0.14,
+        };
+    }
+    if (clean === "sad" || clean === "tired" || clean === "stressed" || clean === "frustrated" || clean === "tender" || clean === "caring" || clean === "concerned") {
+        return {
+            edgePitch: "+1Hz",
+            edgeRate: "-2%",
+            stabilityDelta: 0.08,
+            styleDelta: -0.06,
+        };
+    }
+    if (clean === "touched" || clean === "warm" || clean === "peaceful") {
+        return {
+            edgePitch: "+2Hz",
+            edgeRate: "+2%",
+            stabilityDelta: 0.02,
+            styleDelta: 0.08,
+        };
+    }
+    return {
+        edgePitch: "+2Hz",
+        edgeRate: "+4%",
+        stabilityDelta: 0,
+        styleDelta: 0.04,
+    };
+}
+
 const ELEVEN_COOLDOWN_MS = 10 * 60 * 1000;
 let elevenCooldownUntil = 0;
 let elevenCooldownKey = "";
@@ -227,6 +261,8 @@ export class ServerTtsService {
             .replace(/(\d+)\s*%/g, `$1 ${profile.percentWord}`)
             // Normalize danda (।) with breath pause
             .replace(/([।])\s*/g, "$1 ")
+            // Convert gentle conversational ellipses into natural breath pauses
+            .replace(/\.{2,}/g, ", ")
             // Replace multiple newlines with a natural breath pause
             .replace(/\n{2,}/g, ". ")
             .replace(/\n/g, ", ")
@@ -308,7 +344,7 @@ export class ServerTtsService {
      * Generates ultra-realistic human audio buffer via ElevenLabs API
      * dynamically tuned with language-specific acoustic tone, pitch stability, and conversational expressiveness.
      */
-    static async synthesizeElevenLabs(text, langCode, customVoiceId) {
+    static async synthesizeElevenLabs(text, langCode, customVoiceId, emotion = "") {
         const apiKey = String(process.env.ELEVENLABS_API_KEY || "").trim().replace(/^["']|["']$/g, "");
         if (!apiKey)
             return null;
@@ -316,6 +352,7 @@ export class ServerTtsService {
             return null;
         }
         const profile = LANGUAGE_ACOUSTIC_PROFILES[langCode] || LANGUAGE_ACOUSTIC_PROFILES.hi;
+        const emotionProsody = getEmotionProsodyProfile(emotion);
         const languageVoiceId = process.env[`ELEVENLABS_VOICE_ID_${normLanguageEnvCode(langCode)}`];
         const voiceId = customVoiceId || languageVoiceId || process.env.ELEVENLABS_VOICE_ID || profile.preferredVoice || "cgSgspJ2msm6clMCkdW9";
         const preferredModel = process.env.ELEVENLABS_TTS_MODEL || "eleven_v4_turbo";
@@ -325,12 +362,14 @@ export class ServerTtsService {
         for (const modelId of models) {
             const isV4 = modelId.startsWith("eleven_v4");
             const isMultilingualV2 = modelId === "eleven_multilingual_v2";
+            const tunedStability = Math.max(0.22, Math.min(0.75, profile.stability + emotionProsody.stabilityDelta));
+            const tunedStyle = Math.max(0.05, Math.min(0.68, profile.style + emotionProsody.styleDelta));
             const voiceSettings = {
-                stability: profile.stability,
+                stability: Number(tunedStability.toFixed(2)),
                 similarity_boost: profile.similarity_boost,
             };
             if (!isV4) {
-                voiceSettings.style = profile.style;
+                voiceSettings.style = Number(tunedStyle.toFixed(2));
                 voiceSettings.use_speaker_boost = false;
             }
             // v4 sets natural default pacing; v2 supports an explicit 1.0 speed.
@@ -393,14 +432,18 @@ export class ServerTtsService {
      * Provides authentic pronunciation, sweet cadence, and natural Indian vocal inflection
      * (Tanishaa for Bengali, Swara for Hindi, Neerja for Indian English, etc.).
      */
-    static async synthesizeEdgeNeural(text, langCode) {
+    static async synthesizeEdgeNeural(text, langCode, emotion = "") {
         try {
             const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
             const voice = NATIVE_INDIC_NEURAL_VOICES[langCode] || NATIVE_INDIC_NEURAL_VOICES.hi;
+            const emotionProsody = getEmotionProsodyProfile(emotion);
             const tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            // Slight +2Hz lift and +5% natural conversational pace for warm, responsive human cadence
-            const { audioStream } = await tts.toStream(text, { pitch: "+2Hz", rate: "+5%", volume: "+0%" });
+            const { audioStream } = await tts.toStream(text, {
+                pitch: emotionProsody.edgePitch,
+                rate: emotionProsody.edgeRate,
+                volume: "+0%",
+            });
             const chunks = [];
             return new Promise((resolve) => {
                 const timeout = setTimeout(() => {
@@ -433,7 +476,7 @@ export class ServerTtsService {
      * - Tier 2: ElevenLabs Multilingual (for user's custom cloned voice ID or fallback)
      * - Tier 3: Google Indic Neural Speech fallback
      */
-    static async synthesize(text, language = "hi", customVoiceId) {
+    static async synthesize(text, language = "hi", customVoiceId, emotion = "") {
         const normLang = (language || "hi").toLowerCase().trim();
         const speechText = this.sanitizeTextForSpeech(text, normLang);
         if (!speechText)
@@ -442,14 +485,14 @@ export class ServerTtsService {
         // Prefer the configured ElevenLabs voice first. Its key and voice ID are
         // configured for this app; trying Edge first can add a long delay before
         // the preferred voice is even requested.
-        const elevenAudio = await this.synthesizeElevenLabs(speechText, normLang, customVoiceId);
+        const elevenAudio = await this.synthesizeElevenLabs(speechText, normLang, customVoiceId, emotion);
         if (elevenAudio && elevenAudio.byteLength > 0) {
             return elevenAudio;
         }
 
         // Keep Edge Neural and Google as server-side fallbacks before the client
         // needs to fall back to the browser's generic voice.
-        const nativeNeuralAudio = await this.synthesizeEdgeNeural(speechText, normLang);
+        const nativeNeuralAudio = await this.synthesizeEdgeNeural(speechText, normLang, emotion);
         if (nativeNeuralAudio && nativeNeuralAudio.byteLength > 0) {
             return nativeNeuralAudio;
         }
