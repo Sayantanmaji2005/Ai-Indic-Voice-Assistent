@@ -2598,13 +2598,14 @@ export function IndicaLiveAssistant({
         }
 
         if (consecutiveSttErrorsRef.current >= 3) {
-            // Back off cleanly when STT endpoint is unreachable so we don't flood the server
+            // Back off cleanly when STT endpoint is unavailable instead of flooding retries
             consecutiveSttErrorsRef.current = 0;
-            preferWhisperCaptureRef.current = false;
             setState("listening");
             setTimeout(() => {
-                startListeningRef.current?.();
-            }, 2200);
+                if (!isMutedRef.current && !isProcessingTurnRef.current) {
+                    startListeningRef.current?.();
+                }
+            }, 3500);
             return false;
         }
 
@@ -2667,6 +2668,7 @@ export function IndicaLiveAssistant({
     }, [connectMicToAnalyser]);
 
     const startAmplifiedWhisperCapture = useCallback(async (token) => {
+        stopVadCapture();
         if (!navigator.mediaDevices?.getUserMedia) {
             setState("idle");
             return;
@@ -2684,11 +2686,13 @@ export function IndicaLiveAssistant({
             }
 
             let hasDetectedSpeech = false;
-            const preRollChunks = [];
+            let isRollingRecorder = false;
             const analyser = analyserRef.current;
             const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
             audioChunksRef.current = [];
-            if (typeof MediaRecorder !== "undefined") {
+
+            const attachWhisperRecorder = () => {
+                if (typeof MediaRecorder === "undefined" || token !== sessionTokenRef.current || isMutedRef.current) return null;
                 const preferredMime = pickSupportedLiveMimeType();
                 let recorder = null;
                 if (preferredMime) {
@@ -2706,31 +2710,17 @@ export function IndicaLiveAssistant({
                 }
                 activeMimeTypeRef.current = recorder.mimeType || preferredMime || "audio/webm";
                 recorder.ondataavailable = (e) => {
-                    if (!e.data || e.data.size === 0) return;
-                    if (!hasDetectedSpeech) {
-                        // Mobile browsers can keep AudioContext suspended after startup, leaving VAD
-                        // unavailable. Preserve ~4 seconds in that case so Whisper receives enough
-                        // audio to transcribe instead of only the usual short VAD pre-roll.
-                        preRollChunks.push(e.data);
-                        const vadAvailable = Boolean(
-                            analyserConnected &&
-                            analyser &&
-                            timeDomain &&
-                            audioContextRef.current?.state === "running"
-                        );
-                        const maxPreRollChunks = vadAvailable ? 3 : 20;
-                        while (preRollChunks.length > maxPreRollChunks) preRollChunks.shift();
-                    } else {
-                        if (preRollChunks.length > 0 && audioChunksRef.current.length === 0) {
-                            audioChunksRef.current.push(...preRollChunks);
-                            preRollChunks.length = 0;
-                        }
-                        audioChunksRef.current.push(e.data);
-                    }
+                    if (!e.data || e.data.size === 0 || isRollingRecorder) return;
+                    // Never shift() or splice() chunks from an active MediaRecorder stream:
+                    // WebM/MP4 files must keep an unbroken byte sequence starting at Chunk #0.
+                    audioChunksRef.current.push(e.data);
                 };
                 recorder.start(220);
                 mediaRecorderRef.current = recorder;
-            }
+                return recorder;
+            };
+
+            attachWhisperRecorder();
 
             setState("listening");
 
@@ -2747,9 +2737,7 @@ export function IndicaLiveAssistant({
                 }
                 if (!analyserConnected || !analyser || !timeDomain || !audioContextRef.current || audioContextRef.current.state !== "running") {
                     // Fallback time-window flush if mobile browser hasn't unlocked AudioContext analyser yet
-                    const fallbackBuf = audioChunksRef.current.length > 0 ? audioChunksRef.current : preRollChunks;
-                    if (Date.now() - captureStartTs > 4200 && fallbackBuf.length > 0) {
-                        if (audioChunksRef.current.length === 0) audioChunksRef.current = [...preRollChunks];
+                    if (Date.now() - captureStartTs > 4200 && audioChunksRef.current.length > 0) {
                         stopVadCapture();
                         setTimeout(() => {
                             if (token === sessionTokenRef.current && audioChunksRef.current.length > 0) {
@@ -2774,10 +2762,6 @@ export function IndicaLiveAssistant({
 
                 if (rms > threshold) {
                     if (!hasDetectedSpeech) resetIdleTimer();
-                    if (!hasDetectedSpeech && preRollChunks.length > 0) {
-                        audioChunksRef.current.push(...preRollChunks);
-                        preRollChunks.length = 0;
-                    }
                     hasDetectedSpeech = true;
                     userSpokeRef.current = true;
                     lastSpeechTs = Date.now();
@@ -2786,7 +2770,22 @@ export function IndicaLiveAssistant({
                     setIsHearingAudio(false);
                     const silentFor = Date.now() - lastSpeechTs;
                     const captureElapsed = Date.now() - captureStartTs;
-                    if (hasDetectedSpeech && (silentFor > 900 || captureElapsed > 11500)) {
+                    // While idle silence exceeds ~5s, roll over cleanly to a fresh MediaRecorder
+                    // so every utterance always starts from a valid unbroken WebM/MP4 header without growing RAM.
+                    if (!hasDetectedSpeech && audioChunksRef.current.length >= 24 && !isRollingRecorder) {
+                        isRollingRecorder = true;
+                        const oldRec = mediaRecorderRef.current;
+                        if (oldRec && oldRec.state !== "inactive") {
+                            try {
+                                oldRec.stop();
+                            } catch {
+                                // ignore
+                            }
+                        }
+                        audioChunksRef.current = [];
+                        isRollingRecorder = false;
+                        attachWhisperRecorder();
+                    } else if (hasDetectedSpeech && (silentFor > 900 || captureElapsed > 11500)) {
                         stopVadCapture();
                         setTimeout(() => {
                             if (token === sessionTokenRef.current && audioChunksRef.current.length > 0) {
@@ -2854,12 +2853,8 @@ export function IndicaLiveAssistant({
                     : new MediaRecorder(boostedStream);
                 activeMimeTypeRef.current = shadowRec.mimeType || preferredMime || "audio/webm";
                 shadowRec.ondataavailable = (e) => {
-                    if (e.data && e.data.size > 0) {
+                    if (e.data && e.data.size > 0 && shadowChunksRef.current.length < 60) {
                         shadowChunksRef.current.push(e.data);
-                        // Keep bounded ~12s sliding audio window
-                        if (shadowChunksRef.current.length > 48) {
-                            shadowChunksRef.current.shift();
-                        }
                     }
                 };
                 shadowRec.start(250);

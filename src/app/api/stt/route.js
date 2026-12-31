@@ -234,7 +234,8 @@ async function transcribeWithGeminiAudio(audioBuffer, mimeType, preferredLanguag
             });
 
             if (!res.ok) {
-                console.warn(`Gemini STT (${model}) error:`, res.status);
+                const errDetail = await res.text().catch(() => "");
+                console.warn(`Gemini STT (${model}) error:`, res.status, errDetail.slice(0, 180));
                 continue;
             }
             const data = await res.json();
@@ -287,6 +288,7 @@ export async function POST(request) {
         const normalizedBlob = new Blob([audioArrayBuffer], { type: cleanMime });
         const cleanFileName = cleanMime === "audio/mp4" ? "speech.mp4" : cleanMime === "audio/ogg" ? "speech.ogg" : cleanMime === "audio/wav" ? "speech.wav" : "speech.webm";
         let anyProviderSucceededWithEmptySpeech = false;
+        const providerDiagnostics = { size: audioArrayBuffer.byteLength, mime: cleanMime };
 
         const basePrompt = mode === "wake"
             ? WAKE_WORD_PROMPT
@@ -386,9 +388,11 @@ export async function POST(request) {
                         break;
                     } else {
                         const errText = await res.text();
-                        console.warn(`Groq Whisper (${model}) error response:`, errText);
+                        providerDiagnostics[`groq_${model}`] = res.status;
+                        console.warn(`Groq Whisper (${model}) error response:`, res.status, errText);
                     }
                 } catch (groqErr) {
+                    providerDiagnostics[`groq_${model}`] = groqErr?.name || "error";
                     console.warn(`Groq Whisper (${model}) transcription exception:`, groqErr);
                 }
             }
@@ -441,9 +445,11 @@ export async function POST(request) {
                     }
                     anyProviderSucceededWithEmptySpeech = true;
                 } else {
+                    providerDiagnostics.openai = res.status;
                     console.warn("OpenAI Whisper fallback failed:", { status: res.status });
                 }
             } catch (openAiErr) {
+                providerDiagnostics.openai = openAiErr?.name || "error";
                 console.warn("OpenAI Whisper fallback exception:", openAiErr);
             }
         }
@@ -458,7 +464,9 @@ export async function POST(request) {
                 contextHint,
                 mode
             );
-            if (geminiRes?.empty) {
+            if (!geminiRes) {
+                providerDiagnostics.gemini = "failed";
+            } else if (geminiRes?.empty) {
                 anyProviderSucceededWithEmptySpeech = true;
             } else if (geminiRes?.text) {
                 const rawText = geminiRes.text;
@@ -486,7 +494,11 @@ export async function POST(request) {
             });
         }
 
-        return NextResponse.json({ success: false, message: "Speech transcription engines are temporarily unavailable" }, { status: 503 });
+        console.warn("All STT engines failed:", providerDiagnostics);
+        return NextResponse.json(
+            { success: false, message: "Speech transcription engines are temporarily unavailable", diagnostics: providerDiagnostics },
+            { status: 503 }
+        );
     } catch (error) {
         console.error("STT route error:", error);
         return NextResponse.json({ success: false, message: "Internal server error during speech transcription" }, { status: 500 });
