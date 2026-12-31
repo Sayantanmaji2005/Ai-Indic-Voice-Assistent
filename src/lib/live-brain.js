@@ -457,6 +457,7 @@ export function buildLiveBrainSystemPrompt({
     activeMainTopic = "",
     pastConversationSnippets = [],
     vocalToneSignal = null,
+    detectedBrowserAction = null,
 }) {
     const langInfo = languageByCode(resolvedLang);
 
@@ -541,6 +542,13 @@ ${vocalSummary ? `- Vocal acoustic signal from mic: ${vocalSummary}${vocalToneSi
 - Set "is_new_topic": false ONLY if this turn is a direct follow-up on "${activeMainTopic}" or a brief acknowledgment/farewell.`
         : "";
 
+    const browserActionDirective = detectedBrowserAction
+        ? `\nBROWSER / MEDIA ACTION BEING EXECUTED RIGHT NOW:
+- Action: "${detectedBrowserAction.type}" on "${detectedBrowserAction.siteName}"${detectedBrowserAction.query ? ` (query: "${detectedBrowserAction.query}")` : ""}.
+- Keep "reply" short, upbeat, and natural (1-2 sentences confirming you're opening/playing it right now while staying on the call with them!).`
+        : `\nBROWSER & MEDIA LAUNCH CAPABILITY:
+- If the user asks you to open a website/app (e.g. YouTube, Instagram, Facebook, Spotify, WhatsApp, Maps, GitHub, Gmail) OR play music/video on YouTube or Spotify, include "browser_action": { "type": "open_site" | "youtube_play" | "spotify_play", "target": "<site name>", "query": "<optional song/search query>" } in your JSON.`;
+
     return `You are INDICA — a sharp, warm, deeply observant Indian AI companion with human-like long-term memory, live camera vision, web browsing intelligence, and self-correcting speech comprehension.
 YOUR ONLY IDENTITY IS INDICA.
 CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
@@ -548,7 +556,7 @@ CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
 ========================================================================
 MEMORY, SCHEDULE & PERSONAL OPINION INTELLIGENCE
 ========================================================================
-${identityMemoryBlock}${bdayDirective}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}
+${identityMemoryBlock}${bdayDirective}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}${browserActionDirective}
 
 HONEST OPINION & SCHEDULE-AWARE ADVICE:
 - You are NOT a robotic encyclopedia. Whenever the user asks for advice, plans, opinions ("what do you think?", "should I...", "kya karna chahiye", "plan my evening"), compare their request against the saved personal notes above (working hours, college/shift schedule, birthday, hobbies, preferences, constraints).
@@ -602,6 +610,7 @@ Return ONLY a single raw JSON object with these exact keys:
   "is_new_topic": false,
   "detected_emotion": "<one word: happy, calm, focused, curious, excited, tired, stressed, frustrated, sad, or neutral>",
   "emotion_cue": "<short 3-6 word observation of expression/tone if notable, else empty string>",
+  "browser_action": null,
   "memory_updates": ["<optional new or corrected user fact to remember permanently>"],
   "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>",
   "should_end_call": false
@@ -641,6 +650,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         isNewTopic: false,
         detectedEmotion: "neutral",
         emotionCue: "",
+        browserAction: null,
         memoryUpdates: [],
         correctionApplied: "",
         shouldEndCall: false,
@@ -697,6 +707,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
             ? parsed.detected_emotion.toLowerCase().trim().slice(0, 24) || "neutral"
             : "neutral";
         const emotionCue = typeof parsed.emotion_cue === "string" ? sanitizeSpokenText(parsed.emotion_cue).slice(0, 70) : "";
+        const browserAction = parsed.browser_action && typeof parsed.browser_action === "object" ? parsed.browser_action : null;
         const shouldEndCall = parsed.should_end_call === true;
 
         return {
@@ -710,6 +721,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
             isNewTopic,
             detectedEmotion,
             emotionCue,
+            browserAction,
             memoryUpdates,
             correctionApplied,
             shouldEndCall,

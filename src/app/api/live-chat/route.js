@@ -5,6 +5,11 @@ import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { getAuthenticatedUser } from "@/lib/server-auth";
 import { getUserHistory } from "@/lib/server-history-store";
 import {
+    detectBrowserActionIntent,
+    normalizeBrainBrowserAction,
+    resolveMediaActionDetails,
+} from "@/lib/browser-actions";
+import {
     buildLiveBrainSystemPrompt,
     buildWorkingMemoryContext,
     detectCorrectionOrMemoryIntent,
@@ -645,14 +650,30 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     const hasCameraVision = Boolean(cameraImage);
     const hasScreenShare = Boolean(screenImage);
     const hasAnyVisual = hasCameraVision || hasScreenShare;
+    const detectedAction = detectBrowserActionIntent(cleanMsg);
     const isCasual = CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
-    const isLinkRequest = LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg);
-    const wantsPics = VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
-    const wantsDetails = DETAIL_BROWSE_INDICATORS.test(cleanMsg);
+    const isLinkRequest = !detectedAction && (LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg));
+    const wantsPics = !detectedAction && VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
+    const wantsDetails = !detectedAction && DETAIL_BROWSE_INDICATORS.test(cleanMsg);
     const isCameraSpecificQuestion = CAMERA_VISION_QUERY_INDICATORS.test(cleanMsg);
-    const isDetailOrVisualRequest = !isCasual && (wantsPics || wantsDetails || isLinkRequest);
-    const wantsGeneratedArt = !isCasual && AI_IMAGE_GEN_INDICATORS.test(cleanMsg) && !isCameraSpecificQuestion && !hasScreenShare && !/\b(?:real\s+photo|real\s+pic|google|search|browse|wikipedia)\b/i.test(cleanMsg);
-    const isFactualQuery = !isCasual && !wantsGeneratedArt && (isLinkRequest || wantsPics || wantsDetails || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
+    const isDetailOrVisualRequest = !detectedAction && !isCasual && (wantsPics || wantsDetails || isLinkRequest);
+    const wantsGeneratedArt = !detectedAction && !isCasual && AI_IMAGE_GEN_INDICATORS.test(cleanMsg) && !isCameraSpecificQuestion && !hasScreenShare && !/\b(?:real\s+photo|real\s+pic|google|search|browse|wikipedia)\b/i.test(cleanMsg);
+    const isFactualQuery = !detectedAction && !isCasual && !wantsGeneratedArt && (isLinkRequest || wantsPics || wantsDetails || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
+
+    let resolvedBrowserAction = null;
+    let actionResolutionPromise = null;
+    if (detectedAction) {
+        recordStep(
+            "action",
+            "running",
+            detectedAction.type === "youtube_play"
+                ? `Preparing YouTube: ${detectedAction.query || "Music"}`
+                : detectedAction.type === "spotify_play"
+                ? `Preparing Spotify: ${detectedAction.query || "Music"}`
+                : `Opening ${detectedAction.siteName}...`
+        );
+        actionResolutionPromise = resolveMediaActionDetails(detectedAction);
+    }
 
     if (hasScreenShare) {
         recordStep("screen", "running", "Inspecting shared PC screen & code...");
@@ -791,6 +812,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         activeMainTopic: String(activeMainTopic || "").trim().slice(0, 140),
         pastConversationSnippets,
         vocalToneSignal,
+        detectedBrowserAction: detectedAction,
     });
 
     let systemPrompt = buildPromptWithContext(sourceContext);
@@ -847,8 +869,27 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     // 4. Parse Structured Cognitive Brain Output
     let parsedBrain = parseCognitiveBrainOutput(rawBrainOutput, resolvedLang, cleanMsg);
 
+    // Resolve Browser / Media Action (either deterministic or LLM-identified)
+    if (actionResolutionPromise) {
+        resolvedBrowserAction = await actionResolutionPromise;
+    } else if (parsedBrain.browserAction) {
+        const normalizedAction = normalizeBrainBrowserAction(parsedBrain.browserAction);
+        if (normalizedAction) {
+            recordStep("action", "running", `Preparing ${normalizedAction.siteName}...`);
+            resolvedBrowserAction = await resolveMediaActionDetails(normalizedAction);
+        }
+    }
+    if (resolvedBrowserAction) {
+        recordStep(
+            "action",
+            "done",
+            resolvedBrowserAction.title || `Ready: ${resolvedBrowserAction.siteName}`
+        );
+    }
+
     // 5. Two-Stage Vision/Dynamic Background Browse:
     const shouldFollowupBrowse =
+        !resolvedBrowserAction &&
         !wantsGeneratedArt &&
         !isCasual &&
         searchSources.length === 0 &&
@@ -982,6 +1023,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             recalledSessionsCount: pastConversationSnippets.length,
             detectedEmotion: parsedBrain.detectedEmotion || "neutral",
             emotionCue: parsedBrain.emotionCue || "",
+            browserAction: resolvedBrowserAction,
             generatedImage,
             language: resolvedLang,
             detectedLanguage: language === "auto" ? resolvedLang : detectedLang,

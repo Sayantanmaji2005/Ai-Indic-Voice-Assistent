@@ -181,6 +181,10 @@ function normLanguageEnvCode(langCode) {
     return String(langCode || "").replace(/[^a-z0-9]/gi, "").toUpperCase();
 }
 
+const ELEVEN_COOLDOWN_MS = 10 * 60 * 1000;
+let elevenCooldownUntil = 0;
+let elevenCooldownKey = "";
+
 export class ServerTtsService {
     /**
      * Prepares clean, natural spoken text for lifelike human voice synthesis
@@ -305,9 +309,12 @@ export class ServerTtsService {
      * dynamically tuned with language-specific acoustic tone, pitch stability, and conversational expressiveness.
      */
     static async synthesizeElevenLabs(text, langCode, customVoiceId) {
-        const apiKey = process.env.ELEVENLABS_API_KEY;
+        const apiKey = String(process.env.ELEVENLABS_API_KEY || "").trim().replace(/^["']|["']$/g, "");
         if (!apiKey)
             return null;
+        if (elevenCooldownKey === apiKey && Date.now() < elevenCooldownUntil) {
+            return null;
+        }
         const profile = LANGUAGE_ACOUSTIC_PROFILES[langCode] || LANGUAGE_ACOUSTIC_PROFILES.hi;
         const languageVoiceId = process.env[`ELEVENLABS_VOICE_ID_${normLanguageEnvCode(langCode)}`];
         const voiceId = customVoiceId || languageVoiceId || process.env.ELEVENLABS_VOICE_ID || profile.preferredVoice || "cgSgspJ2msm6clMCkdW9";
@@ -347,7 +354,25 @@ export class ServerTtsService {
                     }),
                     signal: AbortSignal.timeout(10000),
                 });
-                if (response.ok) return await response.arrayBuffer();
+                if (response.ok) {
+                    elevenCooldownUntil = 0;
+                    return await response.arrayBuffer();
+                }
+
+                // A model/voice compatibility rejection can use the next supported model.
+                // Auth (401/403) and quota/rate-limit (429) failures trigger a temporary cooldown
+                // so subsequent turns skip straight to Edge Neural without extra latency or log spam.
+                if (response.status === 401 || response.status === 403 || response.status === 429) {
+                    elevenCooldownKey = apiKey;
+                    elevenCooldownUntil = Date.now() + ELEVEN_COOLDOWN_MS;
+                    console.warn("ElevenLabs TTS unavailable (activating 10m Edge Neural fallback):", {
+                        status: response.status,
+                        language: langCode,
+                        model: modelId,
+                        customVoice: Boolean(customVoiceId),
+                    });
+                    return null;
+                }
 
                 console.warn("ElevenLabs TTS request failed:", {
                     status: response.status,
@@ -355,8 +380,6 @@ export class ServerTtsService {
                     model: modelId,
                     customVoice: Boolean(customVoiceId),
                 });
-                // A model/voice compatibility rejection can use the next supported model.
-                // Auth, quota, and rate-limit failures should fall through immediately.
                 if (response.status !== 400 && response.status !== 422) return null;
             } catch (error) {
                 console.warn("ElevenLabs TTS request error:", error?.message || "Unknown request error");

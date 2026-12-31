@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste, Play, Laptop } from "lucide-react";
 import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
+import { IndicaDockIcon } from "@/components/indica-dock-icons";
 
 function isMobileLiveBrowser() {
     if (typeof navigator === "undefined") return false;
@@ -317,7 +318,8 @@ function IndicaFullStageOrbCanvas({
         const animateFrame = (now) => {
             if (!isRunning) return;
 
-            const dt = Math.min((now - prevTime) / 1000, 0.05);
+            const rawDt = (now - prevTime) / 1000;
+            const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(rawDt, 0.05)) : 0.016;
             prevTime = now;
 
             let targetLevel = 0.08;
@@ -371,12 +373,12 @@ function IndicaFullStageOrbCanvas({
                         }
                     }
                     if (!smoothPosRef.current) {
-                        smoothPosRef.current = { cx: targetCx, cy: targetCy, baseR: targetBaseR };
+                        smoothPosRef.current = { cx: targetCx, cy: targetCy, baseR: Math.max(24, targetBaseR || 120) };
                     } else {
                         const posLerp = 1 - Math.exp(-dt * 12);
                         smoothPosRef.current.cx += (targetCx - smoothPosRef.current.cx) * posLerp;
                         smoothPosRef.current.cy += (targetCy - smoothPosRef.current.cy) * posLerp;
-                        smoothPosRef.current.baseR += (targetBaseR - smoothPosRef.current.baseR) * posLerp;
+                        smoothPosRef.current.baseR += (Math.max(24, targetBaseR || 120) - smoothPosRef.current.baseR) * posLerp;
                     }
                     const { w, h, dpr = 1 } = layout;
                     const { cx, cy, baseR } = smoothPosRef.current;
@@ -394,7 +396,8 @@ function IndicaFullStageOrbCanvas({
                         : state === "thinking"
                         ? 0.92 + smoothLevel * 0.17 + breath
                         : 0.92 + smoothLevel * 0.26 + breath;
-                    const sphereR = baseR * dynamicScale;
+                    const safeBaseR = Number.isFinite(baseR) ? Math.max(24, baseR) : 120;
+                    const sphereR = Math.max(18, safeBaseR * Math.max(0.35, dynamicScale));
 
                     // Emit full-stage spreading circular particle waves radiating far behind conversation card
                     const rippleIntervalMs = state === "speaking" ? 260 : state === "thinking" ? 360 : smoothLevel > 0.22 ? 290 : 900;
@@ -410,13 +413,15 @@ function IndicaFullStageOrbCanvas({
                     }
 
                     // Single seamless soft mud-yellow / warm ivory glow strictly under sphere
-                    const coreGrad = ctx.createRadialGradient(cx, cy, sphereR * 0.08, cx, cy, sphereR * 1.45);
+                    const coreInnerR = Math.max(1, sphereR * 0.08);
+                    const coreOuterR = Math.max(coreInnerR + 2, sphereR * 1.45);
+                    const coreGrad = ctx.createRadialGradient(cx, cy, coreInnerR, cx, cy, coreOuterR);
                     coreGrad.addColorStop(0, `rgba(218, 178, 102, ${(isMuted ? 0.06 : 0.15 + smoothLevel * 0.09).toFixed(2)})`);
                     coreGrad.addColorStop(0.55, `rgba(226, 198, 140, ${(isMuted ? 0.02 : 0.06 + smoothLevel * 0.05).toFixed(2)})`);
                     coreGrad.addColorStop(1, "rgba(253, 250, 240, 0)");
                     ctx.fillStyle = coreGrad;
                     ctx.beginPath();
-                    ctx.arc(cx, cy, sphereR * 1.45, 0, Math.PI * 2);
+                    ctx.arc(cx, cy, coreOuterR, 0, Math.PI * 2);
                     ctx.fill();
 
                     ctx.globalCompositeOperation = "source-over";
@@ -830,12 +835,22 @@ export function IndicaLiveAssistant({
     const [isPipOpen, setIsPipOpen] = useState(false);
     const [detectedMood, setDetectedMood] = useState("");
     const [detectedMoodCue, setDetectedMoodCue] = useState("");
+    const [pcCompanionConnected, setPcCompanionConnected] = useState(false);
+    const [activeMediaPlayer, setActiveMediaPlayer] = useState(null);
+    const [mediaPlayerPos, setMediaPlayerPos] = useState(null);
     const screenVideoRef = useRef(null);
     const screenStreamRef = useRef(null);
     const screenCanvasRef = useRef(null);
     const pastedScreenFrameRef = useRef(null);
     const pipWindowRef = useRef(null);
+    const mediaPlayerRef = useRef(null);
+    const pcCompanionConnectedRef = useRef(false);
+    const companionWatchArmedRef = useRef(false);
     const vocalMetricsRef = useRef({ samples: [], speechStartAt: 0 });
+
+    useEffect(() => {
+        pcCompanionConnectedRef.current = pcCompanionConnected;
+    }, [pcCompanionConnected]);
 
     useEffect(() => {
         pastedScreenFrameRef.current = pastedScreenFrame;
@@ -1414,6 +1429,106 @@ export function IndicaLiveAssistant({
             pipWindowRef.current = null;
         }
         setIsPipOpen(false);
+    }, []);
+
+    const checkPcCompanionHealth = useCallback(async () => {
+        try {
+            const res = await fetch("http://127.0.0.1:4765/health", {
+                method: "GET",
+                signal: AbortSignal.timeout(1200),
+            });
+            const ok = Boolean(res.ok);
+            setPcCompanionConnected(ok);
+            if (ok) {
+                companionWatchArmedRef.current = true;
+            }
+            return ok;
+        } catch {
+            setPcCompanionConnected(false);
+            return false;
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!isOpen || isClosing) return;
+        void checkPcCompanionHealth();
+        const onFocus = () => {
+            if (!companionWatchArmedRef.current) return;
+            void checkPcCompanionHealth();
+        };
+        window.addEventListener("focus", onFocus);
+        return () => window.removeEventListener("focus", onFocus);
+    }, [isOpen, isClosing, checkPcCompanionHealth]);
+
+    const executeBrowserAction = useCallback(async (action) => {
+        if (!action || typeof action !== "object" || !action.url) return;
+        const primaryUrl = String(action.url).trim();
+        if (!/^https?:\/\/|^spotify:/i.test(primaryUrl)) return;
+
+        let launchedVia = "";
+        const companionTargetUrl =
+            action.type === "spotify_play" && action.deepLinkUrl
+                ? action.deepLinkUrl
+                : primaryUrl;
+
+        // Level 2: Try Windows PC Companion only if connected or recently armed (avoids console ERR_CONNECTION_REFUSED spam)
+        if (pcCompanionConnectedRef.current || companionWatchArmedRef.current) {
+            try {
+                const compRes = await fetch("http://127.0.0.1:4765/execute", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        type: action.type,
+                        url: companionTargetUrl,
+                        fallbackUrl: primaryUrl,
+                        siteName: action.siteName,
+                        title: action.title || action.siteName,
+                    }),
+                    signal: AbortSignal.timeout(1600),
+                });
+                if (compRes.ok) {
+                    const compData = await compRes.json().catch(() => ({}));
+                    if (compData?.ok) {
+                        setPcCompanionConnected(true);
+                        launchedVia = "pc-companion";
+                    }
+                }
+            } catch {
+                if (pcCompanionConnectedRef.current) {
+                    setPcCompanionConnected(false);
+                }
+            }
+        }
+
+        // Level 1: Direct browser tab launch for sites (when PC Companion isn't running)
+        if (!launchedVia && !action.embedUrl) {
+            try {
+                const opened = window.open(primaryUrl, "_blank", "noopener,noreferrer");
+                if (opened) {
+                    launchedVia = "browser-tab";
+                }
+            } catch {
+                // Popup blocked — fallback card below gives instant 1-click button
+            }
+        }
+
+        // Show draggable in-app player (YouTube/Spotify) or launch status card while voice chat continues
+        const suppressAutoEmbed = launchedVia === "pc-companion" && Boolean(action.embedUrl);
+        setActiveMediaPlayer({
+            id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: action.type || "open_site",
+            siteKey: action.siteKey || "web",
+            siteName: action.siteName || "Web",
+            title: action.title || action.siteName || "Action",
+            query: action.query || "",
+            url: primaryUrl,
+            embedUrl: action.embedUrl || "",
+            deepLinkUrl: action.deepLinkUrl || "",
+            embedActive: Boolean(action.embedUrl) && !suppressAutoEmbed,
+            launchedVia: launchedVia || (action.embedUrl ? "in-app" : "ready"),
+            popupBlocked: !launchedVia && !action.embedUrl,
+            isMinimized: false,
+        });
     }, []);
 
     // Real-time vocal acoustic sampling (RMS energy + zero-crossing pitch brightness) during listening
@@ -2232,12 +2347,16 @@ export function IndicaLiveAssistant({
             const turnRecalledSessions = Number(data.recalledSessionsCount || 0);
             const turnEmotion = typeof data.detectedEmotion === "string" && data.detectedEmotion !== "neutral" ? data.detectedEmotion : "";
             const turnEmotionCue = typeof data.emotionCue === "string" ? data.emotionCue : "";
+            const turnBrowserAction = data.browserAction && data.browserAction.url ? data.browserAction : null;
             if (turnEmotion) {
                 setDetectedMood(turnEmotion);
                 setDetectedMoodCue(turnEmotionCue);
             } else {
                 setDetectedMood("");
                 setDetectedMoodCue("");
+            }
+            if (turnBrowserAction) {
+                void executeBrowserAction(turnBrowserAction);
             }
             const hasRichDetailContent = Boolean(
                 turnDetailedSummary ||
@@ -2332,6 +2451,7 @@ export function IndicaLiveAssistant({
                     ...(turnUsedScreenShare ? { usedScreenShare: true } : {}),
                     ...(turnRecalledSessions > 0 ? { recalledSessionsCount: turnRecalledSessions } : {}),
                     ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
+                    ...(turnBrowserAction ? { browserAction: turnBrowserAction } : {}),
                 },
             ];
             conversationHistoryRef.current = polishedHistory;
@@ -2947,6 +3067,8 @@ export function IndicaLiveAssistant({
             setTopicPopups([]);
             setDetectedMood("");
             setDetectedMoodCue("");
+            setActiveMediaPlayer(null);
+            setMediaPlayerPos(null);
             setCameraPos(null);
             setScreenPos(null);
             setDraggingId(null);
@@ -3383,6 +3505,29 @@ export function IndicaLiveAssistant({
                             </span>
                         </>
                     )}
+                    <span className="indica-agent-sep">•</span>
+                    {pcCompanionConnected ? (
+                        <span
+                            className="indica-pc-companion-pill is-online"
+                            title="Indica PC Companion active on 127.0.0.1:4765 — voice commands can open apps & sites directly on your PC"
+                        >
+                            <Laptop size={11} />
+                            <span>PC Link ON</span>
+                        </span>
+                    ) : (
+                        <a
+                            href="/api/pc-companion"
+                            download="Indica-PC-Companion.bat"
+                            className="indica-pc-companion-pill"
+                            onClick={() => {
+                                companionWatchArmedRef.current = true;
+                            }}
+                            title="Download & run once on Windows so Indica can open Chrome, YouTube, Instagram & Spotify directly on your PC"
+                        >
+                            <Laptop size={11} />
+                            <span>Connect PC (.bat)</span>
+                        </a>
+                    )}
                 </div>
 
                 {/* Top-Right Controls */}
@@ -3722,6 +3867,20 @@ export function IndicaLiveAssistant({
                                                         )}
 
                                                         <div className="turn-bubble">{turn.content}</div>
+                                                        {turn.role === "assistant" && turn.browserAction?.url && (
+                                                            <div className="indica-turn-action-row">
+                                                                <a
+                                                                    href={turn.browserAction.url}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="indica-turn-action-chip"
+                                                                >
+                                                                    <Play size={11} />
+                                                                    <span>{turn.browserAction.title || `Open ${turn.browserAction.siteName || "Link"}`}</span>
+                                                                    <ExternalLink size={11} />
+                                                                </a>
+                                                            </div>
+                                                        )}
                                                     </div>
 
                                                     {turn.role === "assistant" && (
@@ -3876,7 +4035,7 @@ export function IndicaLiveAssistant({
                         onClick={() => setShowTranscript(!showTranscript)}
                         title={showTranscript ? "Hide live conversation" : "Show live conversation"}
                     >
-                        <MessageSquare size={18} />
+                        <IndicaDockIcon name="transcript" active={showTranscript} size={20} />
                     </button>
 
                     <button
@@ -3885,7 +4044,7 @@ export function IndicaLiveAssistant({
                         onClick={handleToggleMute}
                         title={isMuted || state === "idle" ? "Resume microphone" : "Pause microphone"}
                     >
-                        {isMuted || state === "idle" ? <MicOff size={20} /> : <Mic size={20} />}
+                        <IndicaDockIcon name="mic" active={!isMuted && state !== "idle"} muted={isMuted || state === "idle"} size={22} />
                     </button>
 
                     <button
@@ -3895,7 +4054,7 @@ export function IndicaLiveAssistant({
                         title={cameraStatus === "active" ? "Turn off camera vision" : "Turn on camera vision"}
                         aria-label={cameraStatus === "active" ? "Turn off camera vision" : "Turn on camera vision"}
                     >
-                        {cameraStatus === "active" ? <Video size={18} /> : <VideoOff size={18} />}
+                        <IndicaDockIcon name="camera" active={cameraStatus === "active"} size={20} />
                     </button>
 
                     {(cameraStatus === "active" || hasMultipleCameras || isMobileLiveBrowser()) && (
@@ -3906,7 +4065,7 @@ export function IndicaLiveAssistant({
                             title={cameraFacingMode === "user" ? "Switch to Back Camera" : "Switch to Front Camera"}
                             aria-label="Flip Front or Back Camera"
                         >
-                            <SwitchCamera size={18} />
+                            <IndicaDockIcon name="switchCamera" size={20} />
                         </button>
                     )}
 
@@ -3924,7 +4083,7 @@ export function IndicaLiveAssistant({
                         aria-label={screenShareStatus === "active" ? "Stop screen sharing" : "Share PC screen"}
                         disabled={screenShareStatus === "unsupported"}
                     >
-                        {screenShareStatus === "active" ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
+                        <IndicaDockIcon name="screenShare" active={screenShareStatus === "active"} size={20} />
                     </button>
 
                     <button
@@ -3934,7 +4093,7 @@ export function IndicaLiveAssistant({
                         title={pastedScreenFrame ? "Remove pasted screenshot" : "Paste screenshot (Ctrl+V) with zero browser bar"}
                         aria-label="Paste screenshot from clipboard"
                     >
-                        <ClipboardPaste size={17} />
+                        <IndicaDockIcon name="clipboardPaste" active={Boolean(pastedScreenFrame)} size={19} />
                     </button>
 
                     {pipSupported && (
@@ -3945,7 +4104,7 @@ export function IndicaLiveAssistant({
                             title={isPipOpen ? "Close floating Indica Mini HUD" : "Pop out floating Indica Mini HUD above other apps"}
                             aria-label="Toggle floating Indica Mini HUD"
                         >
-                            <PictureInPicture2 size={17} />
+                            <IndicaDockIcon name="miniHud" active={isPipOpen} size={19} />
                         </button>
                     )}
 
@@ -3968,10 +4127,128 @@ export function IndicaLiveAssistant({
                         }}
                         title="End Live Conversation"
                     >
-                        <PhoneOff size={18} />
+                        <IndicaDockIcon name="endCall" size={20} />
                     </button>
                 </div>
             </footer>
+
+            {activeMediaPlayer && (
+                <section
+                    ref={mediaPlayerRef}
+                    className={`indica-live-media-player-card ${activeMediaPlayer.isMinimized ? "is-minimized" : ""} ${mediaPlayerPos ? "is-floating-free" : ""} ${draggingId === "media-player" ? "is-dragging" : ""}`}
+                    style={mediaPlayerPos ? { left: `${mediaPlayerPos.x}px`, top: `${mediaPlayerPos.y}px` } : undefined}
+                    onPointerDown={(e) => beginFloatingDrag(e, "media-player", mediaPlayerRef.current, setMediaPlayerPos)}
+                    aria-label={activeMediaPlayer.title || "Indica Media & Browser Action"}
+                >
+                    <header className="indica-media-player-header is-drag-handle" title="Drag to move anywhere">
+                        <div className="indica-media-player-title-wrap">
+                            <span className={`indica-media-badge is-${activeMediaPlayer.siteKey || "web"}`}>
+                                <Play size={10} />
+                                <span>{activeMediaPlayer.siteName || "Action"}</span>
+                            </span>
+                            <strong title={activeMediaPlayer.title}>{activeMediaPlayer.title}</strong>
+                        </div>
+                        <div className="indica-media-player-actions">
+                            {activeMediaPlayer.embedUrl && (
+                                <button
+                                    type="button"
+                                    className="indica-cam-mini-btn"
+                                    onClick={() => setActiveMediaPlayer((prev) => (prev ? { ...prev, isMinimized: !prev.isMinimized } : prev))}
+                                    title={activeMediaPlayer.isMinimized ? "Expand player" : "Minimize player"}
+                                    aria-label={activeMediaPlayer.isMinimized ? "Expand player" : "Minimize player"}
+                                >
+                                    {activeMediaPlayer.isMinimized ? <Maximize2 size={12} /> : <Minimize2 size={12} />}
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="indica-cam-mini-btn"
+                                onClick={() => setActiveMediaPlayer(null)}
+                                title="Close player"
+                                aria-label="Close player"
+                            >
+                                <X size={12} />
+                            </button>
+                        </div>
+                    </header>
+
+                    {!activeMediaPlayer.isMinimized && (
+                        <div className="indica-media-player-body">
+                            {activeMediaPlayer.embedUrl && activeMediaPlayer.embedActive ? (
+                                <div className="indica-media-player-frame-wrap">
+                                    <iframe
+                                        key={activeMediaPlayer.id}
+                                        src={activeMediaPlayer.embedUrl}
+                                        title={activeMediaPlayer.title || "Media Player"}
+                                        className="indica-media-player-frame"
+                                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                                    />
+                                </div>
+                            ) : (
+                                <div className="indica-media-launch-status">
+                                    <div className="indica-media-launch-copy">
+                                        {activeMediaPlayer.launchedVia === "pc-companion" ? (
+                                            <span>Opened directly on your Windows PC while Indica chat stays active.</span>
+                                        ) : activeMediaPlayer.launchedVia === "browser-tab" ? (
+                                            <span>Opened in a new browser tab while Indica keeps talking with you.</span>
+                                        ) : (
+                                            <span>Ready to open {activeMediaPlayer.siteName} (browser blocked background auto-popup).</span>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="indica-media-player-footer">
+                                <a
+                                    href={activeMediaPlayer.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="indica-media-footer-btn is-primary"
+                                >
+                                    <span>Open {activeMediaPlayer.siteName}</span>
+                                    <ExternalLink size={12} />
+                                </a>
+
+                                {activeMediaPlayer.deepLinkUrl && (
+                                    <a
+                                        href={activeMediaPlayer.deepLinkUrl}
+                                        className="indica-media-footer-btn"
+                                    >
+                                        <span>Open App</span>
+                                        <ArrowUpRight size={12} />
+                                    </a>
+                                )}
+
+                                {activeMediaPlayer.embedUrl && !activeMediaPlayer.embedActive && (
+                                    <button
+                                        type="button"
+                                        className="indica-media-footer-btn"
+                                        onClick={() => setActiveMediaPlayer((prev) => (prev ? { ...prev, embedActive: true } : prev))}
+                                    >
+                                        <Play size={11} />
+                                        <span>Play Here</span>
+                                    </button>
+                                )}
+
+                                {!pcCompanionConnected && (
+                                    <a
+                                        href="/api/pc-companion"
+                                        download="Indica-PC-Companion.bat"
+                                        className="indica-media-footer-btn is-companion"
+                                        onClick={() => {
+                                            companionWatchArmedRef.current = true;
+                                        }}
+                                        title="Download & run once on Windows to auto-open sites & Spotify without popup blocks"
+                                    >
+                                        <Laptop size={12} />
+                                        <span>Auto-Open (.bat)</span>
+                                    </a>
+                                )}
+                            </div>
+                        </div>
+                    )}
+                </section>
+            )}
 
             {topicPopups.length > 0 && (
                 <div className="indica-live-popup-layer" aria-label="Separate topic detail windows">
