@@ -2026,13 +2026,19 @@ export function IndicaLiveAssistant({
 
                 const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
                 utterance.lang = langInfo.speechCode || "en-IN";
-                utterance.pitch = 1.0;
-                utterance.rate = Math.max(0.85, 1 - Math.min(chunkAttempts, 3) * 0.05);
+                utterance.pitch = 1.14;
+                utterance.rate = Math.max(0.86, 0.98 - Math.min(chunkAttempts, 3) * 0.05);
 
                 const voices = window.speechSynthesis.getVoices();
-                const matchingVoice = voices.find((v) =>
-                    v.lang.toLowerCase().startsWith(langInfo.code.toLowerCase())
-                );
+                const langPrefix = langInfo.code.toLowerCase();
+                const langVoices = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
+                const FEMALE_VOICE_RX = /(?:swara|neerja|tanishaa|heera|kalpana|pallavi|shruti|aarohi|dhwani|sapna|sobhana|gul|zira|aria|jenny|michelle|emma|samantha|victoria|kavya|lekha|female|woman|girl)/i;
+                const MALE_VOICE_RX = /\b(?:david|mark|george|ravi|prabhat|hemant|ojas|rishi|madhur|kalidas|male|man)\b/i;
+                const matchingVoice =
+                    langVoices.find((v) => FEMALE_VOICE_RX.test(v.name)) ||
+                    langVoices.find((v) => !MALE_VOICE_RX.test(v.name)) ||
+                    voices.find((v) => FEMALE_VOICE_RX.test(v.name)) ||
+                    langVoices[0];
                 if (matchingVoice && chunkAttempts < 2) utterance.voice = matchingVoice;
 
                 utterance.onboundary = () => {
@@ -2343,7 +2349,7 @@ export function IndicaLiveAssistant({
             }
             const vocalToneSignal = computeVocalToneSignal(text);
             const pastHistorySummaries = Array.isArray(accountHistoryRef.current)
-                ? accountHistoryRef.current.slice(0, 18).map((item) => ({
+                ? accountHistoryRef.current.slice(0, 28).map((item) => ({
                     id: item.id,
                     title: item.title || item.query || "",
                     query: item.query || "",
@@ -2352,9 +2358,9 @@ export function IndicaLiveAssistant({
                     pinned: Boolean(item.pinned),
                     timestamp: item.timestamp,
                     messages: Array.isArray(item.messages)
-                        ? item.messages.slice(-4).map((m) => ({
+                        ? item.messages.slice(-6).map((m) => ({
                             role: m.role,
-                            content: String(m.content || "").slice(0, 260),
+                            content: String(m.content || "").slice(0, 300),
                         }))
                         : [],
                 }))

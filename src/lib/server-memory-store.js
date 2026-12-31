@@ -1,7 +1,7 @@
 import { getMongoDb } from "@/lib/mongodb";
 import { mergeMemoryNotes } from "@/lib/live-brain";
 
-const MAX_MEMORY_NOTES = 60;
+const MAX_MEMORY_NOTES = 120;
 let memoryIndexPromise;
 
 async function getMemoryCollection() {

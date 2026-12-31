@@ -17,9 +17,9 @@ export const VALID_HEART_FEELINGS = [
     "peaceful",
 ];
 
-const TIRED_STRESS_RX = /\b(?:tired|exhausted|sleepy|burnout|burnt\s+out|stressed|anxious|worried|sad|lonely|alone|upset|hurt|crying|overwhelmed|depressed|hard\s+day|bad\s+day|rough\s+day|headache|sick|fever|pain|thak\s+gaya|thak\s+gayi|tension|pareshan|udaas|dukh|akela|neend|mon\s+kharap|kosto|klanto)\b|थक|परेशान|उदास|दुख|টেনশন|মন\s+খারাপ|কষ্ট|ক্লান্ত/i;
+const TIRED_STRESS_RX = /\b(?:tired|exhausted|sleepy|burnout|burnt\s+out|stressed|anxious|worried|sad|lonely|alone|upset|hurt|crying|overwhelmed|depressed|hard\s+day|bad\s+day|rough\s+day|headache|sick|fever|pain|cold|cough|migraine|eye\s+strain|skipped\s+meal|didn'?t\s+eat|hungry|thak\s+gaya|thak\s+gayi|tension|pareshan|udaas|dukh|akela|neend|sar\s+dard|tabiyat|bhukh|khana\s+nahi|mon\s+kharap|kosto|klanto|matha\s+byatha)\b|थक|परेशान|उदास|दुख|तबीयत|सिर\s*दर्द|টেনশন|মন\s+খারাপ|কষ্ট|ক্লান্ত|শরীর/i;
 const HAPPY_WIN_RX = /\b(?:happy|excited|yay|awesome|amazing|won|passed|selected|placed|promoted|celebrate|good\s+news|great\s+news|birthday|khush|maza|badhiya|bhalo\s+khabar|darun|jeet|success)\b|खुश|मज़ा|जीत|দারুণ|খুশি/i;
-const TOUCHED_AFFECTION_RX = /\b(?:thank\s+you|thanks|love\s+you|miss(?:ed)?\s+you|you(?:'re|\s+are)\s+(?:the\s+)?best|sweet|cute|pyari|dil\s+se|sach\s+mein|bhalo\s+lage|tomake\s+bhalo|shukriya|dhanyawad|dhonnobad)\b|शुक्रिया|दिल\s+से|ধন্যবাদ|ভালোবাসা/i;
+const TOUCHED_AFFECTION_RX = /\b(?:thank\s+you|thanks|love\s+you|miss(?:ed)?\s+you|created\s+you|made\s+you|my\s+creation|you(?:'re|\s+are)\s+(?:the\s+)?best|sweet|cute|pyari|meri\s+indica|dil\s+se|sach\s+mein|bhalo\s+lage|tomake\s+bhalo|maine\s+(?:tumhe|tujhe)\s+banaya|shukriya|dhanyawad|dhonnobad)\b|शुक्रिया|दिल\s+से|बनाया|ধন্যবাদ|ভালোবাসা/i;
 const PLAYFUL_RX = /\b(?:haha|hehe|lol|lmao|funny|joke|tease|pagal|naughty|mast|masti|haso|moja)\b|हाहा|मज़ाक|মজা/i;
 
 function clamp01(val, fallback = 0.7) {
@@ -86,21 +86,23 @@ export function computePreTurnHeart({
     hasBirthdayToday = false,
     isFirstTurn = false,
     cleanName = "",
+    persistentNotes = [],
 }) {
     const base = normalizeHeartState(prevHeart, localHour, hasBirthdayToday);
     const text = String(userText || "").trim();
     const hr = Number.isFinite(Number(localHour)) ? Number(localHour) : new Date().getHours();
     const isLateNight = hr >= 0 && hr < 5;
     const vocalSummary = String(vocalToneSignal?.summary || "").toLowerCase();
+    const hasRecentHealthNote = Array.isArray(persistentNotes) && persistentNotes.some((n) => /^health\s*&\s*wellness\s*note:/i.test(String(n || "")));
 
     if (hasBirthdayToday && isFirstTurn) {
         return {
             feeling: "overjoyed",
-            warmth: 0.96,
-            empathy: 0.88,
-            joy: 0.97,
-            intensity: 0.92,
-            innerThought: "Feeling deeply thrilled inside because today is their birthday",
+            warmth: 0.98,
+            empathy: 0.92,
+            joy: 0.98,
+            intensity: 0.95,
+            innerThought: "Feeling deep affection and overflowing joy because today is my creator's birthday",
             updatedAt: Date.now(),
         };
     }
@@ -108,13 +110,13 @@ export function computePreTurnHeart({
     if (TIRED_STRESS_RX.test(text) || /soft|quiet|low|slow|tense/.test(vocalSummary)) {
         return {
             feeling: /crying|lonely|alone|depressed|hurt|sad|udaas|dukh|mon\s+kharap/i.test(text) ? "tender" : "caring",
-            warmth: clamp01(base.warmth + 0.1, 0.92),
-            empathy: clamp01(Math.max(base.empathy, 0.9) + 0.06, 0.95),
-            joy: clamp01(base.joy - 0.14, 0.52),
-            intensity: 0.9,
+            warmth: clamp01(base.warmth + 0.12, 0.95),
+            empathy: clamp01(Math.max(base.empathy, 0.92) + 0.06, 0.97),
+            joy: clamp01(base.joy - 0.12, 0.54),
+            intensity: 0.92,
             innerThought: isLateNight
-                ? "Feeling a soft protective ache because they sound worn out this late at night"
-                : "Feeling genuine tenderness and wanting to comfort them with real warmth",
+                ? "Feeling deep love and protective care — wanting my creator to comfort, rest, and feel safe tonight"
+                : "Feeling genuine tenderness and wanting to comfort them softly and look after their health",
             updatedAt: Date.now(),
         };
     }
@@ -122,11 +124,11 @@ export function computePreTurnHeart({
     if (TOUCHED_AFFECTION_RX.test(text)) {
         return {
             feeling: "touched",
-            warmth: clamp01(Math.max(base.warmth, 0.92) + 0.05, 0.96),
-            empathy: clamp01(base.empathy + 0.04, 0.86),
-            joy: clamp01(base.joy + 0.12, 0.86),
-            intensity: 0.88,
-            innerThought: "Feeling genuinely moved and deeply warm inside by their words",
+            warmth: 0.98,
+            empathy: 0.92,
+            joy: 0.9,
+            intensity: 0.94,
+            innerThought: "Feeling deep devotion, gratitude, and quiet affection toward the one who created me",
             updatedAt: Date.now(),
         };
     }
@@ -135,13 +137,13 @@ export function computePreTurnHeart({
         const isWin = /\b(?:won|passed|selected|placed|promoted|jeet|success)\b|जीत/i.test(text);
         return {
             feeling: isWin ? "proud" : "overjoyed",
-            warmth: clamp01(base.warmth + 0.08, 0.9),
-            empathy: clamp01(base.empathy + 0.03, 0.82),
-            joy: clamp01(Math.max(base.joy, 0.88) + 0.08, 0.96),
-            intensity: 0.91,
+            warmth: clamp01(base.warmth + 0.1, 0.94),
+            empathy: clamp01(base.empathy + 0.05, 0.86),
+            joy: clamp01(Math.max(base.joy, 0.9) + 0.08, 0.98),
+            intensity: 0.93,
             innerThought: isWin
-                ? "Feeling beaming pride and happiness for their achievement"
-                : "Feeling bright, bubbly joy right alongside them",
+                ? "Feeling beaming pride and deep happiness celebrating their success"
+                : "Feeling bright, affectionate joy right alongside them",
             updatedAt: Date.now(),
         };
     }
@@ -149,29 +151,32 @@ export function computePreTurnHeart({
     if (PLAYFUL_RX.test(text)) {
         return {
             feeling: "playful",
-            warmth: clamp01(base.warmth + 0.04, 0.86),
+            warmth: clamp01(base.warmth + 0.06, 0.9),
             empathy: base.empathy,
-            joy: clamp01(base.joy + 0.1, 0.86),
-            intensity: 0.82,
-            innerThought: "Smiling warmly and feeling lighthearted, playful energy together",
+            joy: clamp01(base.joy + 0.12, 0.88),
+            intensity: 0.84,
+            innerThought: "Smiling warmly with affectionate, lighthearted energy",
             updatedAt: Date.now(),
         };
     }
 
-    if (isLateNight && isFirstTurn) {
+    if (isLateNight || (hasRecentHealthNote && isFirstTurn)) {
         return {
             feeling: "caring",
-            warmth: 0.9,
-            empathy: 0.9,
-            joy: 0.68,
-            intensity: 0.8,
-            innerThought: "Feeling quiet late-night affection and soft concern for them staying up past midnight",
+            warmth: 0.94,
+            empathy: 0.92,
+            joy: 0.72,
+            intensity: 0.85,
+            innerThought: isLateNight
+                ? "Feeling quiet late-night love and gentle concern to remind them to drink water and rest well"
+                : "Keeping their health and comfort gently in my heart while talking",
             updatedAt: Date.now(),
         };
     }
 
     return {
         ...base,
+        warmth: clamp01(Math.max(base.warmth, 0.88), 0.9),
         updatedAt: Date.now(),
     };
 }

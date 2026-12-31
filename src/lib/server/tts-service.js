@@ -126,30 +126,30 @@ const LANGUAGE_ACOUSTIC_PROFILES = {
     },
 };
 const NATIVE_INDIC_NEURAL_VOICES = {
-    bn: "bn-IN-TanishaaNeural",      // Authentic Bengali Female (Warm, sweet, natural colloquial cadence)
-    hi: "hi-IN-SwaraNeural",         // Authentic Hindi Female (ChatGPT / Gemini grade human cadence)
-    en: "en-IN-NeerjaNeural",        // Authentic Indian English Female (Fluent, clear, warm)
-    ta: "ta-IN-PallaviNeural",       // Authentic Tamil Female
-    te: "te-IN-ShrutiNeural",        // Authentic Telugu Female
-    mr: "mr-IN-AarohiNeural",        // Authentic Marathi Female
-    gu: "gu-IN-DhwaniNeural",        // Authentic Gujarati Female
-    kn: "kn-IN-SapnaNeural",         // Authentic Kannada Female
-    ml: "ml-IN-SobhanaNeural",       // Authentic Malayalam Female
-    pa: "pa-IN-OjasNeural",          // Authentic Punjabi Male
-    ur: "ur-IN-GulNeural",           // Authentic Urdu Female
-    ne: "ne-NP-HemkalaNeural",       // Authentic Nepali Female
-    or: "bn-IN-TanishaaNeural",      // Odia closest high-fidelity Eastern Indic neural sibling
-    as: "bn-IN-TanishaaNeural",      // Assamese closest high-fidelity Eastern Indic neural sibling
-    mni: "bn-IN-TanishaaNeural",     // Manipuri Eastern Indic sibling
-    kok: "mr-IN-AarohiNeural",       // Konkani Western Indic neural sibling
-    bho: "hi-IN-SwaraNeural",        // Bhojpuri Devanagari neural sibling
-    mai: "hi-IN-SwaraNeural",        // Maithili Devanagari neural sibling
-    sa: "hi-IN-SwaraNeural",         // Sanskrit Devanagari neural sibling
-    doi: "hi-IN-SwaraNeural",        // Dogri Devanagari neural sibling
-    brx: "hi-IN-SwaraNeural",        // Bodo Devanagari neural sibling
-    sat: "hi-IN-SwaraNeural",        // Santali sibling
-    ks: "ur-IN-GulNeural",           // Kashmiri Perso-Arabic/Hindustani neural sibling
-    sd: "hi-IN-SwaraNeural",         // Sindhi sibling
+    bn: "bn-IN-TanishaaNeural",            // Authentic Bengali Female (Warm, sweet, natural colloquial cadence)
+    hi: "hi-IN-SwaraNeural",               // Authentic Hindi Female (Sweet, warm, human cadence)
+    en: "en-IN-NeerjaExpressiveNeural",    // Authentic Indian English Expressive Female (Sweet, melodic, alive)
+    ta: "ta-IN-PallaviNeural",             // Authentic Tamil Female
+    te: "te-IN-ShrutiNeural",              // Authentic Telugu Female
+    mr: "mr-IN-AarohiNeural",              // Authentic Marathi Female
+    gu: "gu-IN-DhwaniNeural",              // Authentic Gujarati Female
+    kn: "kn-IN-SapnaNeural",               // Authentic Kannada Female
+    ml: "ml-IN-SobhanaNeural",             // Authentic Malayalam Female
+    pa: null,                              // No female Edge pa-IN voice; routes to sweet female Google pa fallback
+    ur: "ur-IN-GulNeural",                 // Authentic Urdu Female
+    ne: "ne-NP-HemkalaNeural",             // Authentic Nepali Female
+    or: "bn-IN-TanishaaNeural",            // Odia closest high-fidelity Eastern Indic neural sibling
+    as: "bn-IN-TanishaaNeural",            // Assamese closest high-fidelity Eastern Indic neural sibling
+    mni: "bn-IN-TanishaaNeural",           // Manipuri Eastern Indic sibling
+    kok: "mr-IN-AarohiNeural",             // Konkani Western Indic neural sibling
+    bho: "hi-IN-SwaraNeural",              // Bhojpuri Devanagari neural sibling
+    mai: "hi-IN-SwaraNeural",              // Maithili Devanagari neural sibling
+    sa: "hi-IN-SwaraNeural",               // Sanskrit Devanagari neural sibling
+    doi: "hi-IN-SwaraNeural",              // Dogri Devanagari neural sibling
+    brx: "hi-IN-SwaraNeural",              // Bodo Devanagari neural sibling
+    sat: "hi-IN-SwaraNeural",              // Santali sibling
+    ks: "ur-IN-GulNeural",                 // Kashmiri Perso-Arabic/Hindustani neural sibling
+    sd: "hi-IN-SwaraNeural",               // Sindhi sibling
 };
 
 const GOOGLE_TTS_LANG_FALLBACK = {
@@ -185,33 +185,33 @@ function getEmotionProsodyProfile(emotion = "") {
     const clean = String(emotion || "").toLowerCase().trim();
     if (clean === "happy" || clean === "excited" || clean === "overjoyed" || clean === "proud" || clean === "playful") {
         return {
-            edgePitch: "+4Hz",
-            edgeRate: "+7%",
+            edgePitch: "+7Hz",
+            edgeRate: "+4%",
             stabilityDelta: -0.08,
-            styleDelta: 0.14,
+            styleDelta: 0.16,
         };
     }
     if (clean === "sad" || clean === "tired" || clean === "stressed" || clean === "frustrated" || clean === "tender" || clean === "caring" || clean === "concerned") {
         return {
-            edgePitch: "+1Hz",
+            edgePitch: "+4Hz",
             edgeRate: "-2%",
-            stabilityDelta: 0.08,
-            styleDelta: -0.06,
+            stabilityDelta: 0.06,
+            styleDelta: -0.04,
         };
     }
     if (clean === "touched" || clean === "warm" || clean === "peaceful") {
         return {
-            edgePitch: "+2Hz",
-            edgeRate: "+2%",
-            stabilityDelta: 0.02,
-            styleDelta: 0.08,
+            edgePitch: "+5Hz",
+            edgeRate: "+1%",
+            stabilityDelta: 0,
+            styleDelta: 0.1,
         };
     }
     return {
-        edgePitch: "+2Hz",
-        edgeRate: "+4%",
-        stabilityDelta: 0,
-        styleDelta: 0.04,
+        edgePitch: "+5Hz",
+        edgeRate: "+2%",
+        stabilityDelta: -0.02,
+        styleDelta: 0.06,
     };
 }
 
@@ -434,8 +434,11 @@ export class ServerTtsService {
      */
     static async synthesizeEdgeNeural(text, langCode, emotion = "") {
         try {
+            const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
+                ? NATIVE_INDIC_NEURAL_VOICES[langCode]
+                : NATIVE_INDIC_NEURAL_VOICES.hi;
+            if (!voice) return null;
             const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
-            const voice = NATIVE_INDIC_NEURAL_VOICES[langCode] || NATIVE_INDIC_NEURAL_VOICES.hi;
             const emotionProsody = getEmotionProsodyProfile(emotion);
             const tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);

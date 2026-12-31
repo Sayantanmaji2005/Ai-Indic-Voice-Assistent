@@ -702,10 +702,10 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             : Array.isArray(pastHistorySummaries)
             ? pastHistorySummaries
             : [];
-        pastConversationSnippets = retrieveRelevantPastConversations(historySource, cleanMsg, currentSessionId, 5);
+        pastConversationSnippets = retrieveRelevantPastConversations(historySource, cleanMsg, currentSessionId, 8);
     } catch {
         if (Array.isArray(pastHistorySummaries) && pastHistorySummaries.length > 0) {
-            pastConversationSnippets = retrieveRelevantPastConversations(pastHistorySummaries, cleanMsg, currentSessionId, 5);
+            pastConversationSnippets = retrieveRelevantPastConversations(pastHistorySummaries, cleanMsg, currentSessionId, 8);
         }
     }
 
@@ -788,7 +788,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     } = buildWorkingMemoryContext(history, memoryNotes);
 
     const deterministicMemories = extractPersonalMemoryUpdates(cleanMsg);
-    const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 60);
+    const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 120);
     const birthdayContext = getBirthdayContext(enrichedNotes);
 
     const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
@@ -801,6 +801,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         hasBirthdayToday: birthdayContext?.isBirthdayToday,
         isFirstTurn,
         cleanName,
+        persistentNotes: enrichedNotes,
     });
 
     const buildPromptWithContext = (extraContext) => buildLiveBrainSystemPrompt({
@@ -875,7 +876,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             systemPrompt,
             recentTurns,
             cleanMsg,
-            maxTokens: isDetailOrVisualRequest ? 760 : 480,
+            maxTokens: isDetailOrVisualRequest ? 920 : 640,
         });
     }
 
@@ -989,7 +990,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
 
     let replyText = parsedBrain.reply;
     const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
-    const memoryUpdates = mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 8);
+    const memoryUpdates = mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 12);
     const correctionApplied = parsedBrain.correctionApplied || "";
     const endCall = Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
 
