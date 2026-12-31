@@ -938,6 +938,10 @@ export function AuthProvider({ children }) {
         userText,
         assistantText,
         sources = [],
+        images = [],
+        detailedSummary = "",
+        visualTitle = "",
+        generatedImage = null,
     }) => {
         const cleanUser = String(userText || "").trim();
         const cleanAi = String(assistantText || "").trim();
@@ -953,16 +957,32 @@ export function AuthProvider({ children }) {
         const prevList = historyRef.current || [];
         const existing = prevList.find((item) => item.id === sessionId);
         const prevMsgs = Array.isArray(existing?.messages) ? existing.messages : [];
+        const hasRichMedia =
+            (Array.isArray(images) && images.length > 0) ||
+            Boolean(detailedSummary) ||
+            Boolean(generatedImage?.dataUrl);
+        const assistantResult = hasRichMedia
+            ? {
+                query: visualTitle || cleanUser,
+                language,
+                answer: detailedSummary || cleanAi,
+                executiveSummary: cleanAi,
+                images: Array.isArray(images) ? images.slice(0, 6) : [],
+                sources: Array.isArray(sources) ? sources.slice(0, 6) : [],
+                ...(generatedImage?.dataUrl ? { generatedImage } : {}),
+            }
+            : undefined;
         const appended = [
             ...prevMsgs,
             { role: "user", content: cleanUser, timestamp: now, language },
             ...(cleanAi
                 ? [{
                     role: "assistant",
-                    content: cleanAi,
+                    content: detailedSummary ? `${cleanAi}\n\n${detailedSummary}` : cleanAi,
                     timestamp: now + 1,
                     language,
                     ...(Array.isArray(sources) && sources.length > 0 ? { sources } : {}),
+                    ...(assistantResult ? { result: assistantResult } : {}),
                 }]
                 : []),
         ];

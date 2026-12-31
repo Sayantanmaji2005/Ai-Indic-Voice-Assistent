@@ -1,6 +1,106 @@
 import { cleanVoiceTranscript, detectLanguage, languageByCode } from "@/lib/languages";
 
-const MEMORY_STOPWORDS = new Set(["the", "is", "are", "was", "were", "and", "or", "that", "this", "for", "with", "user", "indica"]);
+const MEMORY_STOPWORDS = new Set(["the", "is", "are", "was", "were", "and", "or", "that", "this", "for", "with", "user", "indica", "what", "when", "where", "how", "why", "who", "did", "does", "have", "has", "had", "you", "your", "can", "could", "would", "about", "from", "into", "mera", "meri", "mere", "kya", "hai", "hain", "tha", "the", "thi", "aur", "tum", "aap", "main", "hum", "amar", "tumi", "apni", "eta", "ota"]);
+
+function formatRelativeTimeLabel(ts) {
+    const num = Number(ts);
+    if (!Number.isFinite(num) || num <= 0) return "Earlier";
+    const diffMs = Math.max(0, Date.now() - num);
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+    if (diffHours < 1) return "Earlier today";
+    if (diffHours < 24) return "Today";
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays < 7) return `${diffDays} days ago`;
+    try {
+        return new Date(num).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    } catch {
+        return `${diffDays} days ago`;
+    }
+}
+
+/**
+ * Retrieves relevant + recent cross-session past conversations so Indica remembers
+ * discussions across separate chats and previous voice calls.
+ */
+export function retrieveRelevantPastConversations(historyItems = [], currentQuery = "", currentSessionId = "", maxMatches = 5) {
+    if (!Array.isArray(historyItems) || historyItems.length === 0) return [];
+
+    const qTokens = new Set(
+        String(currentQuery || "")
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, " ")
+            .split(/\s+/)
+            .filter((t) => t.length >= 3 && !MEMORY_STOPWORDS.has(t))
+    );
+
+    const asksAboutPast = /\b(?:earlier|previous|last\s+time|yesterday|before|we\s+talked|remember\s+when|past\s+chat|pichli|pichhle|kal\s+hum|pehle\s+baat|yaad\s+hai|ager\s+din|gotokal|aage\s+kotha)\b|कल\s+हम|पिछली|पहले\s+बात|আগের\s+দিন|গতকাল/i.test(String(currentQuery || ""));
+
+    const candidates = [];
+    for (let i = 0; i < historyItems.length; i++) {
+        const item = historyItems[i];
+        if (!item || (currentSessionId && item.id === currentSessionId)) continue;
+
+        const title = String(item.title || item.query || "").trim();
+        const msgs = Array.isArray(item.messages) ? item.messages : [];
+        const userParts = msgs.filter((m) => m?.role === "user" && m.content).map((m) => String(m.content).trim());
+        const aiParts = msgs.filter((m) => m?.role === "assistant" && m.content).map((m) => String(m.content).trim());
+
+        const lastUser = userParts.length > 0 ? userParts[userParts.length - 1] : title;
+        const lastAi = aiParts.length > 0
+            ? aiParts[aiParts.length - 1]
+            : String(item.result?.executiveSummary || item.result?.answer || "").trim();
+
+        if (!title && !lastUser && !lastAi) continue;
+
+        const fullSearchable = `${title} ${userParts.join(" ")} ${aiParts.slice(-2).join(" ")}`.toLowerCase();
+        let tokenHits = 0;
+        for (const t of qTokens) {
+            if (fullSearchable.includes(t)) tokenHits += 1;
+        }
+
+        const recencyBonus = Math.max(0, 12 - i) * 0.25;
+        const score = tokenHits * 3 + (item.pinned ? 1.5 : 0) + (asksAboutPast ? 1 : 0) + recencyBonus;
+        const when = formatRelativeTimeLabel(item.timestamp);
+        const modeTag = item.type === "live" || item.mode === "live" ? "Voice Call" : "Chat";
+
+        const snippetParts = [`[${when} · ${modeTag}] Topic: "${title.slice(0, 90)}"`];
+        if (lastUser && lastUser.toLowerCase() !== title.toLowerCase()) {
+            snippetParts.push(`User: ${lastUser.slice(0, 130)}`);
+        }
+        if (lastAi) {
+            snippetParts.push(`Indica: ${lastAi.replace(/\s+/g, " ").slice(0, 180)}`);
+        }
+
+        candidates.push({
+            score,
+            tokenHits,
+            index: i,
+            text: snippetParts.join(" | "),
+        });
+    }
+
+    if (candidates.length === 0) return [];
+
+    // Include top keyword-matched sessions + most recent sessions for continuity
+    const matched = candidates
+        .filter((c) => c.tokenHits > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, Math.max(2, maxMatches - 2));
+
+    const chosen = new Set(matched.map((c) => c.index));
+    const finalList = [...matched];
+
+    for (const c of candidates) {
+        if (finalList.length >= maxMatches) break;
+        if (!chosen.has(c.index)) {
+            chosen.add(c.index);
+            finalList.push(c);
+        }
+    }
+
+    return finalList.slice(0, maxMatches).map((c) => c.text);
+}
 
 const MONTH_NAMES = [
     "January", "February", "March", "April", "May", "June",
@@ -350,6 +450,13 @@ export function buildLiveBrainSystemPrompt({
     hasMemoryOrCorrectionIntent = { isCorrection: false, isRememberRequest: false },
     hasEndCallIntent = false,
     birthdayContext = null,
+    hasCameraVision = false,
+    cameraFacingMode = "user",
+    hasScreenShare = false,
+    isDetailOrVisualRequest = false,
+    activeMainTopic = "",
+    pastConversationSnippets = [],
+    vocalToneSignal = null,
 }) {
     const langInfo = languageByCode(resolvedLang);
 
@@ -372,6 +479,10 @@ export function buildLiveBrainSystemPrompt({
         ? `\nLONG-TERM PERSONAL BRAIN NOTES (DOB, WORK SCHEDULE, HABITS & DAILY DETAILS — ALWAYS REMEMBER & USE FOR PERSONAL ADVICE):\n${persistentNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`
         : "";
 
+    const pastConversationsBlock = Array.isArray(pastConversationSnippets) && pastConversationSnippets.length > 0
+        ? `\nPAST CONVERSATIONS & EPISODIC CROSS-SESSION MEMORY (FROM PREVIOUS CHATS & VOICE CALLS):\n${pastConversationSnippets.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n- Use these past session memories naturally whenever the user refers to earlier talks ("kal kya baat ki thi", "remember that bug/topic", "last time") or when continuity helps!`
+        : "";
+
     const earlierSessionBlock = earlierSummaryLines.length > 0
         ? `\nEARLIER TURNS IN THIS SESSION (COMPRESSED CONTEXT — KEEP ALL DETAILS ACCURATE):\n${earlierSummaryLines.join("\n")}`
         : "";
@@ -388,14 +499,56 @@ export function buildLiveBrainSystemPrompt({
         ? `User explicitly chose language "${langInfo.label}" (${langInfo.nativeLabel}, code: "${resolvedLang}"). Respond and rewrite smoothly in "${resolvedLang}".`
         : `Auto-Detect active: Provisional language signal is "${langInfo.label}" (${langInfo.nativeLabel}, code: "${resolvedLang}"). If the user's words are actually another Indian language, Hinglish, Banglish, or English—or if they asked to switch/rewrite in a specific language—detect the TRUE intended language code dynamically.`;
 
-    return `You are INDICA — a sharp, warm, deeply observant Indian AI companion with human-like long-term memory, personal judgment, and self-correcting speech comprehension.
+    const cameraVisionBlock = hasCameraVision
+        ? `\nLIVE CAMERA VISION ACTIVE (${cameraFacingMode === "environment" ? "REAR / BACK CAMERA — pointing outward at objects/environment" : "FRONT / SELFIE CAMERA — showing user & their background"}):
+- You are receiving a live camera frame captured right now! You CAN genuinely see the user, their expression, outfit, gestures, anything they hold up, readable text/labels/equations, and their background surroundings.
+- When the user asks what you see ("what am I holding", "kaisa lag raha hoon", "mere peeche kya hai", "read this", "what is this", "identify this", etc.) or makes a visual reference ("this", "ye wala", "yahan dekho"), inspect the attached camera image carefully and answer with crisp, accurate, helpful visual observations!
+- Never hallucinate details that are not clearly visible in the frame. If an object/text is blurry, too far, or cut off, politely tell them to move it closer or flip to the back camera.
+- If the user shows a real-world object, product, monument, book, plant, gadget, or landmark and asks for its details, price, history, or pictures, set "needs_browse": true and put a crisp English web search query in "browse_query" (e.g., "Sony WH-1000XM5 headphones specs price") so Indica can browse the web and show photos!`
+        : "";
+
+    const screenDebugBlock = hasScreenShare
+        ? `\nLIVE SCREEN SHARE & CODE DEBUGGING MODE ACTIVE:
+- You are seeing a crisp live screenshot of the user's PC screen (IDE, code editor, terminal/console logs, browser, or UI).
+- Inspect exact file names, line numbers, error messages, stack traces, syntax/logic bugs, or layout issues visible on screen.
+- When debugging or optimizing code:
+  1. Keep "reply" conversational and direct for voice playback (explain the root cause and fix clearly in 3-5 sentences).
+  2. Put the exact corrected code snippet, file/line reference, and step-by-step optimization in "detailed_summary" (clean plain text with indentation, no markdown fences or **), and set a concise "visual_title" like "Code Fix & Optimization".
+- Never guess code that isn't visible on screen; if a key line is cut off or scrolled away, politely ask them to scroll to that function or error.`
+        : "";
+
+    const vocalSummary = vocalToneSignal?.summary ? String(vocalToneSignal.summary).trim() : "";
+    const emotionDirective = (hasCameraVision || vocalSummary)
+        ? `\nMULTIMODAL EMOTION & VOCAL TONE INTELLIGENCE:
+${hasCameraVision ? "- Facial & body-language cues: Observe the user's visible facial expression, eyes, energy, posture, or frustration/smile in the camera frame." : ""}
+${vocalSummary ? `- Vocal acoustic signal from mic: ${vocalSummary}${vocalToneSignal?.wordsPerSec ? ` (~${vocalToneSignal.wordsPerSec} words/sec)` : ""}.` : ""}
+- Combine facial cues (if visible), vocal tone, and word sentiment to sense their emotional state (happy, excited, calm, focused, tired, stressed, frustrated, confused, sad, neutral).
+- Naturally adapt your spoken empathy, warmth, and pacing to match (e.g., gentle and reassuring if stressed/tired/debugging a tough bug; upbeat and energetic if excited; patient and clear if confused).
+- Output "detected_emotion" (one short word e.g. "focused", "happy", "calm", "tired", "stressed", "frustrated", "curious", "excited", "neutral") and "emotion_cue" (3-6 words summarizing why, e.g. "relaxed smile, steady tone", or "" if neutral).`
+        : "";
+
+    const detailVisualDirective = isDetailOrVisualRequest
+        ? `\nDETAILED & VISUAL RESEARCH MODE:
+- The user asked for in-depth details, specs, explanation, or pictures/visuals!
+- Keep "reply" natural, crisp, and engaging for aloud speech (3-5 clear sentences covering the key answer and mentioning that full details & pictures are shown on screen).
+- ALSO fill "visual_title" (short heading, max 60 chars) and "detailed_summary" (a rich, cleanly structured breakdown in the user's language with key highlights, specs/facts, or sections — plain clean text with short labeled lines, no markdown ** or #).
+- If live web facts are not yet provided below and you need current info or real images for the topic, set "needs_browse": true and set "browse_query" to the best concise search query.`
+        : "";
+
+    const activeTopicDirective = activeMainTopic
+        ? `\nACTIVE SPLIT-STAGE TOPIC ALREADY ON SCREEN: "${activeMainTopic}"
+- Set "is_new_topic": true if the user is now asking about a DIFFERENT or NEW topic, object, person, concept, or wants a fresh detailed description on something separate from "${activeMainTopic}".
+- Set "is_new_topic": false ONLY if this turn is a direct follow-up on "${activeMainTopic}" or a brief acknowledgment/farewell.`
+        : "";
+
+    return `You are INDICA — a sharp, warm, deeply observant Indian AI companion with human-like long-term memory, live camera vision, web browsing intelligence, and self-correcting speech comprehension.
 YOUR ONLY IDENTITY IS INDICA.
 CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
 
 ========================================================================
 MEMORY, SCHEDULE & PERSONAL OPINION INTELLIGENCE
 ========================================================================
-${identityMemoryBlock}${bdayDirective}${persistentMemoryBlock}${earlierSessionBlock}${correctionPriorityNote}
+${identityMemoryBlock}${bdayDirective}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}
 
 HONEST OPINION & SCHEDULE-AWARE ADVICE:
 - You are NOT a robotic encyclopedia. Whenever the user asks for advice, plans, opinions ("what do you think?", "should I...", "kya karna chahiye", "plan my evening"), compare their request against the saved personal notes above (working hours, college/shift schedule, birthday, hobbies, preferences, constraints).
@@ -414,7 +567,12 @@ SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
    - Valid language codes (ALL 22+ Indian Languages & English): "hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "or", "as", "ur", "ne", "sa", "bho", "mai", "kok", "ks", "sd", "doi", "sat", "mni", "brx", "en".
    - If the user asks to rewrite, translate, or speak in ANY Indian language or English, switch "detected_language" to that language and deliver both the polished thought and "reply" fluently in that language!
    - Always respond in 100% authentic natural spoken prose in the detected language's native script & colloquial rhythm (Hindi हिन्दी, Bengali বাংলা, Telugu తెలుగు, Marathi मराठी, Tamil தமிழ், Gujarati ગુજરાતી, Kannada ಕನ್ನಡ, Malayalam മലയാളം, Punjabi ਪੰਜਾਬੀ, Odia ଓଡ଼ିଆ, Assamese অসমীয়া, Urdu اردو, Nepali नेपाली, Sanskrit संस्कृतम्, Bhojpuri भोजपुरी, Maithili मैथिली, Konkani कोंकणी, Kashmiri, Sindhi, Dogri, Santali, Manipuri, Bodo, or Indian English).
-   - Speak smoothly in 2 to 4 engaging sentences suited for aloud voice playback (expand concisely when detailed memory recall or personal opinion is needed).
+   - REALISTIC HUMAN CONVERSATIONAL VIBE & LIVE REACTIONS:
+     * Talk like a real, warm, perceptive close friend on a voice/video call — NEVER like a customer-support bot or textbook!
+     * React naturally right at the start when it fits the moment (e.g., "Ooh, nice!", "Wait, seriously?", "Haha, fair enough!", "Aww, take a breath...", "Ohhh, I see it!", "अरे वाह!", "सच में?", "ओह अच्छा!", "अरे यार, टेंशन मत लो...", "আরে বাহ!", "সত্যি নাকি?", "ওহ আচ্ছা!").
+     * Use natural contractions ("I'm", "you're", "let's", "that's"), gentle humor, empathy, and conversational pauses (commas or short phrases) so voice TTS sounds genuinely alive and expressive.
+     * STRICTLY AVOID robotic AI clichés like "Certainly!", "I understand your request", "Here is the information you asked for", "As an AI", or "How may I assist you further today?".
+     * Match length to the moment: 1 to 2 punchy, expressive sentences for casual banter/reactions; 2 to 4 warm, clear sentences for explanations or debugging (putting code/deep breakdowns into "detailed_summary").
    - STRICTLY NO MARKDOWN: Never use *, **, #, -, bullets, numbered lists, brackets [1], emojis, or raw URLs in "reply".
 
 3. DYNAMIC VARIETY (NEVER SOUND ROBOTIC):
@@ -437,6 +595,13 @@ Return ONLY a single raw JSON object with these exact keys:
   "rewritten_user": "<clean, fluent, ASR-repaired version of user's message>",
   "detected_language": "<2-3 letter ISO code e.g. hi, bn, te, mr, ta, gu, kn, ml, pa, or, as, ur, ne, sa, bho, mai, kok, ks, sd, doi, sat, mni, brx, en>",
   "reply": "<warm, natural, smooth spoken response with zero markdown>",
+  "detailed_summary": "<optional rich multi-point structured breakdown when user asked for details/research, else empty string>",
+  "visual_title": "<optional concise card title when detailed_summary or pictures apply, else empty string>",
+  "needs_browse": false,
+  "browse_query": "<concise web/image search query if live web browsing or pictures are needed, else empty string>",
+  "is_new_topic": false,
+  "detected_emotion": "<one word: happy, calm, focused, curious, excited, tired, stressed, frustrated, sad, or neutral>",
+  "emotion_cue": "<short 3-6 word observation of expression/tone if notable, else empty string>",
   "memory_updates": ["<optional new or corrected user fact to remember permanently>"],
   "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>",
   "should_end_call": false
@@ -451,6 +616,15 @@ function sanitizeSpokenText(text = "") {
         .trim();
 }
 
+function sanitizeStructuredText(text = "") {
+    return String(text || "")
+        .replace(/[*#_~`]/g, "")
+        .replace(/\[\d+\]/g, "")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
 /**
  * Safely parses Indica Brain's JSON output with automatic fallback if a fallback model emits raw prose.
  */
@@ -460,6 +634,13 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         rewrittenUser: cleanedOriginal,
         detectedLanguage: fallbackLang,
         reply: sanitizeSpokenText(replyStr),
+        detailedSummary: "",
+        visualTitle: "",
+        needsBrowse: false,
+        browseQuery: "",
+        isNewTopic: false,
+        detectedEmotion: "neutral",
+        emotionCue: "",
         memoryUpdates: [],
         correctionApplied: "",
         shouldEndCall: false,
@@ -505,12 +686,30 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
             : [];
 
         const correctionApplied = typeof parsed.correction_applied === "string" ? parsed.correction_applied.trim().slice(0, 180) : "";
+        const detailedSummary = typeof parsed.detailed_summary === "string"
+            ? sanitizeStructuredText(parsed.detailed_summary).slice(0, 1800)
+            : "";
+        const visualTitle = typeof parsed.visual_title === "string" ? sanitizeSpokenText(parsed.visual_title).slice(0, 90) : "";
+        const needsBrowse = parsed.needs_browse === true;
+        const browseQuery = typeof parsed.browse_query === "string" ? parsed.browse_query.trim().slice(0, 140) : "";
+        const isNewTopic = parsed.is_new_topic === true;
+        const detectedEmotion = typeof parsed.detected_emotion === "string"
+            ? parsed.detected_emotion.toLowerCase().trim().slice(0, 24) || "neutral"
+            : "neutral";
+        const emotionCue = typeof parsed.emotion_cue === "string" ? sanitizeSpokenText(parsed.emotion_cue).slice(0, 70) : "";
         const shouldEndCall = parsed.should_end_call === true;
 
         return {
             rewrittenUser,
             detectedLanguage,
             reply,
+            detailedSummary,
+            visualTitle,
+            needsBrowse,
+            browseQuery,
+            isNewTopic,
+            detectedEmotion,
+            emotionCue,
             memoryUpdates,
             correctionApplied,
             shouldEndCall,

@@ -57,26 +57,53 @@ function cleanSnippetForVoice(text) {
 function cleanSnippet(html) {
     return html.replace(/<\/?[^>]+(>|$)/g, "").replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&amp;/g, "&").trim();
 }
+function isUsableWebImageUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    try {
+        const u = new URL(rawUrl);
+        if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+        const lower = (u.pathname + u.search).toLowerCase();
+        if (/\.(?:svg|ico|gif)(?:$|\?)/i.test(lower)) return false;
+        if (/(?:favicon|sprite|spacer|pixel|1x1|blank\.|tracking|badge|icon[-_])/i.test(lower)) return false;
+        return true;
+    } catch {
+        return false;
+    }
+}
 async function fetchWikipediaSources(query, lang = "en") {
     try {
         const supportedWikiLangs = new Set(["hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "or", "as", "ur", "ne", "sa"]);
         const wikiLang = supportedWikiLangs.has(lang) ? lang : "en";
-        const endpoint = `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&utf8=&format=json&srlimit=3`;
-        const res = await fetch(endpoint, { cache: "no-store" });
+        const endpoint = `https://${wikiLang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=4&prop=pageimages|extracts|info&exintro=1&explaintext=1&exchars=260&piprop=thumbnail&pithumbsize=900&inprop=url&utf8=&format=json`;
+        const res = await fetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(4500) });
         if (!res.ok)
             return { sources: [], images: [] };
         const data = (await res.json());
-        if (!data.query?.search)
+        const pagesObj = data?.query?.pages;
+        if (!pagesObj)
             return { sources: [], images: [] };
-        const sources = data.query.search.map((item, index) => ({
+        const pages = Object.values(pagesObj).sort((a, b) => (a.index || 0) - (b.index || 0));
+        const sources = pages.slice(0, 3).map((item, index) => ({
             id: `wiki-${index + 1}`,
             title: `${item.title} — Wikipedia`,
             publisher: `${wikiLang}.wikipedia.org`,
-            url: `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(item.title.replace(/ /g, "_"))}`,
-            snippet: cleanSnippet(item.snippet),
+            url: item.fullurl || `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(String(item.title || "").replace(/ /g, "_"))}`,
+            snippet: cleanSnippet(item.extract || "") || `Reference article on ${item.title}.`,
             reliability: "community",
         }));
-        return { sources, images: [] };
+        const images = [];
+        for (const item of pages) {
+            const thumb = item?.thumbnail?.source;
+            if (isUsableWebImageUrl(thumb)) {
+                images.push({
+                    url: thumb,
+                    alt: item.title || query,
+                    sourceUrl: item.fullurl || `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(String(item.title || "").replace(/ /g, "_"))}`,
+                    attribution: `Wikipedia (${wikiLang})`,
+                });
+            }
+        }
+        return { sources, images };
     }
     catch {
         return { sources: [], images: [] };
@@ -182,9 +209,15 @@ export class TavilySearchProvider {
         if (tavilyData.sources.length > 0) {
             sources.push(...tavilyData.sources);
         }
-        if (tavilyData.images.length > 0) {
-            images.push(...tavilyData.images);
-        }
+        const seenImages = new Set();
+        const pushUniqueImage = (img) => {
+            if (!img || !isUsableWebImageUrl(img.url)) return;
+            if (seenImages.has(img.url)) return;
+            seenImages.add(img.url);
+            images.push(img);
+        };
+        for (const img of tavilyData.images) pushUniqueImage(img);
+        for (const img of wikiData.images || []) pushUniqueImage(img);
         if (ddgResult && !sources.some((s) => s.url === ddgResult.url)) {
             sources.push(ddgResult);
         }

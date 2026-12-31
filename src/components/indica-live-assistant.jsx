@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste } from "lucide-react";
 import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
@@ -50,7 +50,7 @@ function splitSpeechIntoChunks(text, maxLength = 180) {
     return chunks;
 }
 
-function getTimeAwareOpening(langCode) {
+function getTimeAwareOpening(langCode, firstName = "") {
     const now = new Date();
     let hour = now.getHours();
     try {
@@ -66,18 +66,22 @@ function getTimeAwareOpening(langCode) {
     }
     const period = hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 22 ? "evening" : "night";
     const code = langCode || "en";
+    const namePart = firstName ? ` ${firstName}` : "";
 
     if (code === "hi") {
-        const greeting = period === "morning" ? "सुप्रभात!" : period === "afternoon" ? "नमस्कार!" : period === "evening" ? "शुभ संध्या!" : "शुभ रात्रि!";
-        return `${greeting} मैं इंडिका, आपकी वॉइस साथी हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?`;
+        const greeting = period === "morning" ? "गुड मॉर्निंग" : period === "afternoon" ? "नमस्ते" : period === "evening" ? "गुड ईवनिंग" : "अरे वाह, अभी तक जाग रहे हो";
+        return `${greeting}${namePart}! हाँ बोलो, क्या चल रहा है आज?`;
     }
     if (code === "bn") {
-        const greeting = period === "morning" ? "শুভ সকাল!" : period === "afternoon" ? "শুভ দুপুর!" : period === "evening" ? "শুভ সন্ধ্যা!" : "শুভ রাত্রি!";
-        return `${greeting} আমি ইন্ডিকা, আপনার ভয়েস সঙ্গী। বলুন, আজ কীভাবে সাহায্য করতে পারি?`;
+        const greeting = period === "morning" ? "শুভ সকাল" : period === "afternoon" ? "হ্যালো" : period === "evening" ? "শুভ সন্ধ্যা" : "আরে, এখনো জেগে আছো";
+        return `${greeting}${namePart}! বলো, কেমন আছো? আজ কী নিয়ে কথা বলব?`;
+    }
+    if (code === "en") {
+        const greeting = period === "morning" ? "Good morning" : period === "afternoon" ? "Hey" : period === "evening" ? "Good evening" : "Hey night owl";
+        return `${greeting}${namePart}! I'm right here — what's on your mind?`;
     }
 
     const greetings = {
-        en: { morning: "Good morning!", afternoon: "Good afternoon!", evening: "Good evening!", night: "Good night!" },
         mr: { morning: "शुभ सकाळ!", afternoon: "नमस्कार!", evening: "शुभ संध्याकाळ!", night: "शुभ रात्री!" },
         ta: { morning: "காலை வணக்கம்!", afternoon: "வணக்கம்!", evening: "மாலை வணக்கம்!", night: "இரவு வணக்கம்!" },
         te: { morning: "శుభోదయం!", afternoon: "నమస్కారం!", evening: "శుభ సాయంత్రం!", night: "శుభరాత్రి!" },
@@ -102,8 +106,8 @@ function getTimeAwareOpening(langCode) {
     };
     const greeting = greetings[code]?.[period];
     const agent = getVoiceAgentForLanguage(code);
-    const nativeGreeting = agent.greeting.replace(/^[^.!?।]+[.!?।]\s*/u, `${greeting || ""} `).trim();
-    return nativeGreeting || `${greeting || "Hello!"} I'm Indica, your voice companion. How could I assist you?`;
+    const nativeGreeting = agent.greeting.replace(/^[^.!?।]+[.!?।]\s*/u, `${greeting || ""}${namePart} `).trim();
+    return nativeGreeting || `${greeting || "Hey"}${namePart}! I'm right here — what's on your mind?`;
 }
 
 function isStandaloneIndicaWake(text) {
@@ -233,6 +237,7 @@ function IndicaFullStageOrbCanvas({
 }) {
     const canvasRef = useRef(null);
     const cachedLayoutRef = useRef({ w: 1200, h: 800, cx: 600, cy: 205, baseR: 112 });
+    const smoothPosRef = useRef(null);
     const animationFrameRef = useRef(null);
 
     useEffect(() => {
@@ -353,7 +358,28 @@ function IndicaFullStageOrbCanvas({
             if (canvas) {
                 const ctx = canvas.getContext("2d", { alpha: true });
                 if (ctx) {
-                    const { w, h, cx, cy, baseR, dpr = 1 } = cachedLayoutRef.current;
+                    const layout = cachedLayoutRef.current;
+                    let targetCx = layout.cx;
+                    let targetCy = layout.cy;
+                    let targetBaseR = layout.baseR;
+                    if (anchorRef?.current) {
+                        const rect = anchorRef.current.getBoundingClientRect();
+                        if (rect.width > 0 && rect.height > 0) {
+                            targetCx = rect.left + rect.width / 2;
+                            targetCy = rect.top + rect.height / 2;
+                            targetBaseR = Math.min(rect.width, rect.height) * 0.62;
+                        }
+                    }
+                    if (!smoothPosRef.current) {
+                        smoothPosRef.current = { cx: targetCx, cy: targetCy, baseR: targetBaseR };
+                    } else {
+                        const posLerp = 1 - Math.exp(-dt * 12);
+                        smoothPosRef.current.cx += (targetCx - smoothPosRef.current.cx) * posLerp;
+                        smoothPosRef.current.cy += (targetCy - smoothPosRef.current.cy) * posLerp;
+                        smoothPosRef.current.baseR += (targetBaseR - smoothPosRef.current.baseR) * posLerp;
+                    }
+                    const { w, h, dpr = 1 } = layout;
+                    const { cx, cy, baseR } = smoothPosRef.current;
                     ctx.save();
                     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                     ctx.clearRect(0, 0, w, h);
@@ -586,6 +612,149 @@ function IndicaAcousticVisualizer({
     );
 }
 
+function BrowseSiteChips({ sources }) {
+    if (!Array.isArray(sources) || sources.length === 0) return null;
+    return (
+        <div className="indica-browse-site-chips">
+            {sources.slice(0, 6).map((src, sIdx) => {
+                let domain = src.publisher || "web";
+                try {
+                    domain = new URL(src.url).hostname.replace(/^www\./, "");
+                } catch {
+                    // keep publisher
+                }
+                return (
+                    <a
+                        key={`${src.url}-${sIdx}`}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="indica-browse-site-chip"
+                        title={src.title || domain}
+                    >
+                        <img
+                            src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`}
+                            alt=""
+                            width={12}
+                            height={12}
+                        />
+                        <span>{domain}</span>
+                    </a>
+                );
+            })}
+        </div>
+    );
+}
+
+function LiveRichAttachments({ turn, onOpenLightbox }) {
+    if (!turn) return null;
+    const turnImages = Array.isArray(turn.images) ? turn.images : [];
+    const turnSources = Array.isArray(turn.sources) ? turn.sources : [];
+    return (
+        <>
+            {turn.detailedSummary && (
+                <div className="indica-live-detail-card">
+                    <div className="indica-live-detail-header">
+                        <Sparkles size={13} />
+                        <span>{turn.visualTitle || "Detailed Research Briefing"}</span>
+                    </div>
+                    <div className="indica-live-detail-body">{turn.detailedSummary}</div>
+                </div>
+            )}
+
+            {turn.generatedImage?.dataUrl && (
+                <div className="indica-live-generated-card">
+                    <div className="indica-live-visual-header">
+                        <span>{turn.visualTitle || "Indica AI Vision Studio"}</span>
+                    </div>
+                    <button
+                        type="button"
+                        className="indica-live-generated-thumb"
+                        onClick={() => onOpenLightbox?.({
+                            url: turn.generatedImage.dataUrl,
+                            alt: turn.generatedImage.prompt || "Indica AI Studio Artwork",
+                            attribution: turn.generatedImage.provider || "Indica AI Studio",
+                            sourceUrl: "",
+                        })}
+                    >
+                        <img
+                            src={turn.generatedImage.dataUrl}
+                            alt={turn.generatedImage.prompt || "Generated Artwork"}
+                        />
+                    </button>
+                </div>
+            )}
+
+            {turnImages.length > 0 && (
+                <div className="indica-live-visual-card" aria-label="Visual pictures">
+                    <div className="indica-live-visual-header">
+                        <span>Visual Reference ({turnImages.length})</span>
+                        {turn.browsedQuery && <small>{turn.browsedQuery}</small>}
+                    </div>
+                    <div className="indica-live-visual-grid">
+                        {turnImages.map((img, imgIdx) => (
+                            <button
+                                key={`${img.url}-${imgIdx}`}
+                                type="button"
+                                className="indica-live-visual-thumb"
+                                onClick={() => onOpenLightbox?.(img)}
+                                title={img.alt || "Click to enlarge"}
+                            >
+                                <img
+                                    src={img.url}
+                                    alt={img.alt || `Visual ${imgIdx + 1}`}
+                                    loading="lazy"
+                                    onError={(e) => {
+                                        const card = e.currentTarget.closest(".indica-live-visual-thumb");
+                                        if (card) card.style.display = "none";
+                                    }}
+                                />
+                                {img.attribution && (
+                                    <span className="indica-live-visual-cap">{img.attribution}</span>
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {turnSources.length > 0 && (
+                <div className="indica-live-related-links" aria-label="Related links">
+                    <div className="indica-live-related-links-title">Related links</div>
+                    <div className="indica-live-related-links-list">
+                        {turnSources.map((source, linkIndex) => {
+                            let domain = "";
+                            try {
+                                domain = new URL(source.url).hostname.replace(/^www\./, "");
+                            } catch {
+                                domain = source.publisher || "Web source";
+                            }
+                            return (
+                                <a
+                                    key={`${source.url}-${linkIndex}`}
+                                    href={source.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="indica-live-related-link"
+                                >
+                                    <span>{source.title || domain}</span>
+                                    <small>{domain}</small>
+                                </a>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+        </>
+    );
+}
+
+function isSimpleFollowUpOrAck(text = "") {
+    const clean = String(text || "").trim().toLowerCase().replace(/[.!?,।]+$/g, "");
+    if (!clean || clean.length < 3) return true;
+    return /^(?:ok|okay|alright|fine|yes|yeah|no|nope|accha|achha|theek\s+hai|thik\s+hai|thanks|thank\s+you|dhanyawad|dhonnobad|shukriya|bye|bye\s+bye|goodbye|tell\s+me\s+more|more\s+details|explain\s+more|continue|go\s+on|aur\s+batao|aur\s+detail|aro\s+bolo|humm?|hmm+)$/i.test(clean);
+}
+
 export function IndicaLiveAssistant({
     isOpen = true,
     isClosing = false,
@@ -595,11 +764,19 @@ export function IndicaLiveAssistant({
     onOpenInWorkspace,
     onReturnToChat,
 }) {
-    const { saveLiveSessionTurn, userMemory, saveBrainMemoryNotes, openAuthModal } = useAuth();
+    const { saveLiveSessionTurn, userMemory, saveBrainMemoryNotes, openAuthModal, isAuthenticated, history: accountHistory } = useAuth();
     const userMemoryRef = useRef(userMemory);
     useEffect(() => {
         userMemoryRef.current = userMemory;
     }, [userMemory]);
+    const accountHistoryRef = useRef(accountHistory);
+    useEffect(() => {
+        accountHistoryRef.current = accountHistory;
+    }, [accountHistory]);
+    const isAuthenticatedRef = useRef(isAuthenticated);
+    useEffect(() => {
+        isAuthenticatedRef.current = isAuthenticated;
+    }, [isAuthenticated]);
     const liveSessionIdRef = useRef(`live_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
     const [state, setState] = useState("listening"); // 'listening' | 'thinking' | 'speaking' | 'idle'
     const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage);
@@ -608,12 +785,183 @@ export function IndicaLiveAssistant({
     const [langDropdownOpen, setLangDropdownOpen] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
 
+    // Live Camera Vision State (Front & Back camera support)
+    const [cameraEnabled, setCameraEnabled] = useState(true);
+    const [cameraStatus, setCameraStatus] = useState("idle"); // 'idle' | 'requesting' | 'active' | 'denied' | 'unavailable'
+    const [cameraFacingMode, setCameraFacingMode] = useState("user"); // 'user' (front) | 'environment' (back)
+    const [hasMultipleCameras, setHasMultipleCameras] = useState(false);
+    const [cameraExpanded, setCameraExpanded] = useState(false);
+    const [cameraPos, setCameraPos] = useState(null); // { x, y } when dragged freely
+    const [screenPos, setScreenPos] = useState(null); // { x, y } when dragged freely
+    const [draggingId, setDraggingId] = useState(null); // 'camera' | 'screen' | popupId
+    const [lightboxImage, setLightboxImage] = useState(null);
+    const cameraPipRef = useRef(null);
+    const screenPipRef = useRef(null);
+    const cameraVideoRef = useRef(null);
+    const cameraStreamRef = useRef(null);
+    const cameraCanvasRef = useRef(null);
+    const cameraFacingRef = useRef("user");
+    const cameraEnabledRef = useRef(true);
+    const cameraTokenRef = useRef(0);
+
+    useEffect(() => {
+        cameraFacingRef.current = cameraFacingMode;
+    }, [cameraFacingMode]);
+
+    useEffect(() => {
+        cameraEnabledRef.current = cameraEnabled;
+    }, [cameraEnabled]);
+
     const [showTranscript, setShowTranscript] = useState(true);
     const [currentUserText, setCurrentUserText] = useState("");
     const [currentAiText, setCurrentAiText] = useState("");
     const [isHearingAudio, setIsHearingAudio] = useState(false);
     const [conversationHistory, setConversationHistory] = useState([]);
+    const [liveSearchSources, setLiveSearchSources] = useState([]);
+    const [isLinkRequest, setIsLinkRequest] = useState(false);
+    const [lastSearchQuery, setLastSearchQuery] = useState("");
+    const [liveBrowseSteps, setLiveBrowseSteps] = useState([]);
+    const [liveBrowseSourcesPreview, setLiveBrowseSourcesPreview] = useState([]);
+    // Live Screen Share, Clipboard Screenshot Paste, Mini HUD (Document PiP) & Multimodal Emotion State
+    const [screenShareStatus, setScreenShareStatus] = useState("idle"); // 'idle' | 'requesting' | 'active' | 'denied' | 'unsupported'
+    const [screenExpanded, setScreenExpanded] = useState(false);
+    const [pastedScreenFrame, setPastedScreenFrame] = useState(null); // { dataUrl, label }
+    const [pipSupported, setPipSupported] = useState(false);
+    const [isPipOpen, setIsPipOpen] = useState(false);
+    const [detectedMood, setDetectedMood] = useState("");
+    const [detectedMoodCue, setDetectedMoodCue] = useState("");
+    const screenVideoRef = useRef(null);
+    const screenStreamRef = useRef(null);
+    const screenCanvasRef = useRef(null);
+    const pastedScreenFrameRef = useRef(null);
+    const pipWindowRef = useRef(null);
+    const vocalMetricsRef = useRef({ samples: [], speechStartAt: 0 });
+
+    useEffect(() => {
+        pastedScreenFrameRef.current = pastedScreenFrame;
+    }, [pastedScreenFrame]);
+
+    useEffect(() => {
+        if (typeof window !== "undefined" && "documentPictureInPicture" in window) {
+            setPipSupported(true);
+        }
+    }, []);
+    const [liveBrowseQueryLabel, setLiveBrowseQueryLabel] = useState("");
+    const [expandedTraceTurns, setExpandedTraceTurns] = useState({});
+    const [isSplitStageActive, setIsSplitStageActive] = useState(false);
+    const [mainStageTopic, setMainStageTopic] = useState("");
+    const [topicPopups, setTopicPopups] = useState([]);
+    const isSplitStageRef = useRef(false);
+    const mainStageTopicRef = useRef("");
+    const popupZCounterRef = useRef(1);
+    const popupTimersRef = useRef(new Map());
     const chatScrollRef = useRef(null);
+
+    useEffect(() => {
+        isSplitStageRef.current = isSplitStageActive;
+    }, [isSplitStageActive]);
+
+    useEffect(() => {
+        mainStageTopicRef.current = mainStageTopic;
+    }, [mainStageTopic]);
+
+    const clearPopupTimer = useCallback((popupId) => {
+        const timer = popupTimersRef.current.get(popupId);
+        if (timer) {
+            clearTimeout(timer);
+            popupTimersRef.current.delete(popupId);
+        }
+    }, []);
+
+    const clearAllPopupTimers = useCallback(() => {
+        for (const timer of popupTimersRef.current.values()) {
+            clearTimeout(timer);
+        }
+        popupTimersRef.current.clear();
+    }, []);
+
+    const closeTopicPopup = useCallback((popupId) => {
+        clearPopupTimer(popupId);
+        setTopicPopups((prev) => prev.map((p) => (p.id === popupId ? { ...p, isClosing: true } : p)));
+        setTimeout(() => {
+            setTopicPopups((prev) => prev.filter((p) => p.id !== popupId));
+        }, 220);
+    }, [clearPopupTimer]);
+
+    const dismissAllOpenPopups = useCallback(() => {
+        clearAllPopupTimers();
+        setTopicPopups((prev) => {
+            if (prev.length === 0) return prev;
+            return prev.map((p) => ({ ...p, isClosing: true }));
+        });
+        setTimeout(() => {
+            setTopicPopups((prev) => prev.filter((p) => !p.isClosing));
+        }, 220);
+    }, [clearAllPopupTimers]);
+
+    const schedulePopupAutoClose = useCallback((popupId, durationMs = 12000) => {
+        if (!popupId) return;
+        clearPopupTimer(popupId);
+        setTopicPopups((prev) =>
+            prev.map((p) => (p.id === popupId ? { ...p, autoCloseMs: durationMs } : p))
+        );
+        const timer = setTimeout(() => {
+            popupTimersRef.current.delete(popupId);
+            closeTopicPopup(popupId);
+        }, durationMs);
+        popupTimersRef.current.set(popupId, timer);
+    }, [clearPopupTimer, closeTopicPopup]);
+
+    const pausePopupAutoClose = useCallback((popupId) => {
+        clearPopupTimer(popupId);
+    }, [clearPopupTimer]);
+
+    const focusTopicPopup = useCallback((popupId) => {
+        const nextZ = ++popupZCounterRef.current;
+        setTopicPopups((prev) => prev.map((p) => (p.id === popupId ? { ...p, zOrder: nextZ } : p)));
+    }, []);
+
+    const beginFloatingDrag = useCallback((e, dragKey, element, onMovePos, onFinishDrag) => {
+        if (!element) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        if (e.target?.closest?.("button, a, input, textarea, select")) return;
+
+        const rect = element.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origLeft = rect.left;
+        const origTop = rect.top;
+        const boxW = rect.width;
+        const boxH = rect.height;
+        let moved = false;
+
+        setDraggingId(dragKey);
+        e.preventDefault();
+
+        const handlePointerMove = (moveEvt) => {
+            const dx = moveEvt.clientX - startX;
+            const dy = moveEvt.clientY - startY;
+            if (!moved && Math.hypot(dx, dy) < 4) return;
+            moved = true;
+            const maxX = Math.max(8, (window.innerWidth || 1200) - boxW - 8);
+            const maxY = Math.max(8, (window.innerHeight || 800) - boxH - 8);
+            const nextX = Math.max(8, Math.min(maxX, Math.round(origLeft + dx)));
+            const nextY = Math.max(8, Math.min(maxY, Math.round(origTop + dy)));
+            onMovePos({ x: nextX, y: nextY });
+        };
+
+        const cleanup = () => {
+            setDraggingId((curr) => (curr === dragKey ? null : curr));
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", cleanup);
+            window.removeEventListener("pointercancel", cleanup);
+            onFinishDrag?.(moved);
+        };
+
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", cleanup);
+        window.addEventListener("pointercancel", cleanup);
+    }, []);
 
     useEffect(() => {
         if (chatScrollRef.current) {
@@ -622,11 +970,7 @@ export function IndicaLiveAssistant({
                 behavior: "smooth",
             });
         }
-    }, [conversationHistory, currentUserText, currentAiText, state]);
-
-    const [liveSearchSources, setLiveSearchSources] = useState([]);
-    const [isLinkRequest, setIsLinkRequest] = useState(false);
-    const [lastSearchQuery, setLastSearchQuery] = useState("");
+    }, [conversationHistory, currentUserText, currentAiText, state, liveBrowseSteps, liveBrowseSourcesPreview]);
 
     // References
     const recognitionRef = useRef(null);
@@ -686,6 +1030,463 @@ export function IndicaLiveAssistant({
     useEffect(() => {
         conversationHistoryRef.current = conversationHistory;
     }, [conversationHistory]);
+
+    const stopCameraStream = useCallback(() => {
+        cameraTokenRef.current += 1;
+        if (cameraStreamRef.current) {
+            cameraStreamRef.current.getTracks().forEach((track) => {
+                try {
+                    track.stop();
+                } catch {
+                    // ignore
+                }
+            });
+            cameraStreamRef.current = null;
+        }
+        if (cameraVideoRef.current) {
+            try {
+                cameraVideoRef.current.srcObject = null;
+            } catch {
+                // ignore
+            }
+        }
+    }, []);
+
+    const startCameraStream = useCallback(async (targetFacing = cameraFacingRef.current, forceExact = false) => {
+        if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+            setCameraStatus("unavailable");
+            return false;
+        }
+
+        const camToken = ++cameraTokenRef.current;
+        const prevDeviceId = cameraStreamRef.current?.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId;
+        if (cameraStreamRef.current) {
+            cameraStreamRef.current.getTracks().forEach((track) => {
+                try {
+                    track.stop();
+                } catch {
+                    // ignore
+                }
+            });
+            cameraStreamRef.current = null;
+        }
+
+        setCameraStatus("requesting");
+
+        const constraintAttempts = [
+            ...(forceExact
+                ? [{ video: { facingMode: { exact: targetFacing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }]
+                : []),
+            { video: { facingMode: { ideal: targetFacing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+            { video: { facingMode: targetFacing }, audio: false },
+        ];
+
+        // On desktop laptops with 2 webcams (e.g. built-in + external), allow cycling by deviceId when exact facing fails
+        let videoInputs = [];
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            videoInputs = devices.filter((d) => d.kind === "videoinput");
+            if (videoInputs.length > 1) {
+                setHasMultipleCameras(true);
+            }
+        } catch {
+            // ignore
+        }
+
+        if (forceExact && videoInputs.length > 1) {
+            const altDevice = videoInputs.find((d) => d.deviceId && d.deviceId !== prevDeviceId);
+            if (altDevice) {
+                constraintAttempts.push({
+                    video: { deviceId: { exact: altDevice.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false,
+                });
+            }
+        }
+        constraintAttempts.push({ video: true, audio: false });
+
+        let acquiredStream = null;
+        let lastErr = null;
+        for (const constraints of constraintAttempts) {
+            try {
+                acquiredStream = await navigator.mediaDevices.getUserMedia(constraints);
+                if (acquiredStream) break;
+            } catch (err) {
+                lastErr = err;
+                if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+                    break;
+                }
+            }
+        }
+
+        if (camToken !== cameraTokenRef.current || !cameraEnabledRef.current) {
+            if (acquiredStream) {
+                acquiredStream.getTracks().forEach((t) => t.stop());
+            }
+            return false;
+        }
+
+        if (!acquiredStream) {
+            if (lastErr?.name === "NotAllowedError" || lastErr?.name === "PermissionDeniedError") {
+                setCameraStatus("denied");
+            } else {
+                setCameraStatus("unavailable");
+            }
+            return false;
+        }
+
+        cameraStreamRef.current = acquiredStream;
+        setCameraStatus("active");
+
+        if (cameraVideoRef.current) {
+            cameraVideoRef.current.srcObject = acquiredStream;
+            void cameraVideoRef.current.play().catch(() => {});
+        }
+
+        try {
+            const devicesAfter = await navigator.mediaDevices.enumerateDevices();
+            const cams = devicesAfter.filter((d) => d.kind === "videoinput");
+            setHasMultipleCameras(cams.length > 1);
+        } catch {
+            // ignore
+        }
+
+        return true;
+    }, []);
+
+    // Keep live video element bound whenever camera card renders or expands
+    useEffect(() => {
+        if (cameraStatus === "active" && cameraVideoRef.current && cameraStreamRef.current) {
+            if (cameraVideoRef.current.srcObject !== cameraStreamRef.current) {
+                cameraVideoRef.current.srcObject = cameraStreamRef.current;
+            }
+            void cameraVideoRef.current.play().catch(() => {});
+        }
+    }, [cameraStatus, cameraExpanded]);
+
+    const captureCameraFrame = useCallback(() => {
+        if (!cameraEnabledRef.current || !cameraStreamRef.current) return "";
+        const video = cameraVideoRef.current;
+        if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return "";
+
+        try {
+            const maxDim = 720;
+            const srcW = video.videoWidth;
+            const srcH = video.videoHeight;
+            const ratio = Math.min(1, maxDim / Math.max(srcW, srcH));
+            const outW = Math.max(160, Math.round(srcW * ratio));
+            const outH = Math.max(120, Math.round(srcH * ratio));
+
+            if (!cameraCanvasRef.current) {
+                cameraCanvasRef.current = document.createElement("canvas");
+            }
+            const canvas = cameraCanvasRef.current;
+            canvas.width = outW;
+            canvas.height = outH;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return "";
+            // Always capture unmirrored so Vision AI reads text, signs & labels accurately
+            ctx.drawImage(video, 0, 0, outW, outH);
+            return canvas.toDataURL("image/jpeg", 0.78);
+        } catch {
+            return "";
+        }
+    }, []);
+
+    const handleFlipCamera = useCallback(() => {
+        const nextFacing = cameraFacingRef.current === "user" ? "environment" : "user";
+        cameraFacingRef.current = nextFacing;
+        setCameraFacingMode(nextFacing);
+        if (!cameraEnabledRef.current) {
+            cameraEnabledRef.current = true;
+            setCameraEnabled(true);
+        }
+        void startCameraStream(nextFacing, true);
+    }, [startCameraStream]);
+
+    const handleToggleCamera = useCallback(() => {
+        if (cameraEnabledRef.current && (cameraStatus === "active" || cameraStatus === "requesting")) {
+            cameraEnabledRef.current = false;
+            setCameraEnabled(false);
+            setCameraStatus("idle");
+            setCameraPos(null);
+            stopCameraStream();
+        } else {
+            cameraEnabledRef.current = true;
+            setCameraEnabled(true);
+            void startCameraStream(cameraFacingRef.current, false);
+        }
+    }, [cameraStatus, startCameraStream, stopCameraStream]);
+
+    const stopScreenShare = useCallback(() => {
+        if (screenStreamRef.current) {
+            screenStreamRef.current.getTracks().forEach((track) => {
+                try {
+                    track.onended = null;
+                    track.stop();
+                } catch {
+                    // ignore
+                }
+            });
+            screenStreamRef.current = null;
+        }
+        if (screenVideoRef.current) {
+            try {
+                screenVideoRef.current.srcObject = null;
+            } catch {
+                // ignore
+            }
+        }
+        setScreenShareStatus("idle");
+        setScreenExpanded(false);
+        setScreenPos(null);
+    }, []);
+
+    const startScreenShare = useCallback(async () => {
+        if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
+            setScreenShareStatus("unsupported");
+            return false;
+        }
+        stopScreenShare();
+        setScreenShareStatus("requesting");
+        try {
+            const stream = await navigator.mediaDevices.getDisplayMedia({
+                video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 15 } },
+                audio: false,
+            });
+            const track = stream.getVideoTracks?.()[0];
+            if (track) {
+                track.onended = () => {
+                    stopScreenShare();
+                };
+            }
+            screenStreamRef.current = stream;
+            setScreenShareStatus("active");
+            if (screenVideoRef.current) {
+                screenVideoRef.current.srcObject = stream;
+                void screenVideoRef.current.play().catch(() => {});
+            }
+            return true;
+        } catch (err) {
+            if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+                setScreenShareStatus("idle");
+            } else {
+                setScreenShareStatus("unsupported");
+            }
+            return false;
+        }
+    }, [stopScreenShare]);
+
+    useEffect(() => {
+        if (screenShareStatus === "active" && screenVideoRef.current && screenStreamRef.current) {
+            if (screenVideoRef.current.srcObject !== screenStreamRef.current) {
+                screenVideoRef.current.srcObject = screenStreamRef.current;
+            }
+            void screenVideoRef.current.play().catch(() => {});
+        }
+    }, [screenShareStatus, screenExpanded]);
+
+    const captureScreenFrame = useCallback(() => {
+        if (!screenStreamRef.current) return "";
+        const video = screenVideoRef.current;
+        if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return "";
+        try {
+            const maxDim = 1440;
+            const srcW = video.videoWidth;
+            const srcH = video.videoHeight;
+            const ratio = Math.min(1, maxDim / Math.max(srcW, srcH));
+            const outW = Math.max(320, Math.round(srcW * ratio));
+            const outH = Math.max(180, Math.round(srcH * ratio));
+            if (!screenCanvasRef.current) {
+                screenCanvasRef.current = document.createElement("canvas");
+            }
+            const canvas = screenCanvasRef.current;
+            canvas.width = outW;
+            canvas.height = outH;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return "";
+            ctx.drawImage(video, 0, 0, outW, outH);
+            return canvas.toDataURL("image/jpeg", 0.86);
+        } catch {
+            return "";
+        }
+    }, []);
+
+    const handleToggleScreenShare = useCallback(() => {
+        if (screenShareStatus === "active" || screenShareStatus === "requesting") {
+            stopScreenShare();
+        } else {
+            void startScreenShare();
+        }
+    }, [screenShareStatus, startScreenShare, stopScreenShare]);
+
+    const compressClipboardImage = useCallback((blob) => {
+        return new Promise((resolve) => {
+            try {
+                const url = URL.createObjectURL(blob);
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        const maxDim = 1440;
+                        const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+                        const w = Math.max(160, Math.round((img.width || 640) * ratio));
+                        const h = Math.max(120, Math.round((img.height || 480) * ratio));
+                        const canvas = document.createElement("canvas");
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext("2d");
+                        if (!ctx) {
+                            URL.revokeObjectURL(url);
+                            resolve("");
+                            return;
+                        }
+                        ctx.drawImage(img, 0, 0, w, h);
+                        URL.revokeObjectURL(url);
+                        resolve(canvas.toDataURL("image/jpeg", 0.88));
+                    } catch {
+                        URL.revokeObjectURL(url);
+                        resolve("");
+                    }
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    resolve("");
+                };
+                img.src = url;
+            } catch {
+                resolve("");
+            }
+        });
+    }, []);
+
+    // Instant Ctrl+V screenshot paste inside Live Indica (zero browser sharing banner!)
+    useEffect(() => {
+        if (!isOpen || isClosing) return;
+        const handlePaste = async (e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            for (const item of items) {
+                if (item.type && item.type.startsWith("image/")) {
+                    const blob = item.getAsFile();
+                    if (!blob) continue;
+                    const dataUrl = await compressClipboardImage(blob);
+                    if (dataUrl) {
+                        setPastedScreenFrame({ dataUrl, label: "Screenshot ready" });
+                    }
+                    break;
+                }
+            }
+        };
+        window.addEventListener("paste", handlePaste);
+        return () => window.removeEventListener("paste", handlePaste);
+    }, [isOpen, isClosing, compressClipboardImage]);
+
+    const handlePasteScreenshotClick = useCallback(async () => {
+        if (pastedScreenFrameRef.current) {
+            setPastedScreenFrame(null);
+            return;
+        }
+        if (typeof navigator === "undefined" || !navigator.clipboard?.read) return;
+        try {
+            const clipItems = await navigator.clipboard.read();
+            for (const clipItem of clipItems) {
+                const imgType = clipItem.types.find((t) => t.startsWith("image/"));
+                if (imgType) {
+                    const blob = await clipItem.getType(imgType);
+                    const dataUrl = await compressClipboardImage(blob);
+                    if (dataUrl) {
+                        setPastedScreenFrame({ dataUrl, label: "Screenshot ready" });
+                        return;
+                    }
+                }
+            }
+        } catch {
+            // Clipboard permission or empty clipboard — user can press Ctrl+V anytime
+        }
+    }, [compressClipboardImage]);
+
+    const closeMiniHud = useCallback(() => {
+        if (pipWindowRef.current) {
+            try {
+                pipWindowRef.current.close();
+            } catch {
+                // ignore
+            }
+            pipWindowRef.current = null;
+        }
+        setIsPipOpen(false);
+    }, []);
+
+    // Real-time vocal acoustic sampling (RMS energy + zero-crossing pitch brightness) during listening
+    useEffect(() => {
+        if (!isOpen || isClosing || state !== "listening" || isMuted) return;
+        const timeBuf = new Uint8Array(256);
+        const timer = setInterval(() => {
+            const analyser = analyserRef.current;
+            if (!analyser || audioContextRef.current?.state !== "running") return;
+            try {
+                const len = Math.min(timeBuf.length, analyser.fftSize || timeBuf.length);
+                analyser.getByteTimeDomainData(timeBuf);
+                let sumSq = 0;
+                let crossings = 0;
+                let prev = (timeBuf[0] - 128) / 128;
+                for (let i = 0; i < len; i++) {
+                    const v = (timeBuf[i] - 128) / 128;
+                    sumSq += v * v;
+                    if (i > 0 && ((prev >= 0 && v < 0) || (prev < 0 && v >= 0))) {
+                        crossings += 1;
+                    }
+                    prev = v;
+                }
+                const rms = Math.sqrt(sumSq / Math.max(1, len));
+                if (rms > 0.014) {
+                    if (!vocalMetricsRef.current.speechStartAt) {
+                        vocalMetricsRef.current.speechStartAt = Date.now();
+                    }
+                    vocalMetricsRef.current.samples.push({ rms, zcr: crossings / Math.max(1, len) });
+                    if (vocalMetricsRef.current.samples.length > 160) {
+                        vocalMetricsRef.current.samples.shift();
+                    }
+                }
+            } catch {
+                // ignore
+            }
+        }, 120);
+        return () => clearInterval(timer);
+    }, [isOpen, isClosing, state, isMuted]);
+
+    const computeVocalToneSignal = useCallback((spokenStr) => {
+        const { samples, speechStartAt } = vocalMetricsRef.current;
+        vocalMetricsRef.current = { samples: [], speechStartAt: 0 };
+        if (!samples || samples.length < 2) return null;
+
+        let totalRms = 0;
+        let totalZcr = 0;
+        let peakRms = 0;
+        for (const s of samples) {
+            totalRms += s.rms;
+            totalZcr += s.zcr;
+            if (s.rms > peakRms) peakRms = s.rms;
+        }
+        const avgRms = totalRms / samples.length;
+        const avgZcr = totalZcr / samples.length;
+        const elapsedSec = Math.max(0.8, (Date.now() - (speechStartAt || Date.now() - 2000)) / 1000);
+        const wordCount = String(spokenStr || "").trim().split(/\s+/).filter(Boolean).length;
+        const wordsPerSec = Number((wordCount / elapsedSec).toFixed(1));
+
+        const energy = avgRms >= 0.085 || peakRms >= 0.22 ? "high" : avgRms <= 0.032 ? "soft" : "moderate";
+        const pace = wordsPerSec >= 3.2 ? "fast" : wordsPerSec <= 1.5 ? "slow" : "steady";
+        const brightness = avgZcr >= 0.14 ? "bright-expressive" : avgZcr <= 0.055 ? "warm-low" : "balanced";
+        const summary = `${energy} vocal energy, ${pace} speaking pace, ${brightness} tone`;
+
+        return {
+            energy,
+            pace,
+            brightness,
+            avgRms: Number(avgRms.toFixed(3)),
+            wordsPerSec,
+            summary,
+        };
+    }, []);
 
     // Resolve valid BCP-47 speech recognition locale
     const getResolvedSpeechLocale = useCallback((langCode) => {
@@ -1197,6 +1998,9 @@ export function IndicaLiveAssistant({
         liveTextRef.current = "";
         userSpokeRef.current = false;
         setLiveSearchSources([]);
+        setLiveBrowseSteps([]);
+        setLiveBrowseSourcesPreview([]);
+        setLiveBrowseQueryLabel("");
         setIsLinkRequest(false);
         setState("thinking");
         setCurrentUserText("");
@@ -1208,6 +2012,42 @@ export function IndicaLiveAssistant({
         conversationHistoryRef.current = provisionalHistory;
         setConversationHistory(provisionalHistory);
 
+        // Automatically clear any earlier popup when the next conversation turn begins
+        dismissAllOpenPopups();
+
+        // If split stage is already open and user asks a different question/description,
+        // stream it inside a brand-new black-outlined medium popup (no blur outside!)
+        const shouldOpenLivePopup = isSplitStageRef.current && !isSimpleFollowUpOrAck(text);
+        const pendingPopupId = shouldOpenLivePopup
+            ? `popup_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+            : null;
+        if (pendingPopupId) {
+            const nextZ = ++popupZCounterRef.current;
+            setTopicPopups((prev) => [
+                ...prev.filter((p) => !p.isClosing),
+                {
+                    id: pendingPopupId,
+                    title: text.slice(0, 64),
+                    userText: text,
+                    reply: "",
+                    detailedSummary: "",
+                    browsedQuery: "",
+                    browseSteps: [],
+                    browseSourcesPreview: [],
+                    browseTrace: [],
+                    images: [],
+                    sources: [],
+                    generatedImage: null,
+                    usedVision: false,
+                    status: "thinking",
+                    autoCloseMs: 0,
+                    isClosing: false,
+                    zOrder: nextZ,
+                    offsetStep: 0,
+                },
+            ]);
+        }
+
         try {
             const clientTimezone = typeof Intl !== "undefined"
                 ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"
@@ -1218,13 +2058,42 @@ export function IndicaLiveAssistant({
             });
 
             const activeMem = userMemoryRef.current || userMemory;
+            const cameraFrame = isAuthenticatedRef.current ? captureCameraFrame() : "";
+            const liveScreenShot = isAuthenticatedRef.current ? captureScreenFrame() : "";
+            const pastedShot = !liveScreenShot && isAuthenticatedRef.current ? (pastedScreenFrameRef.current?.dataUrl || "") : "";
+            const screenFrame = liveScreenShot || pastedShot;
+            if (pastedShot) {
+                setPastedScreenFrame(null);
+            }
+            const vocalToneSignal = computeVocalToneSignal(text);
+            const pastHistorySummaries = Array.isArray(accountHistoryRef.current)
+                ? accountHistoryRef.current.slice(0, 18).map((item) => ({
+                    id: item.id,
+                    title: item.title || item.query || "",
+                    query: item.query || "",
+                    type: item.type,
+                    mode: item.mode,
+                    pinned: Boolean(item.pinned),
+                    timestamp: item.timestamp,
+                    messages: Array.isArray(item.messages)
+                        ? item.messages.slice(-4).map((m) => ({
+                            role: m.role,
+                            content: String(m.content || "").slice(0, 260),
+                        }))
+                        : [],
+                }))
+                : [];
+            const cleanApiHistory = prevHistory.map((h) => ({
+                role: h.role === "assistant" ? "assistant" : "user",
+                content: String(h.content || ""),
+            }));
 
             const res = await fetch("/api/live-chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     message: text,
-                    history: prevHistory,
+                    history: cleanApiHistory,
                     language: selectedLanguageRef.current,
                     lastDetectedLanguage: detectedLanguageRef.current || selectedLanguageRef.current,
                     memoryNotes: activeMem?.brainNotes || [],
@@ -1233,19 +2102,201 @@ export function IndicaLiveAssistant({
                     userName: activeMem?.userName || "",
                     userFirstName: activeMem?.userFirstName || "",
                     userEmail: activeMem?.userEmail || "",
+                    activeMainTopic: mainStageTopicRef.current || "",
+                    currentSessionId: liveSessionIdRef.current,
+                    pastHistorySummaries,
+                    ...(vocalToneSignal ? { vocalToneSignal } : {}),
+                    stream: true,
+                    ...(cameraFrame ? { cameraFrame, cameraFacingMode: cameraFacingRef.current } : {}),
+                    ...(screenFrame ? { screenFrame } : {}),
                 }),
-                signal: AbortSignal.timeout(20000),
+                signal: AbortSignal.timeout(32000),
             });
 
             if (!res.ok) {
                 throw new Error(`Live chat HTTP ${res.status}`);
             }
 
-            const data = await res.json();
+            let data = null;
+            const contentType = res.headers.get("content-type") || "";
+            if (contentType.includes("application/x-ndjson") && res.body) {
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = "";
+
+                const handleStreamEvent = (evt) => {
+                    if (!evt || typeof evt !== "object") return;
+                    if (evt.type === "step") {
+                        const entry = {
+                            id: evt.id,
+                            status: evt.status,
+                            label: evt.label,
+                            detail: evt.detail || "",
+                        };
+                        if (pendingPopupId) {
+                            setTopicPopups((prev) =>
+                                prev.map((p) => {
+                                    if (p.id !== pendingPopupId) return p;
+                                    const nextSteps = [...(p.browseSteps || [])];
+                                    const idx = nextSteps.findIndex((s) => s.id === evt.id);
+                                    if (idx >= 0) nextSteps[idx] = entry;
+                                    else nextSteps.push(entry);
+                                    return {
+                                        ...p,
+                                        browseSteps: nextSteps,
+                                        ...(evt.detail && evt.id === "search" ? { browsedQuery: evt.detail } : {}),
+                                    };
+                                })
+                            );
+                        } else {
+                            setLiveBrowseSteps((prev) => {
+                                const next = [...prev];
+                                const idx = next.findIndex((s) => s.id === evt.id);
+                                if (idx >= 0) next[idx] = entry;
+                                else next.push(entry);
+                                return next;
+                            });
+                            if (evt.detail && evt.id === "search") {
+                                setLiveBrowseQueryLabel(evt.detail);
+                            }
+                        }
+                    } else if (evt.type === "sources") {
+                        if (pendingPopupId) {
+                            setTopicPopups((prev) =>
+                                prev.map((p) =>
+                                    p.id === pendingPopupId
+                                        ? {
+                                            ...p,
+                                            ...(evt.query ? { browsedQuery: evt.query } : {}),
+                                            ...(Array.isArray(evt.sources) ? { browseSourcesPreview: evt.sources } : {}),
+                                        }
+                                        : p
+                                )
+                            );
+                        } else {
+                            if (evt.query) setLiveBrowseQueryLabel(evt.query);
+                            if (Array.isArray(evt.sources)) {
+                                setLiveBrowseSourcesPreview(evt.sources);
+                            }
+                        }
+                    } else if (evt.type === "final" && evt.payload) {
+                        data = evt.payload;
+                    } else if (evt.type === "error") {
+                        throw new Error(evt.message || "Live stream error");
+                    }
+                };
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    let nlIdx;
+                    while ((nlIdx = buffer.indexOf("\n")) !== -1) {
+                        const line = buffer.slice(0, nlIdx).trim();
+                        buffer = buffer.slice(nlIdx + 1);
+                        if (!line) continue;
+                        try {
+                            handleStreamEvent(JSON.parse(line));
+                        } catch (parseErr) {
+                            if (parseErr?.message?.includes("Live stream error")) throw parseErr;
+                        }
+                    }
+                }
+                const tail = buffer.trim();
+                if (tail) {
+                    try {
+                        handleStreamEvent(JSON.parse(tail));
+                    } catch {
+                        // ignore trailing partial chunk
+                    }
+                }
+                if (!data) {
+                    throw new Error("Live chat stream closed without final payload");
+                }
+            } else {
+                data = await res.json();
+            }
+
             const rewrittenUser = (data.rewrittenUser && String(data.rewrittenUser).trim()) || text;
             const reply = data.reply || (selectedLanguageRef.current === "bn" ? "আমি আপনার কথা শুনেছি।" : "I hear you clearly.");
             const replyLang = data.language || selectedLanguageRef.current;
+            const turnImages = Array.isArray(data.images) ? data.images : [];
+            const turnSources = Array.isArray(data.sources) ? data.sources : [];
+            const turnBrowseTrace = Array.isArray(data.browseTrace) ? data.browseTrace : [];
+            const turnDetailedSummary = typeof data.detailedSummary === "string" ? data.detailedSummary : "";
+            const turnVisualTitle = typeof data.visualTitle === "string" ? data.visualTitle : "";
+            const turnBrowsedQuery = typeof data.browsedQuery === "string" ? data.browsedQuery : "";
+            const turnGeneratedImage = data.generatedImage?.dataUrl ? data.generatedImage : null;
+            const turnUsedVision = Boolean(data.usedVision);
+            const turnUsedScreenShare = Boolean(data.usedScreenShare);
+            const turnRecalledSessions = Number(data.recalledSessionsCount || 0);
+            const turnEmotion = typeof data.detectedEmotion === "string" && data.detectedEmotion !== "neutral" ? data.detectedEmotion : "";
+            const turnEmotionCue = typeof data.emotionCue === "string" ? data.emotionCue : "";
+            if (turnEmotion) {
+                setDetectedMood(turnEmotion);
+                setDetectedMoodCue(turnEmotionCue);
+            } else {
+                setDetectedMood("");
+                setDetectedMoodCue("");
+            }
+            const hasRichDetailContent = Boolean(
+                turnDetailedSummary ||
+                turnImages.length > 0 ||
+                turnGeneratedImage ||
+                turnSources.length >= 2 ||
+                turnBrowsedQuery ||
+                turnUsedScreenShare ||
+                reply.length >= 220
+            );
             setIsLinkRequest(Boolean(data.linkRequest));
+            setLiveBrowseSteps([]);
+            setLiveBrowseSourcesPreview([]);
+            setLiveBrowseQueryLabel("");
+
+            // First big detailed response activates Split Stage (Chat right half, Atomic Orb left side)
+            if (!isSplitStageRef.current && hasRichDetailContent) {
+                isSplitStageRef.current = true;
+                setIsSplitStageActive(true);
+                const topicLabel = turnVisualTitle || turnBrowsedQuery || rewrittenUser;
+                mainStageTopicRef.current = topicLabel;
+                setMainStageTopic(topicLabel);
+            }
+
+            // Update or discard pending medium popup based on whether it is a separate topic/description
+            let popupKeptOpen = false;
+            if (pendingPopupId) {
+                const keepAsPopup = Boolean(data.isNewTopic || hasRichDetailContent);
+                if (keepAsPopup) {
+                    popupKeptOpen = true;
+                    setTopicPopups((prev) =>
+                        prev.map((p) =>
+                            p.id === pendingPopupId
+                                ? {
+                                    ...p,
+                                    status: "done",
+                                    title: turnVisualTitle || turnBrowsedQuery || rewrittenUser,
+                                    userText: rewrittenUser,
+                                    reply,
+                                    detailedSummary: turnDetailedSummary,
+                                    browsedQuery: turnBrowsedQuery,
+                                    browseTrace: turnBrowseTrace,
+                                    images: turnImages,
+                                    sources: turnSources,
+                                    generatedImage: turnGeneratedImage,
+                                    usedVision: turnUsedVision,
+                                    usedScreenShare: turnUsedScreenShare,
+                                    recalledSessionsCount: turnRecalledSessions,
+                                    detectedEmotion: turnEmotion,
+                                    emotionCue: turnEmotionCue,
+                                }
+                                : p
+                        )
+                    );
+                } else {
+                    clearPopupTimer(pendingPopupId);
+                    setTopicPopups((prev) => prev.filter((p) => p.id !== pendingPopupId));
+                }
+            }
 
             if (data.language) {
                 detectedLanguageRef.current = data.language;
@@ -1267,37 +2318,60 @@ export function IndicaLiveAssistant({
             const polishedHistory = [
                 ...prevHistory,
                 { role: "user", content: rewrittenUser },
-                { role: "assistant", content: reply },
+                {
+                    role: "assistant",
+                    content: reply,
+                    ...(turnDetailedSummary ? { detailedSummary: turnDetailedSummary } : {}),
+                    ...(turnVisualTitle ? { visualTitle: turnVisualTitle } : {}),
+                    ...(turnBrowsedQuery ? { browsedQuery: turnBrowsedQuery } : {}),
+                    ...(turnBrowseTrace.length > 0 ? { browseTrace: turnBrowseTrace } : {}),
+                    ...(turnImages.length > 0 ? { images: turnImages } : {}),
+                    ...(turnSources.length > 0 ? { sources: turnSources } : {}),
+                    ...(turnGeneratedImage ? { generatedImage: turnGeneratedImage } : {}),
+                    ...(turnUsedVision ? { usedVision: true } : {}),
+                    ...(turnUsedScreenShare ? { usedScreenShare: true } : {}),
+                    ...(turnRecalledSessions > 0 ? { recalledSessionsCount: turnRecalledSessions } : {}),
+                    ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
+                },
             ];
             conversationHistoryRef.current = polishedHistory;
             setConversationHistory(polishedHistory);
 
-            if (data.sources && Array.isArray(data.sources) && data.sources.length > 0) {
-                setLiveSearchSources(data.sources);
+            if (turnSources.length > 0) {
+                setLiveSearchSources(turnSources);
             } else {
                 setLiveSearchSources([]);
             }
 
             // Gemini Live style: Save ALL turns of this live session into ONE unified conversation thread
             if (data.authenticated && rewrittenUser.length >= 2) {
-                const liveSources = Array.isArray(data.sources) ? data.sources : [];
                 saveLiveSessionTurn?.({
                     sessionId: liveSessionIdRef.current,
                     language: replyLang,
                     userText: rewrittenUser,
                     assistantText: reply,
-                    sources: liveSources,
+                    sources: turnSources,
+                    images: turnImages,
+                    detailedSummary: turnDetailedSummary,
+                    visualTitle: turnVisualTitle,
+                    generatedImage: turnGeneratedImage,
                 });
             }
 
             pendingEndCallRef.current = Boolean(data.endCall);
             setState("speaking");
             await playAiSpokenResponse(reply, replyLang);
+            if (pendingPopupId && popupKeptOpen) {
+                schedulePopupAutoClose(pendingPopupId, 12000);
+            }
             if (data.requiresLogin) {
                 openAuthModal?.();
             }
         } catch (err) {
             console.error("Live turn processing error:", err);
+            if (pendingPopupId) {
+                setTopicPopups((prev) => prev.filter((p) => p.id !== pendingPopupId));
+            }
             const fallbackLang = detectedLanguageRef.current || selectedLanguageRef.current;
             const fallbackReply = fallbackLang === "bn"
                 ? "দুঃখিত, একটু সমস্যা হয়েছে। অনুগ্রহ করে আবার বলুন।"
@@ -1305,6 +2379,9 @@ export function IndicaLiveAssistant({
                 ? "माफ़ कीजिए, नेटवर्क में थोड़ी दिक्कत आई। कृपया फिर से बोलिए।"
                 : "I missed that for a moment due to a network hiccup. Please go ahead and say it again.";
 
+            setLiveBrowseSteps([]);
+            setLiveBrowseSourcesPreview([]);
+            setLiveBrowseQueryLabel("");
             setCurrentAiText(fallbackReply);
             const withFallback = [...provisionalHistory, { role: "assistant", content: fallbackReply }];
             conversationHistoryRef.current = withFallback;
@@ -1312,7 +2389,7 @@ export function IndicaLiveAssistant({
             setState("speaking");
             await playAiSpokenResponse(fallbackReply, fallbackLang === "auto" ? "en" : fallbackLang);
         }
-    }, [saveLiveSessionTurn, saveBrainMemoryNotes, userMemory, playAiSpokenResponse, resetIdleTimer, openAuthModal]);
+    }, [saveLiveSessionTurn, saveBrainMemoryNotes, userMemory, playAiSpokenResponse, resetIdleTimer, openAuthModal, captureCameraFrame, captureScreenFrame, computeVocalToneSignal, dismissAllOpenPopups, clearPopupTimer, schedulePopupAutoClose]);
 
     // Build compact contextual vocabulary hint for server Whisper (improves accuracy across voices & Indian names)
     const buildSttContextHint = useCallback(() => {
@@ -1863,7 +2940,20 @@ export function IndicaLiveAssistant({
         let timer = null;
         if (isOpen && !isClosing) {
             initialPromptHandledRef.current = false;
+            isSplitStageRef.current = false;
+            setIsSplitStageActive(false);
+            mainStageTopicRef.current = "";
+            setMainStageTopic("");
+            setTopicPopups([]);
+            setDetectedMood("");
+            setDetectedMoodCue("");
+            setCameraPos(null);
+            setScreenPos(null);
+            setDraggingId(null);
             initAudioContext();
+            if (cameraEnabledRef.current) {
+                void startCameraStream(cameraFacingRef.current, false);
+            }
 
             if (initialPrompt && initialPrompt.trim() && !initialPromptHandledRef.current) {
                 initialPromptHandledRef.current = true;
@@ -1900,7 +2990,7 @@ export function IndicaLiveAssistant({
                     }, 360);
                 } else {
                     const openingLang = selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current;
-                    const openingLine = getTimeAwareOpening(openingLang);
+                    const openingLine = getTimeAwareOpening(openingLang, userMemoryRef.current?.userFirstName || "");
                     timer = setTimeout(() => {
                         isProcessingTurnRef.current = true;
                         setCurrentAiText(openingLine);
@@ -1936,8 +3026,12 @@ export function IndicaLiveAssistant({
                 micStreamRef.current.getTracks().forEach((track) => track.stop());
                 micStreamRef.current = null;
             }
+            stopCameraStream();
+            stopScreenShare();
+            closeMiniHud();
+            clearAllPopupTimers();
         };
-    }, [isOpen, isClosing, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer]);
+    }, [isOpen, isClosing, initialPrompt, initAudioContext, stopAiSpeech, stopVadCapture, resetIdleTimer, startCameraStream, stopCameraStream, stopScreenShare, closeMiniHud, clearAllPopupTimers]);
 
     const handleSelectLanguage = (code) => {
         setSelectedLanguage(code);
@@ -2008,12 +3102,12 @@ export function IndicaLiveAssistant({
         }
     };
 
-    const handleToggleMute = () => {
+    const handleToggleMute = useCallback(() => {
         initAudioContext();
         if (audioContextRef.current?.state === "suspended") {
             void audioContextRef.current.resume().catch(() => {});
         }
-        if (isMuted) {
+        if (isMutedRef.current) {
             setIsMuted(false);
             isProcessingTurnRef.current = false;
             setState("listening");
@@ -2039,7 +3133,139 @@ export function IndicaLiveAssistant({
             }
             setState("idle");
         }
-    };
+    }, [initAudioContext, resetIdleTimer, stopAiSpeech, stopVadCapture]);
+
+    const syncMiniHudDom = useCallback(() => {
+        const pipWin = pipWindowRef.current;
+        if (!pipWin || pipWin.closed) return;
+        const doc = pipWin.document;
+        const statusDot = doc.getElementById("indica-pip-dot");
+        const statusLabel = doc.getElementById("indica-pip-status");
+        const snippetEl = doc.getElementById("indica-pip-snippet");
+        const micBtn = doc.getElementById("indica-pip-mic");
+        const screenBtn = doc.getElementById("indica-pip-screen");
+
+        if (statusDot) {
+            statusDot.style.background = isMuted
+                ? "#9ca3af"
+                : state === "thinking"
+                ? "#d9532f"
+                : state === "speaking"
+                ? "#0f766e"
+                : "#16a34a";
+        }
+        if (statusLabel) {
+            const parts = [
+                isMuted ? "Paused" : state === "speaking" ? "Speaking" : state === "thinking" ? "Thinking" : "Listening",
+            ];
+            if (screenShareStatus === "active") parts.push("Screen Live");
+            if (cameraStatus === "active") parts.push("Vision");
+            if (detectedMood) parts.push(detectedMood);
+            statusLabel.textContent = parts.join(" · ");
+        }
+        if (snippetEl) {
+            const preview = currentUserText || currentAiText || "Speak anytime — Indica is right here.";
+            snippetEl.textContent = preview.slice(0, 120);
+        }
+        if (micBtn) {
+            micBtn.textContent = isMuted ? "Unmute Mic" : "Mute Mic";
+            micBtn.style.background = isMuted ? "#d9532f" : "#0b252a";
+        }
+        if (screenBtn) {
+            screenBtn.style.display = screenShareStatus === "active" ? "inline-flex" : "none";
+        }
+    }, [isMuted, state, screenShareStatus, cameraStatus, detectedMood, currentUserText, currentAiText]);
+
+    useEffect(() => {
+        syncMiniHudDom();
+    }, [syncMiniHudDom]);
+
+    const handleToggleMiniHud = useCallback(async () => {
+        if (isPipOpen || pipWindowRef.current) {
+            closeMiniHud();
+            return;
+        }
+        if (typeof window === "undefined" || !("documentPictureInPicture" in window)) return;
+        try {
+            const pipWin = await window.documentPictureInPicture.requestWindow({
+                width: 356,
+                height: 152,
+            });
+            pipWindowRef.current = pipWin;
+            setIsPipOpen(true);
+
+            const doc = pipWin.document;
+            doc.body.style.margin = "0";
+            doc.body.style.padding = "10px";
+            doc.body.style.background = "#faf9f5";
+            doc.body.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            doc.body.style.boxSizing = "border-box";
+
+            const card = doc.createElement("div");
+            card.style.cssText = "border:2px solid #0a0e12;border-radius:16px;background:#ffffff;padding:10px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px rgba(10,14,18,0.12);";
+
+            const topRow = doc.createElement("div");
+            topRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+            const brandWrap = doc.createElement("div");
+            brandWrap.style.cssText = "display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;color:#0b252a;";
+            const dot = doc.createElement("span");
+            dot.id = "indica-pip-dot";
+            dot.style.cssText = "width:8px;height:8px;border-radius:50%;background:#16a34a;display:inline-block;";
+            const brandTxt = doc.createElement("span");
+            brandTxt.textContent = "Indica";
+            const statusTxt = doc.createElement("span");
+            statusTxt.id = "indica-pip-status";
+            statusTxt.style.cssText = "font-size:11px;font-weight:600;color:#4b5563;";
+            brandWrap.append(dot, brandTxt, statusTxt);
+
+            const focusBtn = doc.createElement("button");
+            focusBtn.type = "button";
+            focusBtn.textContent = "Open App";
+            focusBtn.style.cssText = "border:1.5px solid #0a0e12;background:#f6f4ef;color:#0a0e12;border-radius:999px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;";
+            focusBtn.onclick = () => {
+                try {
+                    window.focus();
+                } catch {
+                    // ignore
+                }
+            };
+            topRow.append(brandWrap, focusBtn);
+
+            const snippet = doc.createElement("div");
+            snippet.id = "indica-pip-snippet";
+            snippet.style.cssText = "font-size:12px;line-height:1.4;color:#1f2937;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:32px;";
+
+            const btnRow = doc.createElement("div");
+            btnRow.style.cssText = "display:flex;align-items:center;gap:8px;";
+
+            const micBtn = doc.createElement("button");
+            micBtn.id = "indica-pip-mic";
+            micBtn.type = "button";
+            micBtn.style.cssText = "border:none;background:#0b252a;color:#ffffff;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:700;cursor:pointer;";
+            micBtn.onclick = () => handleToggleMute();
+
+            const screenBtn = doc.createElement("button");
+            screenBtn.id = "indica-pip-screen";
+            screenBtn.type = "button";
+            screenBtn.textContent = "Stop Screen";
+            screenBtn.style.cssText = "border:1px solid #fecaca;background:#fdf2f2;color:#dc2626;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer;";
+            screenBtn.onclick = () => stopScreenShare();
+
+            btnRow.append(micBtn, screenBtn);
+            card.append(topRow, snippet, btnRow);
+            doc.body.appendChild(card);
+
+            pipWin.addEventListener("pagehide", () => {
+                pipWindowRef.current = null;
+                setIsPipOpen(false);
+            });
+
+            syncMiniHudDom();
+        } catch (err) {
+            console.warn("Mini HUD PiP notice:", err);
+        }
+    }, [isPipOpen, closeMiniHud, handleToggleMute, stopScreenShare, syncMiniHudDom]);
 
     if (!isOpen && !isClosing) return null;
 
@@ -2061,11 +3287,17 @@ export function IndicaLiveAssistant({
 
     if (state === "thinking") {
         if (activeLangCode === "bn") {
-            heroSubtitle = "উত্তর তৈরি হচ্ছে... একটু অপেক্ষা করুন।";
+            heroSubtitle = cameraStatus === "active"
+                ? "দৃশ্য ও তথ্য বিশ্লেষণ করা হচ্ছে... একটু অপেক্ষা করুন।"
+                : "তথ্য খোঁজা ও উত্তর তৈরি হচ্ছে... একটু অপেক্ষা করুন।";
         } else if (activeLangCode === "hi") {
-            heroSubtitle = "जवाब तैयार हो रहा है... बस एक पल।";
+            heroSubtitle = cameraStatus === "active"
+                ? "कैमरा और जानकारी देखी जा रही है... बस एक पल।"
+                : "ब्राउज़ करके सटीक जवाब तैयार हो रहा है... बस एक पल।";
         } else {
-            heroSubtitle = "Formulating a thoughtful voice response for you...";
+            heroSubtitle = cameraStatus === "active"
+                ? "Inspecting live vision & browsing details for you..."
+                : "Browsing live sources & formulating your response...";
         }
     } else if (state === "speaking") {
         if (activeLangCode === "bn") {
@@ -2124,6 +3356,33 @@ export function IndicaLiveAssistant({
                     <span className="indica-agent-name">{activeStateLabel}</span>
                     <span className="indica-agent-sep">•</span>
                     <span className="indica-agent-lang">{activeVoiceLabel}</span>
+                    {cameraStatus === "active" && (
+                        <>
+                            <span className="indica-agent-sep">•</span>
+                            <span className="indica-vision-pill-tag">
+                                <Eye size={11} />
+                                <span>{cameraFacingMode === "environment" ? "Back Cam" : "Vision ON"}</span>
+                            </span>
+                        </>
+                    )}
+                    {screenShareStatus === "active" && (
+                        <>
+                            <span className="indica-agent-sep">•</span>
+                            <span className="indica-vision-pill-tag is-screen">
+                                <MonitorUp size={11} />
+                                <span>Screen Live</span>
+                            </span>
+                        </>
+                    )}
+                    {detectedMood && (
+                        <>
+                            <span className="indica-agent-sep">•</span>
+                            <span className="indica-vision-pill-tag is-mood" title={detectedMoodCue || `Detected mood: ${detectedMood}`}>
+                                <Heart size={10} />
+                                <span>{detectedMood}</span>
+                            </span>
+                        </>
+                    )}
                 </div>
 
                 {/* Top-Right Controls */}
@@ -2184,43 +3443,187 @@ export function IndicaLiveAssistant({
                 </div>
             </header>
 
-            {/* CENTER STAGE */}
-            <main className="indica-live-aesthetic-center">
-                <IndicaAcousticVisualizer
-                    state={state}
-                    isMuted={isMuted}
-                    onOrbClick={handleOrbClick}
-                    orbAnchorRef={orbAnchorRef}
-                />
-
-                {/* Mobile-only Status Badge (Never duplicates the desktop header pill!) */}
-                <div className="indica-live-center-status-badge mobile-only-pill">
-                    <span className={`indica-agent-dot ${isMuted || state === "idle" ? "paused" : state === "thinking" ? "thinking" : ""}`} />
-                    <span className="status-badge-lang">{activeVoiceLabel}</span>
-                    <span className="status-badge-sep">•</span>
-                    <span className="status-badge-state">{activeStateLabel}</span>
-                </div>
-
-                {/* TYPOGRAPHY HEADINGS */}
-                <div className="indica-live-text-stack">
-                    <h2 className="indica-live-hero-title">
-                        {state === "speaking" ? (
-                            <>Indica is <span className="editorial-serif-italic">Speaking</span></>
-                        ) : state === "thinking" ? (
-                            <>Indica is <span className="editorial-serif-italic">Reasoning...</span></>
-                        ) : isMuted || state === "idle" ? (
-                            <>Microphone <span className="editorial-serif-italic">Paused</span></>
-                        ) : (
-                            <>Indica is <span className="editorial-serif-italic">Listening...</span></>
+            {/* CENTER STAGE (Centered initially, slides to Left Orb + Right Half Chat Box on big details) */}
+            <main className={`indica-live-aesthetic-center ${isSplitStageActive && showTranscript ? "is-split-stage" : ""}`}>
+                {/* Unified Non-Overlapping Media Dock (Camera Vision + Screen Share side-by-side) */}
+                {((cameraStatus === "active" || cameraStatus === "requesting" || cameraStatus === "denied") || screenShareStatus === "active") && (
+                    <div className={`indica-live-media-dock ${isSplitStageActive && showTranscript ? "is-split-media" : ""}`}>
+                        {/* Live Camera Vision PiP Viewport (Draggable anywhere) */}
+                        {(cameraStatus === "active" || cameraStatus === "requesting" || cameraStatus === "denied") && (
+                            <div
+                                ref={cameraPipRef}
+                                className={`indica-live-camera-pip ${cameraExpanded ? "is-expanded" : ""} ${cameraStatus === "denied" ? "is-denied" : ""} ${cameraPos ? "is-floating-free" : ""} ${draggingId === "camera" ? "is-dragging" : ""}`}
+                                style={cameraPos ? { left: `${cameraPos.x}px`, top: `${cameraPos.y}px` } : undefined}
+                                onPointerDown={(e) => beginFloatingDrag(e, "camera", cameraPipRef.current, setCameraPos)}
+                                title="Drag to move camera window anywhere"
+                            >
+                                {cameraStatus === "active" ? (
+                                    <>
+                                        <video
+                                            ref={cameraVideoRef}
+                                            autoPlay
+                                            playsInline
+                                            muted
+                                            className={`indica-live-camera-video ${cameraFacingMode === "user" ? "is-mirrored" : ""}`}
+                                        />
+                                        <div className="indica-live-camera-overlay-top">
+                                            <span className="indica-cam-badge">
+                                                <span className="indica-cam-live-dot" />
+                                                <span>{cameraFacingMode === "environment" ? "BACK" : "FRONT"}</span>
+                                            </span>
+                                            <div className="indica-cam-actions">
+                                                <button
+                                                    type="button"
+                                                    className="indica-cam-mini-btn"
+                                                    onClick={handleFlipCamera}
+                                                    title={cameraFacingMode === "user" ? "Switch to Back Camera" : "Switch to Front Camera"}
+                                                    aria-label="Switch Front or Back Camera"
+                                                >
+                                                    <SwitchCamera size={13} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="indica-cam-mini-btn"
+                                                    onClick={() => setCameraExpanded((prev) => !prev)}
+                                                    title={cameraExpanded ? "Shrink camera preview" : "Expand camera preview"}
+                                                    aria-label={cameraExpanded ? "Shrink camera preview" : "Expand camera preview"}
+                                                >
+                                                    {cameraExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="indica-cam-mini-btn"
+                                                    onClick={handleToggleCamera}
+                                                    title="Turn off camera"
+                                                    aria-label="Turn off camera"
+                                                >
+                                                    <X size={13} />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : cameraStatus === "requesting" ? (
+                                    <div className="indica-live-camera-placeholder">
+                                        <Eye size={18} />
+                                        <span>Starting Camera Vision...</span>
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="indica-live-camera-placeholder is-retry"
+                                        onClick={handleToggleCamera}
+                                        title="Allow camera permission in browser settings and click to retry"
+                                    >
+                                        <VideoOff size={16} />
+                                        <span>Allow Camera Vision</span>
+                                    </button>
+                                )}
+                            </div>
                         )}
-                    </h2>
-                    <p className="indica-live-hero-subtitle">{heroSubtitle}</p>
+
+                        {/* Live Screen Share PiP Viewport (Code & UI Debugging, draggable anywhere) */}
+                        {screenShareStatus === "active" && (
+                            <div
+                                ref={screenPipRef}
+                                className={`indica-live-screen-pip ${screenExpanded ? "is-expanded" : ""} ${screenPos ? "is-floating-free" : ""} ${draggingId === "screen" ? "is-dragging" : ""}`}
+                                style={screenPos ? { left: `${screenPos.x}px`, top: `${screenPos.y}px` } : undefined}
+                                onPointerDown={(e) => beginFloatingDrag(e, "screen", screenPipRef.current, setScreenPos)}
+                                title="Drag to move screen share window anywhere"
+                            >
+                                <video
+                                    ref={screenVideoRef}
+                                    autoPlay
+                                    playsInline
+                                    muted
+                                    className="indica-live-camera-video is-screen-fit"
+                                />
+                                <div className="indica-live-camera-overlay-top">
+                                    <span className="indica-cam-badge is-screen">
+                                        <span className="indica-cam-live-dot" />
+                                        <span>SCREEN</span>
+                                    </span>
+                                    <div className="indica-cam-actions">
+                                        <button
+                                            type="button"
+                                            className="indica-cam-mini-btn"
+                                            onClick={() => setScreenExpanded((prev) => !prev)}
+                                            title={screenExpanded ? "Shrink screen preview" : "Expand screen preview"}
+                                            aria-label={screenExpanded ? "Shrink screen preview" : "Expand screen preview"}
+                                        >
+                                            {screenExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="indica-cam-mini-btn"
+                                            onClick={stopScreenShare}
+                                            title="Stop screen sharing"
+                                            aria-label="Stop screen sharing"
+                                        >
+                                            <X size={13} />
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                <div className="indica-live-orb-stage-col">
+                    <IndicaAcousticVisualizer
+                        state={state}
+                        isMuted={isMuted}
+                        onOrbClick={handleOrbClick}
+                        orbAnchorRef={orbAnchorRef}
+                    />
+
+                    {/* Mobile-only Status Badge (Never duplicates the desktop header pill!) */}
+                    <div className="indica-live-center-status-badge mobile-only-pill">
+                        <span className={`indica-agent-dot ${isMuted || state === "idle" ? "paused" : state === "thinking" ? "thinking" : ""}`} />
+                        <span className="status-badge-lang">{activeVoiceLabel}</span>
+                        <span className="status-badge-sep">•</span>
+                        <span className="status-badge-state">{activeStateLabel}</span>
+                    </div>
+
+                    {/* TYPOGRAPHY HEADINGS */}
+                    <div className="indica-live-text-stack">
+                        <h2 className="indica-live-hero-title">
+                            {state === "speaking" ? (
+                                <>Indica is <span className="editorial-serif-italic">Speaking</span></>
+                            ) : state === "thinking" ? (
+                                <>Indica is <span className="editorial-serif-italic">Reasoning...</span></>
+                            ) : isMuted || state === "idle" ? (
+                                <>Microphone <span className="editorial-serif-italic">Paused</span></>
+                            ) : (
+                                <>Indica is <span className="editorial-serif-italic">Listening...</span></>
+                            )}
+                        </h2>
+                        <p className="indica-live-hero-subtitle">{heroSubtitle}</p>
+                    </div>
                 </div>
 
                 {/* LIVE CONVERSATION STREAM IN POLISHED EDITORIAL GLASS CARD */}
                 {showTranscript && (
-                    <div className="indica-live-dialogue-wrapper">
+                    <div className={`indica-live-dialogue-wrapper ${isSplitStageActive ? "is-split-panel" : ""}`}>
                         <div className="indica-live-dialogue-card">
+                            {isSplitStageActive && (
+                                <div className="indica-split-panel-header">
+                                    <div className="indica-split-panel-title">
+                                        <Sparkles size={13} />
+                                        <span>{mainStageTopic || "Live Research & Conversation"}</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="indica-split-collapse-btn"
+                                        onClick={() => {
+                                            isSplitStageRef.current = false;
+                                            setIsSplitStageActive(false);
+                                        }}
+                                        title="Return to centered view"
+                                    >
+                                        Center View
+                                    </button>
+                                </div>
+                            )}
                             <div ref={chatScrollRef} className="indica-live-dialogue-stream">
                                 {!hasDialogueContent && state !== "thinking" ? (
                                     <div className="indica-dialogue-empty-hint">
@@ -2233,49 +3636,112 @@ export function IndicaLiveAssistant({
                                     </div>
                                 ) : (
                                     <>
-                                        {conversationHistory.map((turn, idx) => (
-                                            <React.Fragment key={`hist-${idx}`}>
-                                                <div className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}>
-                                                    <div className="turn-header">
-                                                        <span className="turn-author">
-                                                            {turn.role === "user" ? "You" : "Indica"}
-                                                        </span>
-                                                    </div>
-                                                    <div className="turn-bubble">{turn.content}</div>
-                                                </div>
-                                                {turn.role === "assistant" && idx === latestAssistantTurnIndex && (isLinkRequest || liveSearchSources.length > 0) && (
-                                                    <div className="indica-live-related-links" aria-label="Related links">
-                                                        <div className="indica-live-related-links-title">Related links</div>
-                                                        {liveSearchSources.length > 0 ? (
-                                                            <div className="indica-live-related-links-list">
-                                                                {liveSearchSources.map((source, linkIndex) => {
-                                                                    let domain = "";
-                                                                    try {
-                                                                        domain = new URL(source.url).hostname.replace(/^www\./, "");
-                                                                    } catch {
-                                                                        domain = source.publisher || "Web source";
-                                                                    }
-                                                                    return (
-                                                                        <a
-                                                                            key={`${source.url}-${linkIndex}`}
-                                                                            href={source.url}
-                                                                            target="_blank"
-                                                                            rel="noopener noreferrer"
-                                                                            className="indica-live-related-link"
-                                                                        >
-                                                                            <span>{source.title || domain}</span>
-                                                                            <small>{domain}</small>
-                                                                        </a>
-                                                                    );
-                                                                })}
+                                        {conversationHistory.map((turn, idx) => {
+                                            const turnSources = Array.isArray(turn.sources) && turn.sources.length > 0
+                                                ? turn.sources
+                                                : (idx === latestAssistantTurnIndex ? liveSearchSources : []);
+                                            const turnTrace = Array.isArray(turn.browseTrace) ? turn.browseTrace : [];
+                                            const isTraceExpanded = Boolean(expandedTraceTurns[idx]);
+                                            return (
+                                                <React.Fragment key={`hist-${idx}`}>
+                                                    <div className={`indica-dialogue-turn ${turn.role === "user" ? "turn-user" : "turn-assistant"}`}>
+                                                        <div className="turn-header">
+                                                            <span className="turn-author">
+                                                                {turn.role === "user" ? "You" : "Indica"}
+                                                            </span>
+                                                            {turn.role === "assistant" && turn.usedVision && (
+                                                                <span className="indica-turn-meta-tag">
+                                                                    <Eye size={10} />
+                                                                    <span>Vision</span>
+                                                                </span>
+                                                            )}
+                                                            {turn.role === "assistant" && turn.usedScreenShare && (
+                                                                <span className="indica-turn-meta-tag is-screen">
+                                                                    <MonitorUp size={10} />
+                                                                    <span>Screen</span>
+                                                                </span>
+                                                            )}
+                                                            {turn.role === "assistant" && turn.recalledSessionsCount > 0 && (
+                                                                <span className="indica-turn-meta-tag is-memory" title={`Recalled ${turn.recalledSessionsCount} past conversation(s)`}>
+                                                                    <Brain size={10} />
+                                                                    <span>Memory</span>
+                                                                </span>
+                                                            )}
+                                                            {turn.role === "assistant" && turn.detectedEmotion && (
+                                                                <span className="indica-turn-meta-tag is-mood" title={turn.emotionCue || turn.detectedEmotion}>
+                                                                    <Heart size={10} />
+                                                                    <span>{turn.detectedEmotion}</span>
+                                                                </span>
+                                                            )}
+                                                            {turn.role === "assistant" && turn.browsedQuery && (
+                                                                <span className="indica-turn-meta-tag is-browse" title={`Browsed: ${turn.browsedQuery}`}>
+                                                                    <Globe size={10} />
+                                                                    <span>Browsed</span>
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        {turn.role === "assistant" && turnTrace.length > 0 && (
+                                                            <div className="indica-trace-accordion">
+                                                                <button
+                                                                    type="button"
+                                                                    className="indica-trace-toggle-btn"
+                                                                    onClick={() => setExpandedTraceTurns((prev) => ({
+                                                                        ...prev,
+                                                                        [idx]: !prev[idx],
+                                                                    }))}
+                                                                >
+                                                                    <Search size={11} />
+                                                                    <span>
+                                                                        {turn.browsedQuery
+                                                                            ? `Browsed "${turn.browsedQuery}"${turnSources.length ? ` · ${turnSources.length} sites` : ""}`
+                                                                            : `Activity (${turnTrace.length} steps)`}
+                                                                    </span>
+                                                                    <ChevronDown size={12} className={isTraceExpanded ? "rotate-180 transition-transform" : "transition-transform"} />
+                                                                </button>
+
+                                                                {isTraceExpanded && (
+                                                                    <div className="indica-trace-drawer">
+                                                                        <div className="indica-activity-steps">
+                                                                            {turnTrace.map((step) => (
+                                                                                <div key={step.id} className={`indica-activity-step is-${step.status}`}>
+                                                                                    <span className="indica-step-icon">
+                                                                                        <Check size={11} />
+                                                                                    </span>
+                                                                                    <div className="indica-step-copy">
+                                                                                        <span>{step.label}</span>
+                                                                                        {step.detail && <small>{step.detail}</small>}
+                                                                                    </div>
+                                                                                </div>
+                                                                            ))}
+                                                                        </div>
+                                                                        <BrowseSiteChips sources={turnSources} />
+                                                                    </div>
+                                                                )}
                                                             </div>
-                                                        ) : (
-                                                            <p className="indica-live-related-links-empty">I couldn’t verify a matching link right now.</p>
                                                         )}
+
+                                                        <div className="turn-bubble">{turn.content}</div>
                                                     </div>
-                                                )}
-                                            </React.Fragment>
-                                        ))}
+
+                                                    {turn.role === "assistant" && (
+                                                        <LiveRichAttachments
+                                                            turn={{
+                                                                ...turn,
+                                                                sources: turnSources,
+                                                            }}
+                                                            onOpenLightbox={setLightboxImage}
+                                                        />
+                                                    )}
+                                                    {turn.role === "assistant" && idx === latestAssistantTurnIndex && isLinkRequest && turnSources.length === 0 && (
+                                                        <div className="indica-live-related-links" aria-label="Related links">
+                                                            <div className="indica-live-related-links-title">Related links</div>
+                                                            <p className="indica-live-related-links-empty">I couldn’t verify a matching link right now.</p>
+                                                        </div>
+                                                    )}
+                                                </React.Fragment>
+                                            );
+                                        })}
 
                                         {/* Live streaming speech capture with instant Send button */}
                                         {state === "listening" && currentUserText && (
@@ -2299,20 +3765,61 @@ export function IndicaLiveAssistant({
                                             </div>
                                         )}
 
-                                        {/* Live reasoning progress bubble */}
+                                        {/* Live Gemini-style Reasoning & Browsing Activity Card */}
                                         {state === "thinking" && (
                                             <div className="indica-dialogue-turn turn-assistant is-active-turn">
                                                 <div className="turn-header">
                                                     <span className="turn-author">Indica</span>
                                                     <span className="live-streaming-indicator">
-                                                        <span className="streaming-dot" /> Thinking...
+                                                        <span className="streaming-dot" />
+                                                        {liveBrowseQueryLabel ? "Browsing Web..." : "Thinking..."}
                                                     </span>
                                                 </div>
-                                                <div className="turn-bubble thinking-dots-bubble">
-                                                    <span className="thinking-dot" />
-                                                    <span className="thinking-dot" />
-                                                    <span className="thinking-dot" />
-                                                </div>
+                                                {liveBrowseSteps.length > 0 || liveBrowseSourcesPreview.length > 0 ? (
+                                                    <div className="indica-live-activity-card">
+                                                        <div className="indica-live-activity-head">
+                                                            <Globe size={13} className="indica-activity-spin-globe" />
+                                                            <span>
+                                                                {liveBrowseQueryLabel
+                                                                    ? `Researching: ${liveBrowseQueryLabel}`
+                                                                    : "Working in background..."}
+                                                            </span>
+                                                        </div>
+                                                        {liveBrowseSteps.length > 0 && (
+                                                            <div className="indica-activity-steps">
+                                                                {liveBrowseSteps.map((step) => (
+                                                                    <div key={step.id} className={`indica-activity-step is-${step.status}`}>
+                                                                        <span className="indica-step-icon">
+                                                                            {step.status === "running" ? (
+                                                                                <Loader2 size={11} className="spin" />
+                                                                            ) : (
+                                                                                <Check size={11} />
+                                                                            )}
+                                                                        </span>
+                                                                        <div className="indica-step-copy">
+                                                                            <span>{step.label}</span>
+                                                                            {step.detail && <small>{step.detail}</small>}
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                        {liveBrowseSourcesPreview.length > 0 && (
+                                                            <div className="indica-live-browsing-sites">
+                                                                <div className="indica-browsing-sites-label">
+                                                                    Reading {liveBrowseSourcesPreview.length} live websites
+                                                                </div>
+                                                                <BrowseSiteChips sources={liveBrowseSourcesPreview} />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div className="turn-bubble thinking-dots-bubble">
+                                                        <span className="thinking-dot" />
+                                                        <span className="thinking-dot" />
+                                                        <span className="thinking-dot" />
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                     </>
@@ -2344,6 +3851,24 @@ export function IndicaLiveAssistant({
 
             {/* BOTTOM FLOATING CONTROLS DOCK */}
             <footer className="indica-live-aesthetic-footer">
+                {pastedScreenFrame && (
+                    <div className="indica-pasted-shot-chip" role="status">
+                        <img src={pastedScreenFrame.dataUrl} alt="Pasted screenshot" />
+                        <div className="indica-pasted-shot-copy">
+                            <strong>Screenshot attached</strong>
+                            <small>Speak your question now</small>
+                        </div>
+                        <button
+                            type="button"
+                            className="indica-pasted-shot-close"
+                            onClick={() => setPastedScreenFrame(null)}
+                            aria-label="Remove screenshot"
+                        >
+                            <X size={13} />
+                        </button>
+                    </div>
+                )}
+
                 <div className="indica-live-floating-dock">
                     <button
                         type="button"
@@ -2365,6 +3890,67 @@ export function IndicaLiveAssistant({
 
                     <button
                         type="button"
+                        className={`indica-live-dock-btn ${cameraStatus === "active" ? "active" : ""}`}
+                        onClick={handleToggleCamera}
+                        title={cameraStatus === "active" ? "Turn off camera vision" : "Turn on camera vision"}
+                        aria-label={cameraStatus === "active" ? "Turn off camera vision" : "Turn on camera vision"}
+                    >
+                        {cameraStatus === "active" ? <Video size={18} /> : <VideoOff size={18} />}
+                    </button>
+
+                    {(cameraStatus === "active" || hasMultipleCameras || isMobileLiveBrowser()) && (
+                        <button
+                            type="button"
+                            className="indica-live-dock-btn"
+                            onClick={handleFlipCamera}
+                            title={cameraFacingMode === "user" ? "Switch to Back Camera" : "Switch to Front Camera"}
+                            aria-label="Flip Front or Back Camera"
+                        >
+                            <SwitchCamera size={18} />
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        className={`indica-live-dock-btn ${screenShareStatus === "active" ? "active is-screen-active" : ""}`}
+                        onClick={handleToggleScreenShare}
+                        title={
+                            screenShareStatus === "unsupported"
+                                ? "Screen sharing is not supported on this browser"
+                                : screenShareStatus === "active"
+                                ? "Stop screen sharing"
+                                : "Share PC screen for live code & error debugging"
+                        }
+                        aria-label={screenShareStatus === "active" ? "Stop screen sharing" : "Share PC screen"}
+                        disabled={screenShareStatus === "unsupported"}
+                    >
+                        {screenShareStatus === "active" ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`indica-live-dock-btn ${pastedScreenFrame ? "active is-screen-active" : ""}`}
+                        onClick={handlePasteScreenshotClick}
+                        title={pastedScreenFrame ? "Remove pasted screenshot" : "Paste screenshot (Ctrl+V) with zero browser bar"}
+                        aria-label="Paste screenshot from clipboard"
+                    >
+                        <ClipboardPaste size={17} />
+                    </button>
+
+                    {pipSupported && (
+                        <button
+                            type="button"
+                            className={`indica-live-dock-btn ${isPipOpen ? "active is-screen-active" : ""}`}
+                            onClick={handleToggleMiniHud}
+                            title={isPipOpen ? "Close floating Indica Mini HUD" : "Pop out floating Indica Mini HUD above other apps"}
+                            aria-label="Toggle floating Indica Mini HUD"
+                        >
+                            <PictureInPicture2 size={17} />
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
                         className="indica-live-dock-btn end-call"
                         onClick={async () => {
                             if (isEndingCallRef.current) return;
@@ -2373,6 +3959,9 @@ export function IndicaLiveAssistant({
                             sessionTokenRef.current += 1;
                             stopAiSpeech();
                             stopVadCapture();
+                            stopCameraStream();
+                            stopScreenShare();
+                            closeMiniHud();
                             setState("idle");
                             await playCallHangupSound();
                             (onReturnToChat || onClose)?.(liveSessionIdRef.current);
@@ -2383,6 +3972,165 @@ export function IndicaLiveAssistant({
                     </button>
                 </div>
             </footer>
+
+            {topicPopups.length > 0 && (
+                <div className="indica-live-popup-layer" aria-label="Separate topic detail windows">
+                    {topicPopups.map((popup) => (
+                        <section
+                            key={popup.id}
+                            className={`indica-topic-popup-card ${popup.isClosing ? "is-closing" : ""} ${popup.pos ? "is-floating-free" : ""} ${draggingId === popup.id ? "is-dragging" : ""}`}
+                            style={{
+                                zIndex: 140 + (popup.zOrder || 1),
+                                "--popup-offset": popup.offsetStep || 0,
+                                ...(popup.pos ? { left: `${popup.pos.x}px`, top: `${popup.pos.y}px`, transform: "none" } : {}),
+                            }}
+                            onMouseDown={() => focusTopicPopup(popup.id)}
+                            onMouseEnter={() => {
+                                if (popup.status === "done") pausePopupAutoClose(popup.id);
+                            }}
+                            onMouseLeave={() => {
+                                if (popup.status === "done" && !popup.isClosing && draggingId !== popup.id) {
+                                    schedulePopupAutoClose(popup.id, 6500);
+                                }
+                            }}
+                            aria-label={popup.title || "Topic Details"}
+                        >
+                            <header
+                                className="indica-topic-popup-header is-drag-handle"
+                                onPointerDown={(e) => {
+                                    focusTopicPopup(popup.id);
+                                    if (popup.status === "done") pausePopupAutoClose(popup.id);
+                                    const cardEl = e.currentTarget.closest(".indica-topic-popup-card");
+                                    beginFloatingDrag(
+                                        e,
+                                        popup.id,
+                                        cardEl,
+                                        (nextPos) => {
+                                            setTopicPopups((prev) =>
+                                                prev.map((p) => (p.id === popup.id ? { ...p, pos: nextPos } : p))
+                                            );
+                                        },
+                                        () => {
+                                            if (popup.status === "done") {
+                                                schedulePopupAutoClose(popup.id, 9000);
+                                            }
+                                        }
+                                    );
+                                }}
+                                title="Drag to move popup anywhere"
+                            >
+                                <div className="indica-topic-popup-title-wrap">
+                                    <span className="indica-topic-popup-dot" />
+                                    <h3>{popup.title || "Topic Details"}</h3>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="indica-topic-popup-close"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        closeTopicPopup(popup.id);
+                                    }}
+                                    title="Close popup"
+                                    aria-label="Close popup"
+                                >
+                                    <X size={15} />
+                                </button>
+                            </header>
+
+                            <div className="indica-topic-popup-body">
+                                <div className="indica-topic-popup-question">
+                                    <strong>You asked:</strong> {popup.userText}
+                                </div>
+
+                                {popup.status === "thinking" ? (
+                                    <div className="indica-live-activity-card is-in-popup">
+                                        <div className="indica-live-activity-head">
+                                            <Globe size={13} className="indica-activity-spin-globe" />
+                                            <span>
+                                                {popup.browsedQuery
+                                                    ? `Researching: ${popup.browsedQuery}`
+                                                    : "Working in background..."}
+                                            </span>
+                                        </div>
+                                        {Array.isArray(popup.browseSteps) && popup.browseSteps.length > 0 && (
+                                            <div className="indica-activity-steps">
+                                                {popup.browseSteps.map((step) => (
+                                                    <div key={step.id} className={`indica-activity-step is-${step.status}`}>
+                                                        <span className="indica-step-icon">
+                                                            {step.status === "running" ? (
+                                                                <Loader2 size={11} className="spin" />
+                                                            ) : (
+                                                                <Check size={11} />
+                                                            )}
+                                                        </span>
+                                                        <div className="indica-step-copy">
+                                                            <span>{step.label}</span>
+                                                            {step.detail && <small>{step.detail}</small>}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        <BrowseSiteChips sources={popup.browseSourcesPreview} />
+                                    </div>
+                                ) : (
+                                    <>
+                                        {popup.reply && (
+                                            <div className="indica-topic-popup-reply">{popup.reply}</div>
+                                        )}
+                                        <LiveRichAttachments
+                                            turn={popup}
+                                            onOpenLightbox={setLightboxImage}
+                                        />
+                                    </>
+                                )}
+                            </div>
+                            {popup.status === "done" && popup.autoCloseMs > 0 && !popup.isClosing && (
+                                <div
+                                    key={`timer-${popup.id}-${popup.autoCloseMs}`}
+                                    className="indica-topic-popup-timer-bar"
+                                    style={{ animationDuration: `${popup.autoCloseMs}ms` }}
+                                />
+                            )}
+                        </section>
+                    ))}
+                </div>
+            )}
+
+            {lightboxImage && (
+                <div className="indica-live-lightbox" onClick={() => setLightboxImage(null)}>
+                    <div className="indica-live-lightbox-card" onClick={(e) => e.stopPropagation()}>
+                        <button
+                            type="button"
+                            className="indica-live-lightbox-close"
+                            onClick={() => setLightboxImage(null)}
+                            aria-label="Close image preview"
+                        >
+                            <X size={16} />
+                        </button>
+                        <div className="indica-live-lightbox-media">
+                            <img src={lightboxImage.url} alt={lightboxImage.alt || "Visual preview"} />
+                        </div>
+                        <div className="indica-live-lightbox-meta">
+                            <div>
+                                <strong>{lightboxImage.alt || "Verified Visual"}</strong>
+                                {lightboxImage.attribution && <small>{lightboxImage.attribution}</small>}
+                            </div>
+                            {lightboxImage.sourceUrl && (
+                                <a
+                                    href={lightboxImage.sourceUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="indica-live-lightbox-link"
+                                >
+                                    <span>Source</span>
+                                    <ExternalLink size={13} />
+                                </a>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

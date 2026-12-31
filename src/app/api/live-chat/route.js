@@ -3,6 +3,7 @@ import { analyzeLanguageSignals, cleanVoiceTranscript, detectLanguage, languageB
 import { TavilySearchProvider } from "@/lib/search/providers";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { getAuthenticatedUser } from "@/lib/server-auth";
+import { getUserHistory } from "@/lib/server-history-store";
 import {
     buildLiveBrainSystemPrompt,
     buildWorkingMemoryContext,
@@ -12,6 +13,7 @@ import {
     getBirthdayContext,
     mergeMemoryNotes,
     parseCognitiveBrainOutput,
+    retrieveRelevantPastConversations,
 } from "@/lib/live-brain";
 
 function getFarewellFallback(langCode = "en") {
@@ -73,7 +75,332 @@ const CASUAL_OR_IDENTITY_QUERY = /^(?:(?:hello|hi|hey|hallo|namaste|namaskar|kem
 // Indicators that genuinely require real-time web grounding (English, Hindi, Bengali + Romanized Hinglish/Banglish)
 const REALTIME_SEARCH_INDICATORS = /(?:\b(?:weather|temperature|forecast|score|match|vs|stock|sensex|nifty|gold\s+price|gold\s+rate|silver\s+price|petrol|diesel|breaking\s+news|today's\s+news|latest\s+news|current\s+price|exchange\s+rate|cricket|ipl|election|who\s+won|president\s+of|prime\s+minister\s+of|chief\s+minister|mausam|taaza\s+khabar|aaj\s+ka\s+mausam|aaj\s+ki\s+khabar|sona\s+ka\s+bhav|ajker\s+weather|ajker\s+khobor|abohawa|sonar\s+dam|train\s+status|live\s+score|bitcoin|crypto)\b)|(?:আবহাওয়া|আবহাওয়া|তাপমাত্রা|আজকের\s+খবর|সোনার\s+দাম|বর্তমান\s+প্রধানমন্ত্রী|বর্তমান\s+রাষ্ট্রপতি|আজকের\s+আবহাওয়া)|(?:मौसम|तापमान|आज\s+की\s+ताज़ा\s+खबर|ताज़ा\s+खबर|सोने\s+का\s+भाव|पेट्रोल\s+का\s+दाम|वर्तमान\s+प्रधानमंत्री|वर्तमान\s+राष्ट्रपति|लाइव\s+स्कोर)/i;
 const LINK_REQUEST_INDICATORS = /\b(?:link|url|website|web\s+site|site|page|login|log\s*in|sign\s*in|portal|student\s+portal|admission\s+form|official\s+site)\b|(?:লিংক|ওয়েবসাইট|ওয়েবসাইট|লগইন|পোর্টাল|लिंक|वेबसाइट|लॉगइन|लॉग\s*इन|पोर्टल|प्रवेश\s*फॉर्म)/i;
+const VISUAL_PIC_REQUEST_INDICATORS = /\b(?:pic|pics|picture|pictures|photo|photos|image|images|visual|visuals|diagram|screenshot|wallpaper|look\s+like|how\s+does\s+.+\s+look|dikhao|dikha|dekhao|chobi|tasveer|photo\s+batao|pic\s+batao)\b|(?:फोटो|तस्वीर|तस्वीरें|चित्र|दिखाओ|दिखा|ছবি|দেখাও)/i;
+const DETAIL_BROWSE_INDICATORS = /\b(?:detail|details|detailed|in\s+detail|deep\s+dive|full\s+info|full\s+information|specification|specs|features|price|cost|review|history|explain\s+properly|browse|search\s+the\s+web|search\s+online|vistaar|poora\s+batao|pura\s+batao|bistarit|bistare|sb\s+batao|sab\s+batao)\b|(?:विस्तार|डिटेल|पूरी\s+जानकारी|कीमत|বিস্তারিত|সম্পূর্ণ\s+তথ্য|দাম)/i;
+const AI_IMAGE_GEN_INDICATORS = /\b(?:generate|create|draw|paint|sketch|design|make\s+(?:a|an|me)?|bana\s*do|banao|banado|tairi\s+koro|enko)\b[\w\s]{0,35}\b(?:image|picture|pic|photo|artwork|art|painting|portrait|logo|illustration|wallpaper|cartoon|sketch|tasveer|chobi)\b/i;
+const CAMERA_VISION_QUERY_INDICATORS = /\b(?:see|seeing|look|looking|watch|watching|camera|front\s+cam|back\s+cam|holding|in\s+my\s+hand|behind\s+me|background|room|wall|outfit|shirt|glasses|face|smile|read\s+this|what\s+is\s+this|what'?s\s+this|identify|ye\s+kya|yeh\s+kya|kaisa\s+lag|dakh\s+pa|dekh\s+pa|dekhte\s+pa|amar\s+pichone|haath\s+me|mere\s+peeche|samne\s+kya)\b|(?:कैमरा|दिख\s*रहा|हाथ\s*में|पीछे|पढ़ो|क्या\s+है|ক্যামেরা|দেখতে\s+পাচ্ছ|হাতে|পেছনে|পড়ো|এটা\s+কী)/i;
 const HALDIA_INSTITUTE_QUERY = /\b(?:hit\s+(?:haldia|student|login|log\s*in|portal|college|institute|website|link)|haldia\s+hit|haldia(?:\s+institute(?:\s+of)?(?:\s+technology)?)?|hithaldia(?:\.ac\.in)?)\b/i;
+
+function parseCameraDataUrl(raw, maxChars = 2_200_000) {
+    if (!raw || typeof raw !== "string" || raw.length > maxChars) return null;
+    const match = raw.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+    if (!match) return null;
+    const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+    return {
+        mimeType,
+        base64: match[2],
+        dataUrl: `data:${mimeType};base64,${match[2]}`,
+    };
+}
+
+async function fetchEnglishWikiFallbackImages(query) {
+    try {
+        const endpoint = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=4&prop=pageimages|info&piprop=thumbnail&pithumbsize=900&inprop=url&utf8=&format=json`;
+        const res = await fetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(3500) });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+        return pages
+            .filter((p) => p?.thumbnail?.source && /^https?:\/\//i.test(p.thumbnail.source))
+            .map((p) => ({
+                url: p.thumbnail.source,
+                alt: p.title || query,
+                sourceUrl: p.fullurl || `https://en.wikipedia.org/wiki/${encodeURIComponent(String(p.title || "").replace(/ /g, "_"))}`,
+                attribution: "Wikipedia Visual",
+            }))
+            .slice(0, 4);
+    } catch {
+        return [];
+    }
+}
+
+async function runBackgroundBrowse(query, { mode = "ai", timeoutMs = 4500, isLinkRequest = false, originalMsg = "", wantImages = false } = {}) {
+    const cleanQ = String(query || "").trim();
+    if (!cleanQ) return { sources: [], images: [] };
+    try {
+        const searchPromise = (new TavilySearchProvider()).searchWithImages(cleanQ, mode);
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Browse timeout")), timeoutMs));
+        const result = await Promise.race([searchPromise, timeoutPromise]);
+        const rawSources = Array.isArray(result?.sources) ? result.sources : [];
+        const relevantSources = isLinkRequest ? filterRelevantLinkSources(rawSources, originalMsg || cleanQ) : rawSources;
+        const sources = relevantSources.slice(0, isLinkRequest ? 12 : mode === "deep" ? 6 : 4);
+        let images = Array.isArray(result?.images) ? result.images.slice(0, 6) : [];
+        if (wantImages && images.length < 2) {
+            const wikiImgs = await fetchEnglishWikiFallbackImages(cleanQ);
+            const seen = new Set(images.map((i) => i.url));
+            for (const wi of wikiImgs) {
+                if (!seen.has(wi.url)) {
+                    seen.add(wi.url);
+                    images.push(wi);
+                }
+            }
+            images = images.slice(0, 6);
+        }
+        return { sources, images };
+    } catch (err) {
+        console.warn("Live background browse notice:", err?.message || err);
+        if (wantImages) {
+            const wikiImgs = await fetchEnglishWikiFallbackImages(cleanQ);
+            return { sources: [], images: wikiImgs };
+        }
+        return { sources: [], images: [] };
+    }
+}
+
+async function generateLiveArtwork(prompt) {
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (!geminiKey || !prompt) return null;
+    try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${geminiKey}`;
+        const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                contents: [{ parts: [{ text: `${prompt}, ultra-detailed, clean modern studio composition` }] }],
+                generationConfig: {
+                    responseModalities: ["IMAGE"],
+                    imageConfig: { aspectRatio: "1:1" },
+                },
+            }),
+            signal: AbortSignal.timeout(13500),
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        const parts = json?.candidates?.[0]?.content?.parts || [];
+        for (const part of parts) {
+            const inline = part?.inlineData || part?.inline_data;
+            if (inline?.data) {
+                const mime = inline.mimeType || inline.mime_type || "image/png";
+                return {
+                    dataUrl: `data:${mime};base64,${inline.data}`,
+                    prompt,
+                    provider: "Google Gemini Vision Studio",
+                };
+            }
+        }
+    } catch (err) {
+        console.warn("Live artwork generation notice:", err?.message || err);
+    }
+    return null;
+}
+
+async function callVisionBrain({ systemPrompt, recentTurns, cleanMsg, cameraImage = null, screenImage = null, maxTokens = 760 }) {
+    const visualInputs = [];
+    if (screenImage) visualInputs.push({ label: "LIVE SHARED PC SCREEN / CODE", image: screenImage });
+    if (cameraImage) visualInputs.push({ label: "LIVE USER CAMERA FRAME", image: cameraImage });
+    if (visualInputs.length === 0) return "";
+
+    const attachSummary = visualInputs.map((v) => v.label).join(" + ");
+
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey) {
+        for (const gModel of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+            try {
+                const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${gModel}:generateContent?key=${geminiKey}`;
+                const historyText = recentTurns.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+                const textPayload = [systemPrompt, historyText, `USER (attached: ${attachSummary}): ${cleanMsg}`]
+                    .filter(Boolean)
+                    .join("\n\n");
+                const parts = [{ text: textPayload }];
+                for (const item of visualInputs) {
+                    parts.push({ text: `[IMAGE: ${item.label}]` });
+                    parts.push({ inline_data: { mime_type: item.image.mimeType, data: item.image.base64 } });
+                }
+                const gRes = await fetch(geminiUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        contents: [{ parts }],
+                        generationConfig: {
+                            response_mime_type: "application/json",
+                            temperature: 0.62,
+                            maxOutputTokens: maxTokens,
+                        },
+                    }),
+                    signal: AbortSignal.timeout(12500),
+                });
+                if (gRes.ok) {
+                    const gData = await gRes.json();
+                    const content = gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+                    if (content) return content;
+                }
+            } catch (e) {
+                console.warn(`Gemini vision (${gModel}) notice:`, e?.message || e);
+            }
+        }
+    }
+
+    const openAiContent = [
+        { type: "text", text: `${cleanMsg}\n\n[Visuals attached: ${attachSummary}]` },
+        ...visualInputs.map((item) => ({ type: "image_url", image_url: { url: item.image.dataUrl } })),
+    ];
+
+    const groqKey = process.env.GROQ_API_KEY;
+    if (groqKey) {
+        for (const vModel of ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]) {
+            try {
+                const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${groqKey}`,
+                    },
+                    body: JSON.stringify({
+                        model: vModel,
+                        messages: [
+                            { role: "system", content: systemPrompt },
+                            ...recentTurns,
+                            { role: "user", content: openAiContent },
+                        ],
+                        temperature: 0.5,
+                        max_tokens: maxTokens,
+                        response_format: { type: "json_object" },
+                    }),
+                    signal: AbortSignal.timeout(8500),
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    const content = data.choices?.[0]?.message?.content?.trim();
+                    if (content) return content;
+                }
+            } catch (e) {
+                console.warn(`Groq vision (${vModel}) notice:`, e?.message || e);
+            }
+        }
+    }
+
+    const openAiKey = process.env.OPENAI_API_KEY;
+    if (openAiKey) {
+        try {
+            const res = await fetch("https://api.openai.com/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${openAiKey}`,
+                },
+                body: JSON.stringify({
+                    model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+                    messages: [
+                        { role: "system", content: systemPrompt },
+                        ...recentTurns,
+                        { role: "user", content: openAiContent },
+                    ],
+                    temperature: 0.5,
+                    max_tokens: maxTokens,
+                    response_format: { type: "json_object" },
+                }),
+                signal: AbortSignal.timeout(8500),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const content = data.choices?.[0]?.message?.content?.trim();
+                if (content) return content;
+            }
+        } catch (e) {
+            console.warn("OpenAI vision notice:", e?.message || e);
+        }
+    }
+
+    return "";
+}
+
+async function callTextBrain({ systemPrompt, recentTurns, cleanMsg, maxTokens = 480 }) {
+    const conversationMessages = [
+        { role: "system", content: systemPrompt },
+        ...recentTurns,
+        { role: "user", content: cleanMsg },
+    ];
+    const groqKey = process.env.GROQ_API_KEY;
+    if (groqKey) {
+        const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+        try {
+            const useJsonMode = /qwen3|gpt-oss/i.test(model);
+            const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${groqKey}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    messages: conversationMessages,
+                    temperature: 0.72,
+                    max_tokens: maxTokens,
+                    ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
+                }),
+                signal: AbortSignal.timeout(7000),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const content = data.choices?.[0]?.message?.content?.trim();
+                if (content) return content;
+            }
+        } catch (e) {
+            console.warn(`Groq live chat ${model} notice:`, e?.message || e);
+        }
+    }
+
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey) {
+        try {
+            const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+            const flatPrompt = [
+                systemPrompt,
+                ...recentTurns.map((m) => `${m.role.toUpperCase()}: ${m.content}`),
+                `USER: ${cleanMsg}`,
+            ].join("\n\n");
+            const gRes = await fetch(geminiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: flatPrompt }] }],
+                    generationConfig: {
+                        response_mime_type: "application/json",
+                        temperature: 0.72,
+                        maxOutputTokens: maxTokens,
+                    },
+                }),
+                signal: AbortSignal.timeout(6500),
+            });
+            if (gRes.ok) {
+                const gData = await gRes.json();
+                const content = gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+                if (content) return content;
+            }
+        } catch (e) {
+            console.warn("Gemini text fallback notice:", e?.message || e);
+        }
+    }
+
+    const openAiKey = process.env.OPENAI_API_KEY;
+    if (openAiKey) {
+        try {
+            const res = await fetch("https://api.openai.com/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${openAiKey}`,
+                },
+                body: JSON.stringify({
+                    model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+                    messages: conversationMessages,
+                    temperature: 0.62,
+                    max_tokens: maxTokens,
+                    response_format: { type: "json_object" },
+                }),
+                signal: AbortSignal.timeout(6500),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const content = data.choices?.[0]?.message?.content?.trim();
+                if (content) return content;
+            }
+        } catch (e) {
+            console.warn("OpenAI text fallback notice:", e?.message || e);
+        }
+    }
+    return "";
+}
 
 function buildLinkSearchQuery(query) {
     const isHaldiaInstituteQuery = HALDIA_INSTITUTE_QUERY.test(query);
@@ -207,41 +534,43 @@ function resolveScriptAnchorLanguage(text, currentLang) {
     return currentLang;
 }
 
-export async function POST(request) {
-    try {
-        const authenticatedUser = getAuthenticatedUser(request);
-        const body = await request.json();
-        const rawInput = body.message || body.query || "";
-        const {
-            history = [],
-            language = "auto",
-            lastDetectedLanguage = "en",
-            memoryNotes = [],
-            clientTime = "",
-            clientTimezone = "",
-        } = body;
+async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
+    const rawInput = body.message || body.query || "";
+    const {
+        history = [],
+        language = "auto",
+        lastDetectedLanguage = "en",
+        memoryNotes = [],
+        clientTime = "",
+        clientTimezone = "",
+        cameraFrame = "",
+        cameraFacingMode = "user",
+        screenFrame = "",
+        activeMainTopic = "",
+        currentSessionId = "",
+        pastHistorySummaries = [],
+        vocalToneSignal = null,
+    } = body;
 
-        if (!rawInput || !String(rawInput).trim()) {
-            return NextResponse.json(
-                { success: false, message: "No input message provided" },
-                { status: 400 }
-            );
-        }
+    if (!rawInput || !String(rawInput).trim()) {
+        return {
+            status: 400,
+            payload: { success: false, message: "No input message provided" },
+        };
+    }
 
-        const groqKey = process.env.GROQ_API_KEY;
-        const openAiKey = process.env.OPENAI_API_KEY;
+    // 1. Acoustic Transcript Normalization + Weighted Multi-Signal Language Detection
+    const cleanMsg = cleanVoiceTranscript(String(rawInput)) || String(rawInput).trim();
+    const langSignal = analyzeLanguageSignals(cleanMsg, language, lastDetectedLanguage || "en");
+    const detectedLang = langSignal.language;
+    let resolvedLang = (language && language !== "auto") ? language : detectedLang;
+    let agent = getVoiceAgentForLanguage(resolvedLang);
 
-        // 1. Acoustic Transcript Normalization + Weighted Multi-Signal Language Detection
-        const cleanMsg = cleanVoiceTranscript(String(rawInput)) || String(rawInput).trim();
-        const langSignal = analyzeLanguageSignals(cleanMsg, language, lastDetectedLanguage || "en");
-        const detectedLang = langSignal.language;
-        let resolvedLang = (language && language !== "auto") ? language : detectedLang;
-        let langInfo = languageByCode(resolvedLang);
-        let agent = getVoiceAgentForLanguage(resolvedLang);
-
-        if (!authenticatedUser) {
-            if (!isGuestFriendlyChat(cleanMsg)) {
-                return NextResponse.json({
+    if (!authenticatedUser) {
+        if (!isGuestFriendlyChat(cleanMsg)) {
+            return {
+                status: 200,
+                payload: {
                     success: true,
                     authenticated: false,
                     requiresLogin: true,
@@ -251,6 +580,7 @@ export async function POST(request) {
                     detectedLanguage: resolvedLang,
                     memoryUpdates: [],
                     sources: [],
+                    browseTrace: [],
                     agent: {
                         id: agent.id,
                         name: agent.name,
@@ -260,11 +590,14 @@ export async function POST(request) {
                         avatarColor: agent.avatarColor,
                         neuralVoice: agent.neuralVoice,
                     },
-                });
-            }
+                },
+            };
+        }
 
-            const guestReply = getGuestFriendlyReply(cleanMsg, resolvedLang, agent);
-            return NextResponse.json({
+        const guestReply = getGuestFriendlyReply(cleanMsg, resolvedLang, agent);
+        return {
+            status: 200,
+            payload: {
                 success: true,
                 authenticated: false,
                 requiresLogin: false,
@@ -274,6 +607,7 @@ export async function POST(request) {
                 detectedLanguage: resolvedLang,
                 memoryUpdates: [],
                 sources: [],
+                browseTrace: [],
                 agent: {
                     id: agent.id,
                     name: agent.name,
@@ -283,231 +617,372 @@ export async function POST(request) {
                     avatarColor: agent.avatarColor,
                     neuralVoice: agent.neuralVoice,
                 },
+            },
+        };
+    }
+
+    const browseTrace = [];
+    const recordStep = (id, status, label, detail = "") => {
+        const idx = browseTrace.findIndex((s) => s.id === id);
+        const entry = { id, status, label, ...(detail ? { detail } : {}) };
+        if (idx >= 0) {
+            browseTrace[idx] = entry;
+        } else {
+            browseTrace.push(entry);
+        }
+        emit({ type: "step", ...entry });
+    };
+
+    // 2. Real-Time Search & Visual Browsing Grounding
+    let searchSources = [];
+    let searchImages = [];
+    let browsedQuery = "";
+    let sourceContext = "";
+    let generatedImage = null;
+
+    const cameraImage = parseCameraDataUrl(cameraFrame, 2_200_000);
+    const screenImage = parseCameraDataUrl(screenFrame, 3_600_000);
+    const hasCameraVision = Boolean(cameraImage);
+    const hasScreenShare = Boolean(screenImage);
+    const hasAnyVisual = hasCameraVision || hasScreenShare;
+    const isCasual = CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
+    const isLinkRequest = LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg);
+    const wantsPics = VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
+    const wantsDetails = DETAIL_BROWSE_INDICATORS.test(cleanMsg);
+    const isCameraSpecificQuestion = CAMERA_VISION_QUERY_INDICATORS.test(cleanMsg);
+    const isDetailOrVisualRequest = !isCasual && (wantsPics || wantsDetails || isLinkRequest);
+    const wantsGeneratedArt = !isCasual && AI_IMAGE_GEN_INDICATORS.test(cleanMsg) && !isCameraSpecificQuestion && !hasScreenShare && !/\b(?:real\s+photo|real\s+pic|google|search|browse|wikipedia)\b/i.test(cleanMsg);
+    const isFactualQuery = !isCasual && !wantsGeneratedArt && (isLinkRequest || wantsPics || wantsDetails || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
+
+    if (hasScreenShare) {
+        recordStep("screen", "running", "Inspecting shared PC screen & code...");
+    }
+
+    if (hasCameraVision) {
+        recordStep(
+            "vision",
+            "running",
+            `Inspecting ${cameraFacingMode === "environment" ? "back" : "front"} camera view...`
+        );
+    }
+
+    // Load cross-session past conversations (MongoDB store with fast timeout + client history fallback)
+    let pastConversationSnippets = [];
+    try {
+        const dbHistory = await Promise.race([
+            getUserHistory(authenticatedUser.id, authenticatedUser.email),
+            new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+        ]);
+        const historySource = Array.isArray(dbHistory) && dbHistory.length > 0
+            ? dbHistory
+            : Array.isArray(pastHistorySummaries)
+            ? pastHistorySummaries
+            : [];
+        pastConversationSnippets = retrieveRelevantPastConversations(historySource, cleanMsg, currentSessionId, 5);
+    } catch {
+        if (Array.isArray(pastHistorySummaries) && pastHistorySummaries.length > 0) {
+            pastConversationSnippets = retrieveRelevantPastConversations(pastHistorySummaries, cleanMsg, currentSessionId, 5);
+        }
+    }
+
+    if (pastConversationSnippets.length > 0) {
+        recordStep(
+            "memory",
+            "done",
+            `Recalled ${pastConversationSnippets.length} past conversation${pastConversationSnippets.length === 1 ? "" : "s"}`
+        );
+    }
+
+    // If user asked for a real-world search/pic/detail WITHOUT primarily asking about what's in the camera/screen right now, browse immediately!
+    if (isFactualQuery && !(hasAnyVisual && (isCameraSpecificQuestion || hasScreenShare))) {
+        const searchQuery = isLinkRequest ? buildLinkSearchQuery(cleanMsg) : cleanMsg;
+        browsedQuery = searchQuery;
+        recordStep("search", "running", `Searching the web`, searchQuery);
+        const browseMode = isLinkRequest ? "links" : (wantsDetails || wantsPics) ? "deep" : "ai";
+        const browseRes = await runBackgroundBrowse(searchQuery, {
+            mode: browseMode,
+            timeoutMs: isLinkRequest ? 8500 : (wantsDetails || wantsPics) ? 4500 : 1500,
+            isLinkRequest,
+            originalMsg: cleanMsg,
+            wantImages: wantsPics || wantsDetails,
+        });
+        searchSources = browseRes.sources;
+        searchImages = browseRes.images;
+        recordStep(
+            "search",
+            "done",
+            searchSources.length > 0
+                ? `Browsed ${searchSources.length} web source${searchSources.length === 1 ? "" : "s"}${searchImages.length > 0 ? ` · ${searchImages.length} visual${searchImages.length === 1 ? "" : "s"}` : ""}`
+                : "Web search checked",
+            searchQuery
+        );
+        if (searchSources.length > 0 || searchImages.length > 0) {
+            emit({
+                type: "sources",
+                query: searchQuery,
+                sources: searchSources.map((s) => ({
+                    id: s.id,
+                    title: s.title,
+                    publisher: s.publisher,
+                    url: s.url,
+                })),
+                imagesCount: searchImages.length,
+            });
+            sourceContext = searchSources
+                .map((s, idx) => `[Source ${idx + 1}] (${s.publisher}): ${s.title} - ${s.snippet}`)
+                .join("\n\n");
+        }
+    }
+
+    if (isLinkRequest) {
+        sourceContext += `${sourceContext ? "\n\n" : ""}LINK REQUEST INSTRUCTION: The user asked for one or more working links. Use only verified URLs returned in the live search results; never guess or invent a URL. The matching links will be shown below your reply. ${searchSources.length ? "Briefly identify the most relevant result in your spoken answer." : "Say you could not verify a relevant link right now."}`;
+    }
+
+    if (searchImages.length > 0) {
+        sourceContext += `${sourceContext ? "\n\n" : ""}VISUAL IMAGES RETRIEVED (${searchImages.length}): Real verified pictures for "${browsedQuery || cleanMsg}" are being displayed visually to the user right alongside your voice response.`;
+    }
+
+    const serverIstTime = new Intl.DateTimeFormat("en-IN", {
+        timeZone: clientTimezone || "Asia/Kolkata",
+        dateStyle: "full",
+        timeStyle: "short",
+    }).format(new Date());
+    const resolvedNowStr = clientTime ? `${clientTime} (${clientTimezone || "Local"})` : `${serverIstTime} (IST)`;
+
+    const fullUserName = String(authenticatedUser.name || "").trim();
+    const cleanName = fullUserName && !/^(?:google user|user|guest)$/i.test(fullUserName)
+        ? fullUserName.split(/\s+/)[0]
+        : String(authenticatedUser.email || "").split("@")[0].split(/[._-]/)[0];
+    const userEmail = authenticatedUser.email;
+    const isFirstTurn = !Array.isArray(history) || history.length === 0;
+
+    // 3. Full Session + Persistent Long-Term Memory Context + Birthday/Schedule Awareness
+    const {
+        earlierSummaryLines,
+        recentTurns,
+        persistentNotes,
+    } = buildWorkingMemoryContext(history, memoryNotes);
+
+    const deterministicMemories = extractPersonalMemoryUpdates(cleanMsg);
+    const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 60);
+    const birthdayContext = getBirthdayContext(enrichedNotes);
+
+    const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
+    const hasEndCallIntent = detectEndCallIntent(cleanMsg);
+
+    const buildPromptWithContext = (extraContext) => buildLiveBrainSystemPrompt({
+        resolvedLang,
+        resolvedNowStr,
+        fullUserName,
+        cleanName,
+        userEmail,
+        isFirstTurn,
+        persistentNotes: enrichedNotes,
+        earlierSummaryLines,
+        sourceContext: extraContext,
+        preferredLanguage: language,
+        hasMemoryOrCorrectionIntent,
+        hasEndCallIntent,
+        birthdayContext,
+        hasCameraVision,
+        cameraFacingMode,
+        hasScreenShare,
+        isDetailOrVisualRequest,
+        activeMainTopic: String(activeMainTopic || "").trim().slice(0, 140),
+        pastConversationSnippets,
+        vocalToneSignal,
+    });
+
+    let systemPrompt = buildPromptWithContext(sourceContext);
+    let rawBrainOutput = "";
+
+    if (wantsGeneratedArt) {
+        recordStep("artwork", "running", "Generating custom AI artwork...", cleanMsg);
+        const [artResult, brainResult] = await Promise.all([
+            generateLiveArtwork(cleanMsg),
+            hasAnyVisual
+                ? callVisionBrain({ systemPrompt, recentTurns, cleanMsg, cameraImage, screenImage, maxTokens: 640 })
+                : callTextBrain({ systemPrompt, recentTurns, cleanMsg, maxTokens: 560 }),
+        ]);
+        generatedImage = artResult;
+        rawBrainOutput = brainResult;
+        recordStep(
+            "artwork",
+            "done",
+            generatedImage?.dataUrl ? "Custom AI artwork ready" : "Artwork studio checked"
+        );
+    } else if (hasAnyVisual) {
+        rawBrainOutput = await callVisionBrain({
+            systemPrompt,
+            recentTurns,
+            cleanMsg,
+            cameraImage,
+            screenImage,
+            maxTokens: (isDetailOrVisualRequest || hasScreenShare) ? 900 : 560,
+        });
+    }
+
+    if (hasScreenShare) {
+        recordStep("screen", "done", "Analyzed shared screen & code");
+    }
+
+    if (hasCameraVision) {
+        recordStep(
+            "vision",
+            "done",
+            `Analyzed ${cameraFacingMode === "environment" ? "back" : "front"} camera frame`
+        );
+    }
+
+    if (!rawBrainOutput) {
+        recordStep("synth", "running", "Thinking & composing response...");
+        rawBrainOutput = await callTextBrain({
+            systemPrompt,
+            recentTurns,
+            cleanMsg,
+            maxTokens: isDetailOrVisualRequest ? 760 : 480,
+        });
+    }
+
+    // 4. Parse Structured Cognitive Brain Output
+    let parsedBrain = parseCognitiveBrainOutput(rawBrainOutput, resolvedLang, cleanMsg);
+
+    // 5. Two-Stage Vision/Dynamic Background Browse:
+    const shouldFollowupBrowse =
+        !wantsGeneratedArt &&
+        !isCasual &&
+        searchSources.length === 0 &&
+        (parsedBrain.needsBrowse || isDetailOrVisualRequest) &&
+        (parsedBrain.browseQuery || (!isCameraSpecificQuestion && !hasScreenShare ? cleanMsg : ""));
+
+    if (shouldFollowupBrowse) {
+        const dynamicQuery = (parsedBrain.browseQuery || cleanMsg).trim();
+        browsedQuery = dynamicQuery;
+        recordStep(
+            "search",
+            "running",
+            hasCameraVision ? `Browsing identified subject` : `Searching the web`,
+            dynamicQuery
+        );
+        const dynamicBrowse = await runBackgroundBrowse(dynamicQuery, {
+            mode: "deep",
+            timeoutMs: 4500,
+            isLinkRequest,
+            originalMsg: cleanMsg,
+            wantImages: true,
+        });
+        searchSources = dynamicBrowse.sources;
+        searchImages = dynamicBrowse.images;
+        recordStep(
+            "search",
+            "done",
+            searchSources.length > 0
+                ? `Browsed ${searchSources.length} web source${searchSources.length === 1 ? "" : "s"}${searchImages.length > 0 ? ` · ${searchImages.length} visual${searchImages.length === 1 ? "" : "s"}` : ""}`
+                : "Web search checked",
+            dynamicQuery
+        );
+
+        if (searchSources.length > 0 || searchImages.length > 0) {
+            emit({
+                type: "sources",
+                query: dynamicQuery,
+                sources: searchSources.map((s) => ({
+                    id: s.id,
+                    title: s.title,
+                    publisher: s.publisher,
+                    url: s.url,
+                })),
+                imagesCount: searchImages.length,
             });
         }
 
-        // 2. Real-Time Search Grounding (Only for genuine real-time facts, never for greetings)
-        let searchSources = [];
-        let sourceContext = "";
+        if (searchSources.length > 0) {
+            recordStep("synth", "running", "Synthesizing detailed briefing & voice answer...");
+            const enrichedContext = [
+                sourceContext,
+                searchSources.map((s, idx) => `[Source ${idx + 1}] (${s.publisher}): ${s.title} - ${s.snippet}`).join("\n\n"),
+                searchImages.length > 0 ? `VISUAL IMAGES RETRIEVED (${searchImages.length}): Real verified pictures for "${dynamicQuery}" are being shown on screen.` : "",
+            ]
+                .filter(Boolean)
+                .join("\n\n");
 
-        const isCasual = CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
-        const isLinkRequest = LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg);
-        const isFactualQuery = !isCasual && (isLinkRequest || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
-
-        if (isFactualQuery) {
-            try {
-                const searchQuery = isLinkRequest ? buildLinkSearchQuery(cleanMsg) : cleanMsg;
-                const searchPromise = (new TavilySearchProvider()).searchWithImages(searchQuery, isLinkRequest ? "links" : "ai");
-                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Search timeout")), isLinkRequest ? 8500 : 1350));
-                const searchResult = await Promise.race([searchPromise, timeoutPromise]);
-                if (searchResult && Array.isArray(searchResult.sources) && searchResult.sources.length > 0) {
-                    const relevantSources = isLinkRequest
-                        ? filterRelevantLinkSources(searchResult.sources, cleanMsg)
-                        : searchResult.sources;
-                    searchSources = relevantSources.slice(0, isLinkRequest ? 12 : 3);
-                    sourceContext = searchSources
-                        .map((s, idx) => `[Source ${idx + 1}] (${s.publisher}): ${s.title} - ${s.snippet}`)
-                        .join("\n\n");
-                }
-            } catch (searchErr) {
-                console.warn("Live chat search grounding notice:", searchErr);
-            }
-        }
-
-        if (isLinkRequest) {
-            sourceContext += `${sourceContext ? "\n\n" : ""}LINK REQUEST INSTRUCTION: The user asked for one or more working links. Use only verified URLs returned in the live search results; never guess or invent a URL. The matching links will be shown below your reply. ${searchSources.length ? "Briefly identify the most relevant result in your spoken answer." : "Say you could not verify a relevant link right now."}`;
-        }
-
-        const serverIstTime = new Intl.DateTimeFormat("en-IN", {
-            timeZone: clientTimezone || "Asia/Kolkata",
-            dateStyle: "full",
-            timeStyle: "short",
-        }).format(new Date());
-        const resolvedNowStr = clientTime ? `${clientTime} (${clientTimezone || "Local"})` : `${serverIstTime} (IST)`;
-
-        const fullUserName = String(authenticatedUser.name || "").trim();
-        const cleanName = fullUserName && !/^(?:google user|user|guest)$/i.test(fullUserName)
-            ? fullUserName.split(/\s+/)[0]
-            : String(authenticatedUser.email || "").split("@")[0].split(/[._-]/)[0];
-        const userEmail = authenticatedUser.email;
-        const isFirstTurn = !Array.isArray(history) || history.length === 0;
-
-        // 3. Full Session + Persistent Long-Term Memory Context + Birthday/Schedule Awareness
-        const {
-            earlierSummaryLines,
-            recentTurns,
-            persistentNotes,
-        } = buildWorkingMemoryContext(history, memoryNotes);
-
-        const deterministicMemories = extractPersonalMemoryUpdates(cleanMsg);
-        const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 60);
-        const birthdayContext = getBirthdayContext(enrichedNotes);
-
-        const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
-        const hasEndCallIntent = detectEndCallIntent(cleanMsg);
-
-        const systemPrompt = buildLiveBrainSystemPrompt({
-            resolvedLang,
-            resolvedNowStr,
-            fullUserName,
-            cleanName,
-            userEmail,
-            isFirstTurn,
-            persistentNotes: enrichedNotes,
-            earlierSummaryLines,
-            sourceContext,
-            preferredLanguage: language,
-            hasMemoryOrCorrectionIntent,
-            hasEndCallIntent,
-            birthdayContext,
-        });
-
-        const conversationMessages = [
-            { role: "system", content: systemPrompt },
-            ...recentTurns,
-            { role: "user", content: cleanMsg },
-        ];
-
-        let rawBrainOutput = "";
-
-        // 4. Try the configured Groq model first. Serially walking a list of
-        // models can exceed the live client's response deadline on quota/model errors.
-        if (groqKey) {
-            const models = [process.env.GROQ_MODEL || "openai/gpt-oss-20b"];
-
-            for (const model of models) {
-                try {
-                    const useJsonMode = /qwen3|gpt-oss/i.test(model);
-                    const payload = {
-                        model,
-                        messages: conversationMessages,
-                        temperature: 0.65,
-                        max_tokens: 460,
-                        ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
+            systemPrompt = buildPromptWithContext(enrichedContext);
+            const synthesisMsg = hasCameraVision
+                ? `${cleanMsg}\n\n[Identified from camera: "${dynamicQuery}". Now deliver a warm spoken answer + detailed structured summary grounded in the retrieved live web sources.]`
+                : cleanMsg;
+            const refinedOutput = await callTextBrain({
+                systemPrompt,
+                recentTurns,
+                cleanMsg: synthesisMsg,
+                maxTokens: 760,
+            });
+            if (refinedOutput) {
+                const refinedParsed = parseCognitiveBrainOutput(refinedOutput, resolvedLang, cleanMsg);
+                if (refinedParsed.reply) {
+                    parsedBrain = {
+                        ...refinedParsed,
+                        rewrittenUser: parsedBrain.rewrittenUser || refinedParsed.rewrittenUser,
+                        visualTitle: refinedParsed.visualTitle || parsedBrain.visualTitle || dynamicQuery,
                     };
-
-                    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            Authorization: `Bearer ${groqKey}`,
-                        },
-                        body: JSON.stringify(payload),
-                        signal: AbortSignal.timeout(6500),
-                    });
-
-                    if (res.ok) {
-                        const data = await res.json();
-                        const content = data.choices?.[0]?.message?.content?.trim();
-                        if (content) {
-                            rawBrainOutput = content;
-                            break;
-                        }
-                    } else {
-                        console.warn("Groq live chat returned a non-success status:", { status: res.status, model });
-                    }
-                } catch (e) {
-                    console.warn(`Groq live chat ${model} notice:`, e);
                 }
             }
         }
+    }
 
-        // 5. Fallback to Gemini Flash if configured
-        const geminiKey = process.env.GEMINI_API_KEY;
-        if (!rawBrainOutput && geminiKey) {
-            for (const gModel of ["gemini-2.5-flash"]) {
-                try {
-                    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${gModel}:generateContent?key=${geminiKey}`;
-                    const flatPrompt = [
-                        systemPrompt,
-                        ...recentTurns.map((m) => `${m.role.toUpperCase()}: ${m.content}`),
-                        `USER: ${cleanMsg}`,
-                    ].join("\n\n");
-                    const gRes = await fetch(geminiUrl, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            contents: [{ parts: [{ text: flatPrompt }] }],
-                            generationConfig: {
-                                response_mime_type: "application/json",
-                                temperature: 0.65,
-                            },
-                        }),
-                        signal: AbortSignal.timeout(5000),
-                    });
-                    if (gRes.ok) {
-                        const gData = await gRes.json();
-                        const content = gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-                        if (content) {
-                            rawBrainOutput = content;
-                            break;
-                        }
-                    }
-                } catch (gemErr) {
-                    console.warn(`Gemini live chat ${gModel} notice:`, gemErr);
-                }
-            }
+    if (browseTrace.some((s) => s.id === "synth")) {
+        recordStep("synth", "done", "Voice response & briefing ready");
+    }
+
+    let replyText = parsedBrain.reply;
+    const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
+    const memoryUpdates = mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 8);
+    const correctionApplied = parsedBrain.correctionApplied || "";
+    const endCall = Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
+
+    if (!replyText) {
+        if (endCall) {
+            replyText = getFarewellFallback(resolvedLang);
+        } else {
+            replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
         }
+    }
 
-        // 6. Fallback to OpenAI if available
-        if (!rawBrainOutput && openAiKey) {
-            try {
-                const res = await fetch("https://api.openai.com/v1/chat/completions", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${openAiKey}`,
-                    },
-                    body: JSON.stringify({
-                        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-                        messages: conversationMessages,
-                        temperature: 0.65,
-                        max_tokens: 320,
-                        response_format: { type: "json_object" },
-                    }),
-                    signal: AbortSignal.timeout(5000),
-                });
+    // 6. Dynamically anchor final language & voice agent to brain detection + actual reply script
+    if (language === "auto" && parsedBrain.detectedLanguage && parsedBrain.detectedLanguage !== "auto") {
+        resolvedLang = parsedBrain.detectedLanguage;
+    }
+    resolvedLang = resolveScriptAnchorLanguage(replyText, resolvedLang);
+    agent = getVoiceAgentForLanguage(resolvedLang);
 
-                if (res.ok) {
-                    const data = await res.json();
-                    rawBrainOutput = data.choices?.[0]?.message?.content?.trim() || "";
-                } else {
-                    console.warn("OpenAI live chat fallback failed:", { status: res.status });
-                }
-            } catch (e) {
-                console.warn("OpenAI live chat notice:", e);
-            }
-        }
+    const trimmedActiveTopic = String(activeMainTopic || "").trim().toLowerCase();
+    const looksLikeSameFollowUp = /^(?:tell\s+me\s+more|more\s+details|explain\s+more|continue|go\s+on|aur\s+batao|aur\s+detail|aro\s+bolo|ok|okay|thanks|thank\s+you|bye)\b/i.test(cleanMsg);
+    const hasDistinctBrowse = Boolean(browsedQuery && trimmedActiveTopic && !browsedQuery.toLowerCase().includes(trimmedActiveTopic) && !trimmedActiveTopic.includes(browsedQuery.toLowerCase()));
+    const isNewTopic = Boolean(
+        trimmedActiveTopic &&
+        !endCall &&
+        !looksLikeSameFollowUp &&
+        (parsedBrain.isNewTopic || hasDistinctBrowse || Boolean(parsedBrain.detailedSummary) || searchImages.length > 0 || Boolean(generatedImage))
+    );
 
-        // 6. Parse Structured Cognitive Brain Output (Reply + Rewritten Query + Memory Updates + Correction)
-        const parsedBrain = parseCognitiveBrainOutput(rawBrainOutput, resolvedLang, cleanMsg);
-        let replyText = parsedBrain.reply;
-        const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
-        const memoryUpdates = mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 8);
-        const correctionApplied = parsedBrain.correctionApplied || "";
-        const endCall = Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
-
-        if (!replyText) {
-            if (endCall) {
-                replyText = getFarewellFallback(resolvedLang);
-            } else {
-                replyText = cleanName && isFirstTurn ? `${cleanName}, ${agent.greeting}` : agent.greeting;
-            }
-        }
-
-        // 7. Dynamically anchor final language & voice agent to brain detection + actual reply script
-        if (language === "auto" && parsedBrain.detectedLanguage && parsedBrain.detectedLanguage !== "auto") {
-            resolvedLang = parsedBrain.detectedLanguage;
-        }
-        resolvedLang = resolveScriptAnchorLanguage(replyText, resolvedLang);
-        agent = getVoiceAgentForLanguage(resolvedLang);
-
-        return NextResponse.json({
+    return {
+        status: 200,
+        payload: {
             success: true,
             authenticated: true,
             reply: replyText,
             answer: replyText,
             rewrittenUser,
+            detailedSummary: parsedBrain.detailedSummary || "",
+            visualTitle: parsedBrain.visualTitle || (searchImages.length > 0 || parsedBrain.detailedSummary ? (browsedQuery || rewrittenUser) : ""),
+            browsedQuery,
+            browseTrace,
+            isNewTopic,
+            usedVision: hasCameraVision,
+            usedScreenShare: hasScreenShare,
+            recalledSessionsCount: pastConversationSnippets.length,
+            detectedEmotion: parsedBrain.detectedEmotion || "neutral",
+            emotionCue: parsedBrain.emotionCue || "",
+            generatedImage,
             language: resolvedLang,
             detectedLanguage: language === "auto" ? resolvedLang : detectedLang,
             correctionApplied,
@@ -524,6 +999,7 @@ export async function POST(request) {
             },
             query: cleanMsg,
             linkRequest: isLinkRequest,
+            images: searchImages,
             sources: searchSources.map((s) => ({
                 id: s.id,
                 title: s.title,
@@ -531,6 +1007,58 @@ export async function POST(request) {
                 url: s.url,
                 snippet: s.snippet,
             })),
+        },
+    };
+}
+
+export async function POST(request) {
+    try {
+        const authenticatedUser = getAuthenticatedUser(request);
+        const body = await request.json();
+        const wantsStream = body?.stream === true;
+
+        if (!wantsStream) {
+            const { status, payload } = await executeLiveChatTurn(authenticatedUser, body);
+            return NextResponse.json(payload, { status });
+        }
+
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+            async start(controller) {
+                const sendLine = (obj) => {
+                    try {
+                        controller.enqueue(encoder.encode(`${JSON.stringify(obj)}\n`));
+                    } catch {
+                        // stream already closed
+                    }
+                };
+
+                try {
+                    const { status, payload } = await executeLiveChatTurn(authenticatedUser, body, sendLine);
+                    if (status >= 400) {
+                        sendLine({ type: "error", message: payload?.message || "Invalid request" });
+                    } else {
+                        sendLine({ type: "final", payload });
+                    }
+                } catch (err) {
+                    console.error("Live chat stream error:", err);
+                    sendLine({ type: "error", message: "Live conversation error" });
+                } finally {
+                    try {
+                        controller.close();
+                    } catch {
+                        // ignore
+                    }
+                }
+            },
+        });
+
+        return new Response(stream, {
+            status: 200,
+            headers: {
+                "Content-Type": "application/x-ndjson; charset=utf-8",
+                "Cache-Control": "no-cache, no-transform",
+            },
         });
     } catch (error) {
         console.error("Live chat route error:", error);

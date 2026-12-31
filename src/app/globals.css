@@ -12835,7 +12835,7 @@ a {
   width: 100%;
   flex: 1 1 auto;
   min-height: 0;
-  max-height: 220px;
+  max-height: min(32vh, 290px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -13213,6 +13213,987 @@ a {
   box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
 }
 
+/* ==========================================================================
+   LIVE CAMERA VISION PIP + BACKGROUND BROWSE VISUAL & DETAIL CARDS
+   ========================================================================== */
+.indica-vision-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #0f766e;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.indica-live-media-dock {
+  position: fixed;
+  top: 74px;
+  right: 22px;
+  z-index: 35;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 10px;
+  max-width: calc(100vw - 44px);
+  pointer-events: none;
+}
+
+.indica-live-camera-pip {
+  position: relative;
+  pointer-events: auto;
+  flex-shrink: 0;
+  width: 184px;
+  height: 118px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0b1619;
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 12px 32px rgba(10, 14, 18, 0.22);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), height 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.indica-live-camera-pip.is-floating-free,
+.indica-live-screen-pip.is-floating-free {
+  position: fixed;
+  margin: 0;
+  z-index: 65;
+}
+
+.indica-live-camera-pip.is-dragging,
+.indica-live-screen-pip.is-dragging {
+  cursor: grabbing;
+  transition: none;
+  box-shadow: 0 20px 44px rgba(10, 14, 18, 0.34);
+}
+
+.indica-live-camera-pip.is-expanded {
+  width: min(330px, 86vw);
+  height: 215px;
+}
+
+.indica-live-camera-pip.is-denied {
+  width: auto;
+  height: auto;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(10, 14, 18, 0.14);
+}
+
+.indica-live-camera-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.indica-live-camera-video.is-screen-fit {
+  object-fit: contain;
+  background: #0a0e12;
+}
+
+.indica-live-camera-video.is-mirrored {
+  transform: scaleX(-1);
+}
+
+.indica-live-camera-overlay-top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  padding: 7px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: linear-gradient(180deg, rgba(10, 14, 18, 0.62) 0%, rgba(10, 14, 18, 0) 100%);
+}
+
+.indica-cam-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: rgba(11, 37, 42, 0.78);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(8px);
+}
+
+.indica-cam-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.indica-cam-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.indica-cam-mini-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(11, 37, 42, 0.75);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+  backdrop-filter: blur(8px);
+}
+
+.indica-cam-mini-btn:hover {
+  background: #d9532f;
+  transform: scale(1.06);
+}
+
+.indica-live-camera-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.indica-live-camera-placeholder.is-retry {
+  flex-direction: row;
+  background: transparent;
+  border: none;
+  color: #0b252a;
+  cursor: pointer;
+  padding: 8px 13px;
+}
+
+.indica-live-camera-placeholder.is-retry:hover {
+  background: #f6efe0;
+}
+
+.indica-turn-meta-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.indica-turn-meta-tag.is-browse {
+  background: rgba(217, 83, 47, 0.12);
+  color: #b84323;
+}
+
+.indica-live-detail-card {
+  margin: 4px 0 6px 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(11, 37, 42, 0.12);
+  box-shadow: 0 4px 14px rgba(10, 14, 18, 0.05);
+  max-width: 94%;
+}
+
+.indica-live-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #0b252a;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.indica-live-detail-body {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 12.6px;
+  line-height: 1.55;
+  color: #1f2937;
+  white-space: pre-line;
+}
+
+.indica-live-visual-card,
+.indica-live-generated-card {
+  margin: 4px 0 8px 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(10, 14, 18, 0.1);
+  max-width: 94%;
+}
+
+.indica-live-visual-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0b252a;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.indica-live-visual-header small {
+  font-size: 10.5px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.indica-live-visual-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.indica-live-visual-thumb {
+  position: relative;
+  border: 1px solid rgba(10, 14, 18, 0.09);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f3f1eb;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.indica-live-visual-thumb:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(10, 14, 18, 0.12);
+}
+
+.indica-live-visual-thumb img,
+.indica-live-generated-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.indica-live-generated-thumb {
+  width: 100%;
+  max-width: 260px;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(10, 14, 18, 0.1);
+  padding: 0;
+  cursor: pointer;
+  background: #f3f1eb;
+}
+
+.indica-live-visual-cap {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 4px 6px;
+  background: linear-gradient(180deg, transparent 0%, rgba(10, 14, 18, 0.78) 100%);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.indica-live-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(10, 14, 18, 0.76);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.indica-live-lightbox-card {
+  position: relative;
+  width: min(560px, 94vw);
+  max-height: 86vh;
+  background: #ffffff;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+}
+
+.indica-live-lightbox-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(11, 37, 42, 0.78);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.indica-live-lightbox-media {
+  background: #0b1619;
+  max-height: 66vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.indica-live-lightbox-media img {
+  max-width: 100%;
+  max-height: 66vh;
+  object-fit: contain;
+  display: block;
+}
+
+.indica-live-lightbox-meta {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.indica-live-lightbox-meta strong {
+  display: block;
+  font-size: 13px;
+  color: #0b252a;
+}
+
+.indica-live-lightbox-meta small {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.indica-live-lightbox-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: #0b252a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Gemini-Style Live Browsing Activity Card & Collapsible Trace */
+.indica-live-activity-card {
+  width: min(520px, 100%);
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(11, 37, 42, 0.12);
+  box-shadow: 0 8px 24px rgba(10, 14, 18, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.indica-live-activity-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0b252a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.indica-activity-spin-globe {
+  color: #d9532f;
+  animation: indicaPulseGlow 1.6s ease-in-out infinite;
+}
+
+@keyframes indicaPulseGlow {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.14); opacity: 1; }
+}
+
+.indica-activity-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.indica-activity-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #1f2937;
+}
+
+.indica-step-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: 0 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+  background: #e2e8f0;
+  color: #0b252a;
+}
+
+.indica-activity-step.is-running .indica-step-icon {
+  background: rgba(217, 83, 47, 0.14);
+  color: #d9532f;
+}
+
+.indica-activity-step.is-done .indica-step-icon {
+  background: rgba(15, 118, 110, 0.14);
+  color: #0f766e;
+}
+
+.indica-step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.indica-step-copy span {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.indica-step-copy small {
+  font-size: 11px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+
+.indica-live-browsing-sites {
+  padding-top: 6px;
+  border-top: 1px solid rgba(10, 14, 18, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.indica-browsing-sites-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.indica-browse-site-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.indica-browse-site-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  background: #f6f4ef;
+  border: 1px solid rgba(11, 37, 42, 0.11);
+  color: #0b252a;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.indica-browse-site-chip:hover {
+  background: #ebe4d5;
+  border-color: rgba(11, 37, 42, 0.25);
+}
+
+.indica-browse-site-chip img {
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.indica-trace-accordion {
+  margin-bottom: 4px;
+  width: 100%;
+  max-width: 520px;
+}
+
+.indica-trace-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(11, 37, 42, 0.12);
+  color: #0b252a;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.indica-trace-toggle-btn:hover {
+  background: #f6efe0;
+}
+
+.indica-trace-drawer {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(11, 37, 42, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   SPLIT-STAGE MODE (ATOMIC ORB LEFT + HALF-SCREEN DETAIL/CHAT RIGHT)
+   ========================================================================== */
+.indica-live-orb-stage-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 100%;
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.indica-split-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(10, 14, 18, 0.08);
+  flex-shrink: 0;
+}
+
+.indica-split-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0b252a;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.indica-split-collapse-btn {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(10, 14, 18, 0.15);
+  background: #f6f4ef;
+  color: #0a0e12;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease;
+}
+
+.indica-split-collapse-btn:hover {
+  background: #ebe4d5;
+}
+
+@keyframes splitPanelSlideIn {
+  from {
+    opacity: 0.4;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (min-width: 901px) {
+  .indica-live-aesthetic-center.is-split-stage {
+    display: grid;
+    grid-template-columns: minmax(340px, 47%) minmax(460px, 53%);
+    align-items: center;
+    gap: 20px;
+    padding: 10px 26px 12px;
+  }
+
+  .indica-live-aesthetic-center.is-split-stage .indica-live-orb-stage-col {
+    height: 100%;
+    justify-content: center;
+    padding-top: 28px;
+  }
+
+  .indica-live-aesthetic-center.is-split-stage .indica-live-dialogue-wrapper.is-split-panel {
+    width: 100%;
+    max-width: none;
+    height: calc(100dvh - 156px);
+    max-height: calc(100dvh - 156px);
+    margin-top: 0;
+    align-self: stretch;
+    animation: splitPanelSlideIn 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .indica-live-aesthetic-center.is-split-stage .indica-live-dialogue-stream {
+    max-height: none;
+    flex: 1 1 0;
+  }
+
+  .indica-live-media-dock.is-split-media {
+    left: 22px;
+    right: auto;
+    top: 74px;
+    justify-content: flex-start;
+    max-width: min(44vw, 560px);
+  }
+}
+
+/* ==========================================================================
+   SEPARATE MEDIUM TOPIC POPUPS (BLACK OUTLINE, ZERO OUTSIDE BLUR)
+   ========================================================================== */
+.indica-live-popup-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.indica-topic-popup-card {
+  pointer-events: auto;
+  position: fixed;
+  left: calc(50% + var(--popup-offset, 0) * 22px);
+  top: calc(50% + var(--popup-offset, 0) * 18px);
+  transform: translate(-50%, -50%);
+  width: min(470px, calc(100vw - 28px));
+  max-height: min(68dvh, 540px);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 2px solid #0a0e12;
+  border-radius: 20px;
+  box-shadow: 0 22px 52px rgba(10, 14, 18, 0.22);
+  overflow: hidden;
+  animation: topicPopupEnter 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.indica-topic-popup-card.is-closing {
+  animation: topicPopupExit 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes topicPopupExit {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+}
+
+.indica-topic-popup-timer-bar {
+  height: 3px;
+  width: 100%;
+  background: #0a0e12;
+  transform-origin: left center;
+  animation-name: popupTimerShrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  flex-shrink: 0;
+}
+
+.indica-topic-popup-card:hover .indica-topic-popup-timer-bar {
+  animation-play-state: paused;
+}
+
+@keyframes popupTimerShrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes topicPopupEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.indica-topic-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  background: #faf9f5;
+  border-bottom: 1.5px solid #0a0e12;
+  flex-shrink: 0;
+}
+
+.indica-topic-popup-header.is-drag-handle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.indica-topic-popup-card.is-dragging {
+  box-shadow: 0 26px 60px rgba(10, 14, 18, 0.32);
+}
+
+.indica-topic-popup-card.is-dragging .indica-topic-popup-header.is-drag-handle {
+  cursor: grabbing;
+}
+
+.indica-topic-popup-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.indica-topic-popup-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d9532f;
+  flex-shrink: 0;
+}
+
+.indica-topic-popup-title-wrap h3 {
+  margin: 0;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0a0e12;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.indica-topic-popup-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid #0a0e12;
+  background: #ffffff;
+  color: #0a0e12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.indica-topic-popup-close:hover {
+  background: #0a0e12;
+  color: #ffffff;
+}
+
+.indica-topic-popup-body {
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.indica-topic-popup-question {
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: #f6efe0;
+  border: 1px solid #e6d8be;
+  font-size: 12.5px;
+  color: #0a0e12;
+  line-height: 1.45;
+}
+
+.indica-topic-popup-reply {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #0a0e12;
+}
+
+.indica-live-activity-card.is-in-popup {
+  width: 100%;
+  box-shadow: none;
+}
+
+.indica-topic-popup-body .indica-live-detail-card,
+.indica-topic-popup-body .indica-live-visual-card,
+.indica-topic-popup-body .indica-live-generated-card,
+.indica-topic-popup-body .indica-live-related-links {
+  margin-left: 0;
+  max-width: 100%;
+}
+
+/* ==========================================================================
+   LIVE SCREEN SHARE PIP + MEMORY & MULTIMODAL EMOTION BADGES
+   ========================================================================== */
+.indica-vision-pill-tag.is-screen {
+  color: #1d4ed8;
+}
+
+.indica-vision-pill-tag.is-mood {
+  color: #be185d;
+  text-transform: capitalize;
+}
+
+.indica-live-screen-pip {
+  position: relative;
+  pointer-events: auto;
+  flex-shrink: 0;
+  width: 212px;
+  height: 118px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0a0e12;
+  border: 2px solid #0a0e12;
+  box-shadow: 0 12px 32px rgba(10, 14, 18, 0.24);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), height 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.indica-live-screen-pip.is-expanded {
+  width: min(420px, 88vw);
+  height: 245px;
+}
+
+.indica-cam-badge.is-screen {
+  background: rgba(29, 78, 216, 0.88);
+}
+
+.indica-turn-meta-tag.is-screen {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+
+.indica-turn-meta-tag.is-memory {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+}
+
+.indica-turn-meta-tag.is-mood {
+  background: rgba(190, 24, 93, 0.11);
+  color: #be185d;
+  text-transform: capitalize;
+}
+
+.indica-live-dock-btn.is-screen-active {
+  background: #eff6ff;
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+}
+
+.indica-pasted-shot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 2px solid #0a0e12;
+  box-shadow: 0 8px 20px rgba(10, 14, 18, 0.14);
+}
+
+.indica-pasted-shot-chip img {
+  width: 44px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(10, 14, 18, 0.14);
+}
+
+.indica-pasted-shot-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.indica-pasted-shot-copy strong {
+  font-size: 11.5px;
+  color: #0a0e12;
+}
+
+.indica-pasted-shot-copy small {
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+.indica-pasted-shot-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid #0a0e12;
+  background: #f6f4ef;
+  color: #0a0e12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.indica-pasted-shot-close:hover {
+  background: #0a0e12;
+  color: #ffffff;
+}
+
 /* Mobile Responsiveness for Indica Live Voice Interface */
 @media (max-width: 768px) {
   .indica-live-aesthetic-header {
@@ -13324,8 +14305,50 @@ a {
   }
 
   .indica-live-floating-dock {
-    padding: 6px 16px;
-    gap: 16px;
+    padding: 6px 14px;
+    gap: 12px;
+  }
+
+  .indica-live-media-dock {
+    top: 64px;
+    right: 10px;
+    left: auto;
+    gap: 8px;
+    max-width: calc(100vw - 20px);
+  }
+
+  .indica-live-camera-pip {
+    width: 118px;
+    height: 84px;
+    border-radius: 14px;
+  }
+
+  .indica-live-camera-pip.is-expanded {
+    width: min(260px, calc(100vw - 24px));
+    height: 175px;
+  }
+
+  .indica-live-screen-pip {
+    width: 136px;
+    height: 84px;
+    border-radius: 14px;
+  }
+
+  .indica-live-screen-pip.is-expanded {
+    width: min(290px, calc(100vw - 24px));
+    height: 180px;
+  }
+
+  .indica-live-visual-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .indica-live-detail-card,
+  .indica-live-visual-card,
+  .indica-live-generated-card,
+  .indica-live-related-links {
+    margin-left: 4px;
+    max-width: 98%;
   }
 }
 
