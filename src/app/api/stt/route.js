@@ -297,11 +297,9 @@ export async function POST(request) {
             ? `${WHISPER_INDIAN_PROMPT} Context: ${contextHint}`
             : WHISPER_INDIAN_PROMPT;
 
-        // 1. Try Groq Whisper Large v3 (Turbo first in low-latency wake mode, Large v3 first for full multi-voice accuracy)
+        // 1. Try Groq Whisper Large v3 (Turbo first for ultra-fast real-time turn turnaround, full Large v3 as immediate fallback)
         if (groqKey) {
-            const groqWhisperModels = mode === "wake"
-                ? ["whisper-large-v3-turbo", "whisper-large-v3"]
-                : ["whisper-large-v3", "whisper-large-v3-turbo"];
+            const groqWhisperModels = ["whisper-large-v3-turbo", "whisper-large-v3"];
 
             for (const model of groqWhisperModels) {
                 try {

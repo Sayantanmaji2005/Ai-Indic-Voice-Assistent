@@ -2789,9 +2789,13 @@ export function IndicaLiveAssistant({
 
             if (canUseDirectPcmWav) {
                 // Primary desktop/unlocked-audio path: deterministic 16kHz PCM .wav ring-buffer.
-                // Completely eliminates Chromium/Edge MediaRecorder WebM muxing failures.
+                // Uses adaptive energy + minimum speech-frame verification + smart end-of-turn timing
+                // so quick commands trigger fast (~740ms) while longer explanations wait cleanly (~1150ms)
+                // until the user finishes speaking their full thought.
                 const preRollPcm = [];
-                let noiseFloor = 0.008;
+                let noiseFloor = 0.0075;
+                let speechFrameCount = 0;
+                let firstSpeechTs = 0;
                 let lastSpeechTs = Date.now();
                 const captureStartTs = Date.now();
                 let flushedTurn = false;
@@ -2815,33 +2819,47 @@ export function IndicaLiveAssistant({
                     const rms = Math.sqrt(sumSq / Math.max(1, input.length));
 
                     if (!hasDetectedSpeech) {
-                        noiseFloor = noiseFloor * 0.92 + Math.min(rms, 0.032) * 0.08;
+                        noiseFloor = noiseFloor * 0.92 + Math.min(rms, 0.028) * 0.08;
                     }
-                    const threshold = Math.max(0.015, noiseFloor * 2.05);
+                    const threshold = Math.max(0.0115, noiseFloor * 1.9);
 
                     if (rms > threshold) {
-                        if (!hasDetectedSpeech) {
-                            resetIdleTimer();
-                            if (preRollPcm.length > 0) {
-                                pcmChunksRef.current.push(...preRollPcm);
-                                preRollPcm.length = 0;
-                            }
-                        }
-                        hasDetectedSpeech = true;
-                        userSpokeRef.current = true;
-                        lastSpeechTs = Date.now();
-                        setIsHearingAudio(true);
-                        pcmChunksRef.current.push(frame);
-                    } else {
-                        setIsHearingAudio(false);
+                        speechFrameCount += 1;
                         if (!hasDetectedSpeech) {
                             preRollPcm.push(frame);
-                            while (preRollPcm.length > 10) preRollPcm.shift();
+                            while (preRollPcm.length > 14) preRollPcm.shift();
+                            // Require 2 active frames (~170ms) or a clear vocal onset so accidental single-frame taps don't cut in
+                            if (speechFrameCount >= 2 || rms > threshold * 1.5) {
+                                hasDetectedSpeech = true;
+                                firstSpeechTs = Date.now();
+                                userSpokeRef.current = true;
+                                resetIdleTimer();
+                                if (preRollPcm.length > 0) {
+                                    pcmChunksRef.current.push(...preRollPcm);
+                                    preRollPcm.length = 0;
+                                }
+                            }
                         } else {
                             pcmChunksRef.current.push(frame);
+                        }
+                        lastSpeechTs = Date.now();
+                        setIsHearingAudio(true);
+                    } else {
+                        if (!hasDetectedSpeech) {
+                            speechFrameCount = 0;
+                            setIsHearingAudio(false);
+                            preRollPcm.push(frame);
+                            while (preRollPcm.length > 14) preRollPcm.shift();
+                        } else {
+                            setIsHearingAudio(false);
+                            pcmChunksRef.current.push(frame);
                             const silentFor = Date.now() - lastSpeechTs;
+                            const spokenSpan = firstSpeechTs ? (lastSpeechTs - firstSpeechTs) : 0;
                             const captureElapsed = Date.now() - captureStartTs;
-                            if (silentFor > 900 || captureElapsed > 11500) {
+                            // Short crisp utterances finalize in ~740ms; multi-clause sentences wait ~1150ms
+                            // so Indica finishes hearing the user's whole thought without cutting them off.
+                            const smartSilenceLimit = spokenSpan >= 1800 ? 1150 : 740;
+                            if (silentFor > smartSilenceLimit || captureElapsed > 16000) {
                                 flushedTurn = true;
                                 const wavBlob = encodeMonoPcmWav(pcmChunksRef.current, ctx.sampleRate, 16000);
                                 pcmChunksRef.current = [];
@@ -3127,8 +3145,18 @@ export function IndicaLiveAssistant({
 
                     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
 
-                    // Crisp natural turn-taking: 850ms after a final phrase, 1300ms during interim pause
-                    const pauseThreshold = hasFinal ? 850 : 1300;
+                    // Smart human turn-taking time management:
+                    // - Wait longer (~1600ms) if user ends mid-thought on a connector word ("and", "aur", "toh", "ki", "tarpor", etc.)
+                    // - Fire quickly (~600ms) if utterance already ends cleanly with punctuation or is a short complete phrase
+                    const endsWithConnector = /(?:,|\b(?:and|or|but|so|because|then|if|that|aur|lekin|toh|kyunki|ki|ya|phir|magar|tarpor|ar|kintu|tai|karon|mane|jodi)\s*)$/i.test(liveText);
+                    const endsWithTerminalPunct = /[.?!।]$/.test(liveText);
+                    const pauseThreshold = endsWithConnector
+                        ? 1600
+                        : hasFinal && endsWithTerminalPunct
+                        ? 600
+                        : hasFinal
+                        ? 820
+                        : 1250;
 
                     silenceTimerRef.current = setTimeout(() => {
                         if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;

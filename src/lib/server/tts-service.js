@@ -115,10 +115,10 @@ const LANGUAGE_ACOUSTIC_PROFILES = {
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     en: {
-        // English: Soft, warm, conversational, calm, gentle peer voice
-        stability: 0.44,
-        similarity_boost: 0.82,
-        style: 0.18,
+        // English: Warm, expressive, crisp, natural feminine conversational peer voice
+        stability: 0.38,
+        similarity_boost: 0.84,
+        style: 0.28,
         use_speaker_boost: true,
         currencyWord: "rupees",
         percentWord: "percent",
@@ -399,7 +399,8 @@ export class ServerTtsService {
             const voice = NATIVE_INDIC_NEURAL_VOICES[langCode] || NATIVE_INDIC_NEURAL_VOICES.hi;
             const tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            const { audioStream } = await tts.toStream(text, { pitch: "+0Hz", rate: "+0%", volume: "+0%" });
+            // Slight +2Hz lift and +5% natural conversational pace for warm, responsive human cadence
+            const { audioStream } = await tts.toStream(text, { pitch: "+2Hz", rate: "+5%", volume: "+0%" });
             const chunks = [];
             return new Promise((resolve) => {
                 const timeout = setTimeout(() => {
