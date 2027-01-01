@@ -9,6 +9,7 @@ import { IndicaSplashLoader } from "@/components/indica-splash-loader";
 import { IndicaLiveAssistant } from "@/components/indica-live-assistant";
 import { useWakeWord } from "@/hooks/use-wake-word";
 import { playLiveSessionStartSound, playLiveSessionEndSound } from "@/lib/audio-cues";
+import { clearLiveSessionSnapshot, loadLiveSessionSnapshot } from "@/lib/live-session-store";
 
 export default function HomePage() {
     const { isAuthenticated, isInitialized, openAuthModal } = useAuth();
@@ -47,6 +48,19 @@ export default function HomePage() {
             liveTimerRef.current = null;
         }
     }, []);
+
+    useEffect(() => {
+        const activeSnapshot = loadLiveSessionSnapshot();
+        if (activeSnapshot?.isActive) {
+            clearViewTimers();
+            clearLiveTimers();
+            setSplashUnderlayMounted(true);
+            setSplashUnderlayReady(true);
+            setShowSplash(false);
+            setIsLiveOpen(true);
+            setLiveStagePhase("open");
+        }
+    }, [clearViewTimers, clearLiveTimers]);
 
     useEffect(() => {
         return () => {
@@ -149,10 +163,12 @@ export default function HomePage() {
     }, [openLiveWithTransition]);
 
     const handleCloseLiveAssistant = useCallback(() => {
+        clearLiveSessionSnapshot();
         closeLiveWithTransition();
     }, [closeLiveWithTransition]);
 
     const handleEndCallToChat = useCallback((sessionId) => {
+        clearLiveSessionSnapshot();
         closeLiveWithTransition(() => {
             if (isAuthenticated) {
                 setCurrentView("workspace");
@@ -176,6 +192,7 @@ export default function HomePage() {
     }, [isAuthenticated, openAuthModal, switchViewSmoothly]);
 
     const handleOpenInWorkspace = useCallback((query, language) => {
+        clearLiveSessionSnapshot();
         closeLiveWithTransition(() => {
             if (!isAuthenticated) {
                 openAuthModal();

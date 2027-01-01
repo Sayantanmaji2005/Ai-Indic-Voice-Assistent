@@ -14295,6 +14295,40 @@ a {
   opacity: 0.9;
 }
 
+.indica-reconnected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1.5px solid #15803d;
+  background: #ecfdf5;
+  color: #15803d;
+}
+
+.indica-update-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1.5px solid #b45309;
+  background: #fffbeb;
+  color: #b45309;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.indica-update-sync-pill:hover {
+  background: #b45309;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
 .indica-turn-meta-tag.is-sync {
   background: rgba(15, 118, 110, 0.12);
   color: #0f766e;

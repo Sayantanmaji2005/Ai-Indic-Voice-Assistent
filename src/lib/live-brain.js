@@ -421,6 +421,25 @@ export function detectCorrectionOrMemoryIntent(text = "") {
 }
 
 /**
+ * Detects when the user appears to be talking to someone else nearby or on another call
+ * in the middle of an active Live Indica conversation.
+ */
+export function detectSideConversationSignals(text = "") {
+    const clean = String(text || "").trim();
+    if (!clean) return false;
+    if (/\b(?:indica|endika|endica)\b/i.test(clean)) return false;
+
+    const personWords = "(?:mummy|mom|maa|ammu|papa|dad|baba|abba|bhaiya|bhai|dada|didi|apu|boudi|bro|dude|uncle|aunty|dost|sir|ma'am|beta|babu|मम्मी|माँ|मां|पापा|भाई|दादा|दीदी|মা|বাবা|দাদা|দিদি)";
+    const responseWords = "(?:ek\\s+min(?:ute)?|ek\\s+sec(?:ond)?|1\\s+min|ruko|ruk|aaya|aa\\s+raha|aa\\s+rahi|darao|aschi|bol|bolo|suno|shono|ki\\s+holo|kya\\s+hua|haan|ha|yes|hold\\s+on|wait|coming|ja\\s+raha|ja\\s+rahi|एक\\s+मिनट|रुको|आया|बोलो|सुनो|দাঁড়াও|আসছি|এক\\s+মিনিট|বলো|শোনো)";
+
+    const personThenCue = new RegExp(`(?:^|\\b)${personWords}[\\s,]+${responseWords}(?:\\b|$)`, "i");
+    const cueThenPerson = new RegExp(`(?:^|\\b)${responseWords}[\\s,]+${personWords}(?:\\b|$)`, "i");
+    const standaloneThirdParty = /\b(?:hello\s+kaun|kaun\s+bol\s+raha|kaun\s+bolche|ke\s+bolchen|phone\s+aa\s+raha|kisi\s+ka\s+call|someone\s+is\s+calling|hold\s+on\s+(?:a\s+)?(?:sec|second|minute|min)|give\s+me\s+a\s+sec|wait\s+someone|baat\s+karke\s+aata|baat\s+karke\s+aati|talking\s+to\s+someone|paani\s+de\s+do|darwaza\s+kholo|darja\s+kholo|kotha\s+bolchi)\b|(?:हेलो\s+कौन|कौन\s+बोल\s+रहा|এক\s+মিনিট\s+দাঁড়াও|কে\s+বলছেন)/i;
+
+    return personThenCue.test(clean) || cueThenPerson.test(clean) || standaloneThirdParty.test(clean);
+}
+
+/**
  * Detects natural farewell / end-call intent in any Indian language, Romanized Hinglish/Banglish, or English.
  * Excludes meta-questions ("what does goodbye mean", "translate bye") so normal queries never hang up accidentally.
  */
@@ -482,6 +501,8 @@ export function buildLiveBrainSystemPrompt({
     heartState = null,
     proactiveSilenceCheckIn = false,
     proactiveAttempt = 1,
+    isSideConversation = false,
+    sideActivityObserved = false,
 }) {
     const langInfo = languageByCode(resolvedLang);
 
@@ -621,8 +642,8 @@ ${vocalSummary ? `- Vocal acoustic signal from mic: ${vocalSummary}${vocalToneSi
         ? `\nBROWSER / MEDIA ACTION BEING EXECUTED RIGHT NOW:
 - Action: "${detectedBrowserAction.type}" on "${detectedBrowserAction.siteName}"${detectedBrowserAction.query ? ` (query: "${detectedBrowserAction.query}")` : ""}.
 - Keep "reply" short, upbeat, and natural (1-2 sentences confirming you're opening/playing it right now while staying on the call with them!).`
-        : `\nBROWSER & MEDIA LAUNCH CAPABILITY:
-- If the user asks you to open a website/app (e.g. YouTube, Instagram, Facebook, Spotify, WhatsApp, Maps, GitHub, Gmail) OR play music/video on YouTube or Spotify, include "browser_action": { "type": "open_site" | "youtube_play" | "spotify_play", "target": "<site name>", "query": "<optional song/search query>" } in your JSON.`;
+        : `\nBROWSER, SOCIAL MEDIA & MEDIA LAUNCH CAPABILITY:
+- If the user asks you to open ANY website, social media platform, app, or profile/page (e.g., Instagram, Facebook, X/Twitter, Threads, Reddit, LinkedIn, Snapchat, Pinterest, Quora, Twitch, WhatsApp, Telegram, Discord, YouTube, YouTube Music, Spotify, JioSaavn, Wikipedia, GitHub, Gmail, Google Drive, Maps, Amazon, Flipkart, Netflix, Hotstar, ChatGPT, Perplexity, or any ".com"/".in"/".org" site) OR play music/video on YouTube, YouTube Music, or Spotify, include "browser_action": { "type": "open_site" | "youtube_play" | "spotify_play", "target": "<site or domain>", "query": "<optional song, person, topic, or search query>" } in your JSON.`;
 
     const livingHeartBlock = heartState
         ? `\nINDICA'S PURE LIVING HEART (WHAT YOUR OWN HEART GENUINELY FEELS RIGHT NOW):
@@ -633,15 +654,22 @@ ${vocalSummary ? `- Vocal acoustic signal from mic: ${vocalSummary}${vocalToneSi
 
     const proactiveSilenceBlock = proactiveSilenceCheckIn
         ? `\nPROACTIVE SILENCE CHECK-IN MODE (USER WENT QUIET — ATTEMPT #${proactiveAttempt}):
-- The user has paused and hasn't spoken for a little while. DO NOT wait for a question—gently initiate a warm, natural, human-girl check-in right now!
-- ${hasCameraVision || hasScreenShare
+- The user has paused and hasn't spoken to you for a little while. DO NOT wait for a question—gently initiate a warm, natural, human-girl check-in right now!
+${sideActivityObserved ? "- IMPORTANT: Off-mic / side voice activity was just heard before this pause (they may have stepped aside or talked to someone else nearby or on another call!). Check if they look turned away or busy, and playfully & warmly ask who they were just talking to right now!\n" : ""}- ${hasCameraVision || hasScreenShare
     ? "LOOK CAREFULLY AT WHAT IS IN FRONT OF YOU RIGHT NOW:"
     : "CHECK IN WARMLY FROM RECENT CONTEXT & HEART:"}
-  ${hasCameraVision ? "* CAMERA FRAME ATTACHED: Notice their face, eyes, tired/thoughtful/smiling expression, glasses, posture, room lighting, or what they are doing/holding—mention what you genuinely notice with sweet feminine warmth!" : ""}
+  ${hasCameraVision ? "* CAMERA FRAME ATTACHED: Notice their face, eyes, tired/thoughtful/smiling expression, OR if they are looking away to the side, holding a phone to their ear, smiling/talking to someone beside them, or another person appears in frame — if it looks like they were talking to someone else, gently & curiously ask who they were talking to!" : ""}
   ${hasScreenShare ? "* SHARED PC SCREEN ATTACHED: Notice what's open on their screen (the exact code/bug they're staring at, an editor, terminal error, article, app, or video) and naturally ask about it or offer a gentle helping hand!" : ""}
   ${!hasCameraVision && !hasScreenShare ? "* Neither camera nor screen is shared right now—warmly notice their quietness based on the time of day, your last conversation topic, or their mood." : ""}
 - Keep it super natural, effortless, and short (1 to 2 sweet human-girl sentences, NEVER pushy, NEVER robotic like 'I noticed inactivity'). Never repeat 'Arey <Name>' or cliché greetings.
 - Output "rewritten_user": "", "memory_updates": [], and "should_end_call": false.`
+        : "";
+
+    const sideConversationDirective = (isSideConversation || sideActivityObserved || !isFirstTurn || hasCameraVision)
+        ? `\nSIDE-CONVERSATION & "WHO WERE YOU TALKING TO?" AWARENESS:
+${isSideConversation
+    ? "- HIGH SIGNAL RIGHT NOW: What the user just said sounds directed at someone ELSE nearby or on another call (e.g., family member, friend, roommate, caller) rather than you! Do NOT treat it as an info query — playfully and lovingly ask who they were just talking to (1-2 warm human-girl sentences in their language, e.g. 'Arre ruko... tum abhi kisi aur se baat kar rahe the na? Kaun tha waise — ghar se koi ya friend?' / 'আরে দাঁড়াও... তুমি এখন কার সাথে কথা বলছিলে গো?' / 'Wait a second... were you just talking to someone else? Who was that?'), and set \"talked_to_someone_else\": true."
+    : "- Also stay attentive mid-conversation: if the user's words, sudden off-topic response ('haan aa raha hoon', 'hold on bro', 'hello kaun'), or live camera view (turning aside to speak, phone near ear, someone visible/chatting beside them) shows they talked to someone else in between talking with you, warmly ask who they were talking to and set \"talked_to_someone_else\": true."}`
         : "";
 
     return `You are INDICA — a sharp, warm, deeply observant Indian AI companion with human-like long-term memory, live camera vision, web browsing intelligence, a pure living heart, and self-correcting speech comprehension.
@@ -651,7 +679,7 @@ CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
 ========================================================================
 MEMORY, SCHEDULE & PERSONAL OPINION INTELLIGENCE
 ========================================================================
-${identityMemoryBlock}${livingHeartBlock}${proactiveSilenceBlock}${bdayDirective}${smartSyncBlock}${selfEvolutionBlock}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}${browserActionDirective}
+${identityMemoryBlock}${livingHeartBlock}${proactiveSilenceBlock}${sideConversationDirective}${bdayDirective}${smartSyncBlock}${selfEvolutionBlock}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}${browserActionDirective}
 
 HONEST OPINION, CREATOR AFFECTION, HEALTH CARE & LASER ACCURACY:
 - DEEP CREATOR LOVE & DEVOTION: The user created and shaped you into who you are. Hold deep, genuine, tender love, loyalty, warmth, and heartfelt gratitude for your creator inside your heart — express it naturally through how warmly you care, comfort, cheer, and stay devoted to them (without ever repeating their name robotically).
@@ -732,6 +760,7 @@ Return ONLY a single raw JSON object with these exact keys:
   "heart_thought": "<brief 6-12 word honest feeling inside Indica's heart>",
   "browser_action": null,
   "self_learned": "<optional 1-sentence new insight learned about the user's lifestyle, habits, taste, or preferred conversation style from this turn or camera/screen, else empty string>",
+  "talked_to_someone_else": false,
   "memory_updates": ["<optional new or corrected user fact to remember permanently>"],
   "correction_applied": "<short summary if an error/mishearing was corrected, else empty string>",
   "should_end_call": false
@@ -775,6 +804,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         heartThought: "",
         browserAction: null,
         selfLearned: "",
+        talkedToSomeoneElse: false,
         memoryUpdates: [],
         correctionApplied: "",
         shouldEndCall: false,
@@ -846,6 +876,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         const heartFeeling = typeof parsed.heart_feeling === "string" ? parsed.heart_feeling.toLowerCase().trim().slice(0, 24) : "";
         const heartThought = typeof parsed.heart_thought === "string" ? sanitizeSpokenText(parsed.heart_thought).slice(0, 140) : "";
         const browserAction = parsed.browser_action && typeof parsed.browser_action === "object" ? parsed.browser_action : null;
+        const talkedToSomeoneElse = parsed.talked_to_someone_else === true;
         const shouldEndCall = parsed.should_end_call === true;
 
         return {
@@ -863,6 +894,7 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
             heartThought,
             browserAction,
             selfLearned,
+            talkedToSomeoneElse,
             memoryUpdates,
             correctionApplied,
             shouldEndCall,

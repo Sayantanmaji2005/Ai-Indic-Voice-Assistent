@@ -1,11 +1,29 @@
 import { NextResponse } from "next/server";
 import { ServerTtsService } from "@/lib/server/tts-service";
+
 export async function POST(request) {
     try {
-        const { text, language, voiceId, emotion, voiceTelemetry } = (await request.json());
+        const { text, language, voiceId, emotion, voiceTelemetry, stream = true } = (await request.json());
         if (!text || !text.trim()) {
             return NextResponse.json({ success: false, message: "No text provided" }, { status: 400 });
         }
+
+        if (stream !== false) {
+            const streamed = await ServerTtsService.synthesizeStream(text, language, voiceId, emotion, voiceTelemetry);
+            if (streamed?.stream) {
+                return new Response(streamed.stream, {
+                    status: 200,
+                    headers: {
+                        "Content-Type": "audio/mpeg",
+                        "Cache-Control": "no-store, max-age=0",
+                        "X-Accel-Buffering": "no",
+                        "X-Indica-Tts-Stream": "1",
+                        "X-Indica-Tts-Provider": streamed.provider || "stream",
+                    },
+                });
+            }
+        }
+
         const audioBuffer = await ServerTtsService.synthesize(text, language, voiceId, emotion, voiceTelemetry);
         if (!audioBuffer) {
             return NextResponse.json(

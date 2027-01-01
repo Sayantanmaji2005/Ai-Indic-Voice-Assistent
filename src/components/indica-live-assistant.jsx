@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste, Play, Laptop, Activity } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste, Play, Pause, Volume2, VolumeX, SkipForward, Laptop, Activity, RefreshCw } from "lucide-react";
 import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
 import { IndicaDockIcon } from "@/components/indica-dock-icons";
 import { AudioWaveformVisualizer } from "@/components/audio-waveform-visualizer";
 import { normalizeHeartState, mapHeartToVoiceMood } from "@/lib/indica-heart";
+import { saveLiveSessionSnapshot, loadLiveSessionSnapshot, clearLiveSessionSnapshot } from "@/lib/live-session-store";
 
 function safeEncodeExternalUrl(raw = "") {
     const trimmed = String(raw || "").trim();
@@ -22,22 +23,48 @@ function safeEncodeExternalUrl(raw = "") {
     }
 }
 
+function isYouTubeEmbedUrl(url = "") {
+    return /^https:\/\/www\.youtube(?:-nocookie)?\.com\/embed\//i.test(String(url || ""));
+}
+
+function buildClientSafeYouTubeEmbedUrl(rawEmbedUrl = "") {
+    const clean = safeEncodeExternalUrl(rawEmbedUrl);
+    if (!clean || !isYouTubeEmbedUrl(clean)) return clean;
+    try {
+        const parsed = new URL(clean);
+        parsed.searchParams.set("enablejsapi", "1");
+        parsed.searchParams.set("playsinline", "1");
+        if (typeof window !== "undefined" && window.location?.origin) {
+            parsed.searchParams.set("origin", window.location.origin);
+        }
+        return parsed.toString();
+    } catch {
+        return clean;
+    }
+}
+
 const PCM_WORKLET_CODE = `
 class IndicaPcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this._buf = new Float32Array(2048);
+    this._buf = new Float32Array(1536);
     this._offset = 0;
+    this._dcPrevIn = 0;
+    this._dcPrevOut = 0;
   }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
     if (!ch || !ch.length) return true;
     for (let i = 0; i < ch.length; i++) {
-      this._buf[this._offset++] = ch[i];
+      const raw = ch[i];
+      const hp = raw - this._dcPrevIn + 0.995 * this._dcPrevOut;
+      this._dcPrevIn = raw;
+      this._dcPrevOut = hp;
+      this._buf[this._offset++] = hp > 0.995 ? 0.995 : hp < -0.995 ? -0.995 : hp;
       if (this._offset >= this._buf.length) {
         const out = this._buf;
         this.port.postMessage(out, [out.buffer]);
-        this._buf = new Float32Array(2048);
+        this._buf = new Float32Array(1536);
         this._offset = 0;
       }
     }
@@ -1096,18 +1123,42 @@ export function IndicaLiveAssistant({
     useEffect(() => {
         isAuthenticatedRef.current = isAuthenticated;
     }, [isAuthenticated]);
-    const liveSessionIdRef = useRef(`live_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
-    const [state, setState] = useState("listening"); // 'listening' | 'thinking' | 'speaking' | 'idle'
-    const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage);
-    const [activeAgent, setActiveAgent] = useState(() => getVoiceAgentForLanguage(initialLanguage === "auto" ? "hi" : initialLanguage));
-    const [detectedLangCode, setDetectedLangCode] = useState(null);
+    const restoredSnapshotRef = useRef(null);
+    if (restoredSnapshotRef.current === null && typeof window !== "undefined") {
+        restoredSnapshotRef.current = loadLiveSessionSnapshot() || false;
+    }
+    const initialSnap =
+        restoredSnapshotRef.current && !String(initialPrompt || "").trim()
+            ? restoredSnapshotRef.current
+            : null;
+    const isResumedSessionMountRef = useRef(Boolean(initialSnap?.isActive));
+    const resumedTurnTriggeredRef = useRef(false);
+    const liveSessionIdRef = useRef(
+        initialSnap?.sessionId ||
+            `live_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
+    );
+    const [state, setState] = useState(initialSnap?.isMuted ? "idle" : "listening"); // 'listening' | 'thinking' | 'speaking' | 'idle'
+    const [selectedLanguage, setSelectedLanguage] = useState(initialSnap?.selectedLanguage || initialLanguage);
+    const [activeAgent, setActiveAgent] = useState(() =>
+        getVoiceAgentForLanguage(
+            initialSnap?.detectedLangCode ||
+                ((initialSnap?.selectedLanguage || initialLanguage) === "auto"
+                    ? "hi"
+                    : initialSnap?.selectedLanguage || initialLanguage)
+        )
+    );
+    const [detectedLangCode, setDetectedLangCode] = useState(initialSnap?.detectedLangCode || null);
     const [langDropdownOpen, setLangDropdownOpen] = useState(false);
-    const [isMuted, setIsMuted] = useState(false);
+    const [isMuted, setIsMuted] = useState(Boolean(initialSnap?.isMuted));
+    const [pendingAppUpdate, setPendingAppUpdate] = useState(false);
+    const [resumedSessionNotice, setResumedSessionNotice] = useState(Boolean(initialSnap?.isActive));
 
     // Live Camera Vision State (Front & Back camera support)
-    const [cameraEnabled, setCameraEnabled] = useState(true);
+    const [cameraEnabled, setCameraEnabled] = useState(initialSnap ? initialSnap.cameraEnabled !== false : true);
     const [cameraStatus, setCameraStatus] = useState("idle"); // 'idle' | 'requesting' | 'active' | 'denied' | 'unavailable'
-    const [cameraFacingMode, setCameraFacingMode] = useState("user"); // 'user' (front) | 'environment' (back)
+    const [cameraFacingMode, setCameraFacingMode] = useState(
+        initialSnap?.cameraFacingMode === "environment" ? "environment" : "user"
+    ); // 'user' (front) | 'environment' (back)
     const [hasMultipleCameras, setHasMultipleCameras] = useState(false);
     const [cameraExpanded, setCameraExpanded] = useState(false);
     const [cameraPos, setCameraPos] = useState(null); // { x, y } when dragged freely
@@ -1119,8 +1170,8 @@ export function IndicaLiveAssistant({
     const cameraVideoRef = useRef(null);
     const cameraStreamRef = useRef(null);
     const cameraCanvasRef = useRef(null);
-    const cameraFacingRef = useRef("user");
-    const cameraEnabledRef = useRef(true);
+    const cameraFacingRef = useRef(initialSnap?.cameraFacingMode === "environment" ? "environment" : "user");
+    const cameraEnabledRef = useRef(initialSnap ? initialSnap.cameraEnabled !== false : true);
     const cameraTokenRef = useRef(0);
 
     useEffect(() => {
@@ -1131,14 +1182,18 @@ export function IndicaLiveAssistant({
         cameraEnabledRef.current = cameraEnabled;
     }, [cameraEnabled]);
 
-    const [showTranscript, setShowTranscript] = useState(true);
-    const [currentUserText, setCurrentUserText] = useState("");
-    const [currentAiText, setCurrentAiText] = useState("");
+    const [showTranscript, setShowTranscript] = useState(initialSnap ? initialSnap.showTranscript !== false : true);
+    const [currentUserText, setCurrentUserText] = useState(
+        initialSnap?.currentUserText || initialSnap?.pendingDraftText || ""
+    );
+    const [currentAiText, setCurrentAiText] = useState(initialSnap?.currentAiText || "");
     const [isHearingAudio, setIsHearingAudio] = useState(false);
-    const [conversationHistory, setConversationHistory] = useState([]);
+    const [conversationHistory, setConversationHistory] = useState(
+        Array.isArray(initialSnap?.conversationHistory) ? initialSnap.conversationHistory : []
+    );
     const [liveSearchSources, setLiveSearchSources] = useState([]);
     const [isLinkRequest, setIsLinkRequest] = useState(false);
-    const [lastSearchQuery, setLastSearchQuery] = useState("");
+    const [lastSearchQuery, setLastSearchQuery] = useState(initialSnap?.lastSearchQuery || "");
     const [liveBrowseSteps, setLiveBrowseSteps] = useState([]);
     const [liveBrowseSourcesPreview, setLiveBrowseSourcesPreview] = useState([]);
     // Live Screen Share, Clipboard Screenshot Paste, Mini HUD (Document PiP) & Multimodal Emotion State
@@ -1147,20 +1202,28 @@ export function IndicaLiveAssistant({
     const [pastedScreenFrame, setPastedScreenFrame] = useState(null); // { dataUrl, label }
     const [pipSupported, setPipSupported] = useState(false);
     const [isPipOpen, setIsPipOpen] = useState(false);
-    const [detectedMood, setDetectedMood] = useState("");
-    const [detectedMoodCue, setDetectedMoodCue] = useState("");
+    const [detectedMood, setDetectedMood] = useState(initialSnap?.detectedMood || "");
+    const [detectedMoodCue, setDetectedMoodCue] = useState(initialSnap?.detectedMoodCue || "");
     const [cameraWellnessSignal, setCameraWellnessSignal] = useState({ level: "calm", fatigueScore: 0, cue: "" });
     const [ambientCompanionEnabled, setAmbientCompanionEnabled] = useState(true);
     const [indicaHeart, setIndicaHeart] = useState(() => normalizeHeartState());
     const [pcCompanionConnected, setPcCompanionConnected] = useState(false);
-    const [activeMediaPlayer, setActiveMediaPlayer] = useState(null);
+    const [activeMediaPlayer, setActiveMediaPlayer] = useState(initialSnap?.activeMediaPlayer || null);
     const [mediaPlayerPos, setMediaPlayerPos] = useState(null);
+    const [mediaPaused, setMediaPaused] = useState(Boolean(initialSnap?.mediaPaused));
+    const [mediaMuted, setMediaMuted] = useState(Boolean(initialSnap?.mediaMuted));
     const screenVideoRef = useRef(null);
     const screenStreamRef = useRef(null);
     const screenCanvasRef = useRef(null);
     const pastedScreenFrameRef = useRef(null);
     const pipWindowRef = useRef(null);
     const mediaPlayerRef = useRef(null);
+    const mediaIframeRef = useRef(null);
+    const activeMediaPlayerRef = useRef(null);
+    const mediaPausedRef = useRef(false);
+    const youtubePausedForSpeechRef = useRef(false);
+    activeMediaPlayerRef.current = activeMediaPlayer;
+    mediaPausedRef.current = mediaPaused;
     const pcCompanionConnectedRef = useRef(false);
     const companionWatchArmedRef = useRef(false);
     const consecutiveSttErrorsRef = useRef(0);
@@ -1319,11 +1382,11 @@ export function IndicaLiveAssistant({
     }, [isOpen, isClosing, cameraStatus, detectedMood]);
     const [liveBrowseQueryLabel, setLiveBrowseQueryLabel] = useState("");
     const [expandedTraceTurns, setExpandedTraceTurns] = useState({});
-    const [isSplitStageActive, setIsSplitStageActive] = useState(false);
-    const [mainStageTopic, setMainStageTopic] = useState("");
+    const [isSplitStageActive, setIsSplitStageActive] = useState(Boolean(initialSnap?.isSplitStageActive));
+    const [mainStageTopic, setMainStageTopic] = useState(initialSnap?.mainStageTopic || "");
     const [topicPopups, setTopicPopups] = useState([]);
-    const isSplitStageRef = useRef(false);
-    const mainStageTopicRef = useRef("");
+    const isSplitStageRef = useRef(Boolean(initialSnap?.isSplitStageActive));
+    const mainStageTopicRef = useRef(initialSnap?.mainStageTopic || "");
     const popupZCounterRef = useRef(1);
     const popupTimersRef = useRef(new Map());
     const chatScrollRef = useRef(null);
@@ -1462,7 +1525,8 @@ export function IndicaLiveAssistant({
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
     const currentAudioRef = useRef(null);
-    const isMutedRef = useRef(false);
+    const ttsAbortControllerRef = useRef(null);
+    const isMutedRef = useRef(Boolean(initialSnap?.isMuted));
     const silenceTimerRef = useRef(null);
     const speechSafetyTimerRef = useRef(null);
     const vadIntervalRef = useRef(null);
@@ -1478,8 +1542,25 @@ export function IndicaLiveAssistant({
     const isStartingRef = useRef(false);
     const preferWhisperCaptureRef = useRef(false);
     const userSpokeRef = useRef(false);
-    const liveTextRef = useRef("");
-    const detectedLanguageRef = useRef(null);
+    const liveTextRef = useRef(initialSnap?.pendingDraftText || "");
+    const detectedLanguageRef = useRef(initialSnap?.detectedLangCode || null);
+    const currentUserTextRef = useRef(currentUserText);
+    const currentAiTextRef = useRef(currentAiText);
+    const lastSearchQueryRef = useRef(lastSearchQuery);
+    const detectedMoodRef = useRef(detectedMood);
+    const detectedMoodCueRef = useRef(detectedMoodCue);
+    const showTranscriptRef = useRef(showTranscript);
+    const mediaMutedRef = useRef(mediaMuted);
+    const initialBuildIdRef = useRef(null);
+    const sideActivityObservedRef = useRef(false);
+    const lastSideActivityAtRef = useRef(0);
+    currentUserTextRef.current = currentUserText;
+    currentAiTextRef.current = currentAiText;
+    lastSearchQueryRef.current = lastSearchQuery;
+    detectedMoodRef.current = detectedMood;
+    detectedMoodCueRef.current = detectedMoodCue;
+    showTranscriptRef.current = showTranscript;
+    mediaMutedRef.current = mediaMuted;
     const startListeningRef = useRef(null);
     const idleFollowupTimerRef = useRef(null);
     const idleHangupHandlerRef = useRef(null);
@@ -2005,7 +2086,11 @@ export function IndicaLiveAssistant({
         }
 
         // Show draggable in-app player (YouTube/Spotify) or launch status card while voice chat continues
-        const suppressAutoEmbed = launchedVia === "pc-companion" && Boolean(action.embedUrl);
+        const safeEmbedUrl = buildClientSafeYouTubeEmbedUrl(action.embedUrl || "");
+        const suppressAutoEmbed = launchedVia === "pc-companion" && Boolean(safeEmbedUrl);
+        setMediaPaused(false);
+        setMediaMuted(false);
+        youtubePausedForSpeechRef.current = false;
         setActiveMediaPlayer({
             id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             type: action.type || "open_site",
@@ -2014,13 +2099,92 @@ export function IndicaLiveAssistant({
             title: action.title || action.siteName || "Action",
             query: action.query || "",
             url: primaryUrl,
-            embedUrl: action.embedUrl || "",
+            embedUrl: safeEmbedUrl,
             deepLinkUrl: action.deepLinkUrl || "",
-            embedActive: Boolean(action.embedUrl) && !suppressAutoEmbed,
-            launchedVia: launchedVia || (action.embedUrl ? "in-app" : "ready"),
-            popupBlocked: !launchedVia && !action.embedUrl,
+            queue: Array.isArray(action.queue) ? action.queue : [],
+            queueIndex: 0,
+            embedActive: Boolean(safeEmbedUrl) && !suppressAutoEmbed,
+            launchedVia: launchedVia || (safeEmbedUrl ? "in-app" : "ready"),
+            popupBlocked: !launchedVia && !safeEmbedUrl,
             isMinimized: false,
         });
+    }, []);
+
+    const sendYouTubeIframeCommand = useCallback((func, args = []) => {
+        const current = activeMediaPlayerRef.current;
+        const win = mediaIframeRef.current?.contentWindow;
+        if (!win || !current?.embedActive || !isYouTubeEmbedUrl(current?.embedUrl)) return false;
+        try {
+            win.postMessage(
+                JSON.stringify({ event: "command", func, args }),
+                "https://www.youtube.com"
+            );
+            return true;
+        } catch {
+            return false;
+        }
+    }, []);
+
+    const handleMediaPlayPause = useCallback(() => {
+        const nextPaused = !mediaPausedRef.current;
+        youtubePausedForSpeechRef.current = false;
+        if (sendYouTubeIframeCommand(nextPaused ? "pauseVideo" : "playVideo")) {
+            setMediaPaused(nextPaused);
+        }
+    }, [sendYouTubeIframeCommand]);
+
+    const handleMediaMuteToggle = useCallback(() => {
+        const nextMuted = !mediaMuted;
+        if (sendYouTubeIframeCommand(nextMuted ? "mute" : "unMute")) {
+            setMediaMuted(nextMuted);
+        }
+    }, [mediaMuted, sendYouTubeIframeCommand]);
+
+    const handleMediaNextTrack = useCallback(async () => {
+        const current = activeMediaPlayerRef.current;
+        if (!current) return;
+        let queue = Array.isArray(current.queue) ? current.queue : [];
+        let nextIndex = (Number(current.queueIndex) || 0) + 1;
+
+        if (queue.length <= 1 && current.query) {
+            try {
+                const res = await fetch("/api/youtube", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "search", query: current.query, limit: 6 }),
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data?.results) && data.results.length > 0) {
+                        queue = data.results;
+                        nextIndex = queue.length > 1 ? 1 : 0;
+                    }
+                }
+            } catch {
+                return;
+            }
+        }
+
+        if (queue.length === 0) return;
+        const wrappedIndex = nextIndex % queue.length;
+        const nextTrack = queue[wrappedIndex];
+        if (!nextTrack?.embedUrl) return;
+
+        setMediaPaused(false);
+        setActiveMediaPlayer((prev) =>
+            prev
+                ? {
+                      ...prev,
+                      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      title: nextTrack.title || prev.title,
+                      url: nextTrack.watchUrl || prev.url,
+                      embedUrl: buildClientSafeYouTubeEmbedUrl(nextTrack.embedUrl),
+                      embedActive: true,
+                      queue,
+                      queueIndex: wrappedIndex,
+                  }
+                : prev
+        );
     }, []);
 
     // Real-time vocal acoustic sampling (RMS energy + zero-crossing pitch brightness) during listening
@@ -2230,6 +2394,14 @@ export function IndicaLiveAssistant({
             clearInterval(audioProgressTimerRef.current);
             audioProgressTimerRef.current = null;
         }
+        if (ttsAbortControllerRef.current) {
+            try {
+                ttsAbortControllerRef.current.abort();
+            } catch {
+                // ignore
+            }
+            ttsAbortControllerRef.current = null;
+        }
         if (currentAudioRef.current) {
             const stoppedAudio = currentAudioRef.current;
             try {
@@ -2269,6 +2441,7 @@ export function IndicaLiveAssistant({
         if (pendingEndCallRef.current && !isEndingCallRef.current) {
             pendingEndCallRef.current = false;
             isEndingCallRef.current = true;
+            clearLiveSessionSnapshot();
             sessionTokenRef.current += 1;
             resetIdleTimer();
             if (recognitionRef.current) {
@@ -2291,6 +2464,13 @@ export function IndicaLiveAssistant({
             const returnCb = onReturnToChat || onClose;
             returnCb?.(liveSessionIdRef.current);
             return;
+        }
+
+        if (youtubePausedForSpeechRef.current) {
+            youtubePausedForSpeechRef.current = false;
+            if (!mediaPausedRef.current) {
+                sendYouTubeIframeCommand("playVideo");
+            }
         }
 
         if (!isMutedRef.current && !isEndingCallRef.current) {
@@ -2408,6 +2588,16 @@ export function IndicaLiveAssistant({
     const playAiSpokenResponse = useCallback(async (text, lang, emotion = "") => {
         stopAiSpeech();
 
+        if (
+            activeMediaPlayerRef.current?.embedActive &&
+            isYouTubeEmbedUrl(activeMediaPlayerRef.current?.embedUrl) &&
+            !mediaPausedRef.current
+        ) {
+            if (sendYouTubeIframeCommand("pauseVideo")) {
+                youtubePausedForSpeechRef.current = true;
+            }
+        }
+
         // Pause recognition while AI speaks to prevent echo loop
         if (recognitionRef.current) {
             sessionTokenRef.current += 1;
@@ -2422,6 +2612,16 @@ export function IndicaLiveAssistant({
             recognitionRef.current = null;
         }
 
+        const streamController = new AbortController();
+        ttsAbortControllerRef.current = streamController;
+        const timeoutTimer = setTimeout(() => {
+            try {
+                streamController.abort();
+            } catch {
+                // ignore
+            }
+        }, 30000);
+
         try {
             const ttsRes = await fetch("/api/tts", {
                 method: "POST",
@@ -2429,6 +2629,7 @@ export function IndicaLiveAssistant({
                 body: JSON.stringify({
                     text,
                     language: lang,
+                    stream: true,
                     ...(emotion ? { emotion } : {}),
                     voiceTelemetry: {
                         fatigueScore: cameraWellnessRef.current?.fatigueScore || 0,
@@ -2436,15 +2637,12 @@ export function IndicaLiveAssistant({
                         mood: indicaHeartRef.current?.feeling || emotion || "",
                     },
                 }),
-                // Server synthesis may try Edge Neural and one or more provider
-                // fallbacks before it can return a complete audio file.
-                signal: AbortSignal.timeout(30000),
+                signal: streamController.signal,
             });
+            clearTimeout(timeoutTimer);
 
             if (ttsRes.ok) {
-                const blob = await ttsRes.blob();
-                if (blob.size > 200) {
-                    const audioUrl = URL.createObjectURL(blob);
+                const startNativeAudioElement = (audioUrl, cleanupHook = null) => {
                     const audio = new Audio(audioUrl);
                     audio.preload = "auto";
                     audio.volume = 1;
@@ -2464,6 +2662,7 @@ export function IndicaLiveAssistant({
                         fallbackStarted = true;
                         clearSpeechSafetyTimer();
                         clearAudioProgressTimer();
+                        cleanupHook?.();
                         audio.onended = null;
                         audio.onerror = null;
                         audio.onplaying = null;
@@ -2487,13 +2686,12 @@ export function IndicaLiveAssistant({
                         speechSafetyTimerRef.current = setTimeout(fallbackFromAudio, safetyMs);
                     };
 
-                    // Keep playback on the browser's native audio output path. Sending a
-                    // media element through Web Audio can mute it if that context suspends.
                     ttsAnalyserRef.current = null;
 
                     audio.onended = () => {
                         clearSpeechSafetyTimer();
                         clearAudioProgressTimer();
+                        cleanupHook?.();
                         URL.revokeObjectURL(audioUrl);
                         currentAudioRef.current = null;
                         ttsAnalyserRef.current = null;
@@ -2517,12 +2715,118 @@ export function IndicaLiveAssistant({
                             currentAudioRef.current === audio &&
                             !audio.paused &&
                             !audio.ended &&
-                            Date.now() - lastAudioProgressAt > 7000
+                            Date.now() - lastAudioProgressAt > 7500
                         ) {
                             fallbackFromAudio();
                         }
                     }, 2000);
 
+                    return { audio, fallbackFromAudio };
+                };
+
+                const canStreamMse =
+                    typeof window !== "undefined" &&
+                    typeof window.MediaSource !== "undefined" &&
+                    window.MediaSource.isTypeSupported?.("audio/mpeg") &&
+                    Boolean(ttsRes.body) &&
+                    ttsRes.headers.get("x-indica-tts-stream") === "1";
+
+                if (canStreamMse) {
+                    let reader = null;
+                    try {
+                        const mediaSource = new window.MediaSource();
+                        const mseUrl = URL.createObjectURL(mediaSource);
+                        const rawBackupChunks = [];
+                        let streamFinished = false;
+                        let playStarted = false;
+                        let abortedByStop = false;
+
+                        const abortReader = () => {
+                            abortedByStop = true;
+                            try {
+                                reader?.cancel?.().catch(() => {});
+                            } catch {
+                                // ignore
+                            }
+                        };
+
+                        const { audio, fallbackFromAudio } = startNativeAudioElement(mseUrl, abortReader);
+
+                        mediaSource.addEventListener("sourceopen", async () => {
+                            if (abortedByStop || currentAudioRef.current !== audio) return;
+                            let sourceBuffer = null;
+                            try {
+                                sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg");
+                            } catch {
+                                fallbackFromAudio();
+                                return;
+                            }
+
+                            const appendQueue = [];
+                            const flushNext = () => {
+                                if (abortedByStop || currentAudioRef.current !== audio) return;
+                                if (!sourceBuffer || sourceBuffer.updating) return;
+                                if (appendQueue.length > 0) {
+                                    const nextChunk = appendQueue.shift();
+                                    try {
+                                        sourceBuffer.appendBuffer(nextChunk);
+                                    } catch {
+                                        if (!playStarted && rawBackupChunks.length > 0) {
+                                            const blobUrl = URL.createObjectURL(new Blob(rawBackupChunks, { type: "audio/mpeg" }));
+                                            audio.src = blobUrl;
+                                            void audio.play().catch(fallbackFromAudio);
+                                        }
+                                    }
+                                } else if (streamFinished && mediaSource.readyState === "open") {
+                                    try {
+                                        mediaSource.endOfStream();
+                                    } catch {
+                                        // ignore
+                                    }
+                                }
+                            };
+
+                            sourceBuffer.addEventListener("updateend", () => {
+                                if (abortedByStop || currentAudioRef.current !== audio) return;
+                                if (!playStarted) {
+                                    playStarted = true;
+                                    void audio.play().catch(fallbackFromAudio);
+                                }
+                                flushNext();
+                            });
+
+                            try {
+                                reader = ttsRes.body.getReader();
+                                while (!abortedByStop) {
+                                    const { value, done } = await reader.read();
+                                    if (done) {
+                                        streamFinished = true;
+                                        flushNext();
+                                        break;
+                                    }
+                                    if (value && value.byteLength > 0) {
+                                        if (!playStarted) rawBackupChunks.push(value);
+                                        appendQueue.push(value);
+                                        flushNext();
+                                    }
+                                }
+                            } catch {
+                                if (!abortedByStop && !playStarted) {
+                                    fallbackFromAudio();
+                                }
+                            }
+                        }, { once: true });
+
+                        return;
+                    } catch {
+                        // Fall through smoothly to buffered blob playback
+                    }
+                }
+
+                const blob = await ttsRes.blob();
+                if (blob.size > 200) {
+                    const audioUrl = URL.createObjectURL(blob);
+                    const { audio, fallbackFromAudio } = startNativeAudioElement(audioUrl);
                     try {
                         await audio.play();
                     } catch (playError) {
@@ -2533,7 +2837,16 @@ export function IndicaLiveAssistant({
                 }
             }
         } catch (e) {
-            console.warn("TTS fetch attempt notice:", e);
+            clearTimeout(timeoutTimer);
+            if (e?.name !== "AbortError") {
+                console.warn("TTS fetch attempt notice:", e);
+            } else {
+                return;
+            }
+        } finally {
+            if (ttsAbortControllerRef.current === streamController) {
+                ttsAbortControllerRef.current = null;
+            }
         }
 
         fallbackBrowserSpeech(text, lang);
@@ -2618,6 +2931,7 @@ export function IndicaLiveAssistant({
         }
 
         idlePromptCountRef.current = 0;
+        sideActivityObservedRef.current = false;
         isProcessingTurnRef.current = true;
         liveTextRef.current = "";
         userSpokeRef.current = false;
@@ -2982,6 +3296,7 @@ export function IndicaLiveAssistant({
                     ...(turnSyncedCount > 0 ? { syncedContextCount: turnSyncedCount } : {}),
                     ...(turnSelfLearned ? { selfLearned: turnSelfLearned } : {}),
                     ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
+                    ...(data.talkedToSomeoneElse ? { talkedToSomeoneElse: true } : {}),
                     ...(turnBrowserAction ? { browserAction: turnBrowserAction } : {}),
                 },
             ];
@@ -3561,6 +3876,9 @@ export function IndicaLiveAssistant({
             recognition.onspeechstart = () => {
                 if (token !== sessionTokenRef.current || isProcessingTurnRef.current) return;
                 setIsHearingAudio(true);
+                if (conversationHistoryRef.current.length > 0) {
+                    lastSideActivityAtRef.current = Date.now();
+                }
                 resetIdleTimer();
             };
 
@@ -3712,6 +4030,13 @@ export function IndicaLiveAssistant({
                 }
 
                 if (stateRef.current === "listening" && !isMutedRef.current && !isProcessingTurnRef.current) {
+                    if (
+                        conversationHistoryRef.current.length > 0 &&
+                        lastSideActivityAtRef.current > 0 &&
+                        Date.now() - lastSideActivityAtRef.current < 15000
+                    ) {
+                        sideActivityObservedRef.current = true;
+                    }
                     if (consecutiveErrorsRef.current >= 2) {
                         preferWhisperCaptureRef.current = true;
                         void startAmplifiedWhisperCapture(token);
@@ -3791,12 +4116,20 @@ export function IndicaLiveAssistant({
                 timeStyle: "short",
             });
 
+            const sideObserved = Boolean(
+                sideActivityObservedRef.current &&
+                lastSideActivityAtRef.current > 0 &&
+                Date.now() - lastSideActivityAtRef.current < 120000
+            );
+            sideActivityObservedRef.current = false;
+
             const res = await fetch("/api/live-chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     proactiveSilenceCheckIn: true,
                     proactiveAttempt: attempt,
+                    sideActivityObserved: sideObserved,
                     history: cleanApiHistory,
                     language: selectedLanguageRef.current,
                     lastDetectedLanguage: detectedLanguageRef.current || selectedLanguageRef.current,
@@ -3875,6 +4208,13 @@ export function IndicaLiveAssistant({
         }
 
         isProcessingTurnRef.current = false;
+        if (youtubePausedForSpeechRef.current) {
+            youtubePausedForSpeechRef.current = false;
+            if (!mediaPausedRef.current) {
+                sendYouTubeIframeCommand("playVideo");
+            }
+        }
+
         if (!isMutedRef.current && !isEndingCallRef.current) {
             setState("listening");
             startListeningRef.current?.();
@@ -3903,12 +4243,18 @@ export function IndicaLiveAssistant({
         // - Strained (camera fatigue 52-71): 48s on 1st, 62s on 2nd
         // - Fatigued (camera fatigue >= 72): gentler 52s / 70s spacing
         const attemptNum = idlePromptCountRef.current;
+        const hasFreshSideChatter = Boolean(
+            sideActivityObservedRef.current &&
+            lastSideActivityAtRef.current > 0 &&
+            Date.now() - lastSideActivityAtRef.current < 90000 &&
+            conversationHistoryRef.current.length > 0
+        );
         const fatigueScore = Number(cameraWellnessRef.current?.fatigueScore) || 0;
         const wellnessLevel = cameraWellnessRef.current?.level || "calm";
         const isFatigued = wellnessLevel === "fatigued" || fatigueScore >= 72;
         const isStrained = !isFatigued && (wellnessLevel === "strained" || fatigueScore >= 52);
         const targetSecs = attemptNum === 0
-            ? (isFatigued ? 52 : isStrained ? 48 : 45)
+            ? (hasFreshSideChatter ? 16 : isFatigued ? 52 : isStrained ? 48 : 45)
             : attemptNum === 1
             ? (isFatigued ? 70 : isStrained ? 62 : 55)
             : 60;
@@ -3930,84 +4276,244 @@ export function IndicaLiveAssistant({
     }, [isOpen, isClosing, resetIdleTimer, triggerProactiveSilenceCheckIn]);
     idleHangupHandlerRef.current = scheduleIdleHangup;
 
-    // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
+    const flushLiveSessionSnapshot = useCallback((reconnectReason = "active") => {
+        if (!isOpen || isClosing || isEndingCallRef.current || pendingEndCallRef.current) return;
+        saveLiveSessionSnapshot({
+            isActive: true,
+            sessionId: liveSessionIdRef.current,
+            callStartedAt: callStartedAtRef.current,
+            reconnectReason,
+            selectedLanguage: selectedLanguageRef.current,
+            detectedLangCode: detectedLanguageRef.current,
+            showTranscript: showTranscriptRef.current,
+            isMuted: isMutedRef.current,
+            cameraEnabled: cameraEnabledRef.current,
+            cameraFacingMode: cameraFacingRef.current,
+            isSplitStageActive: isSplitStageRef.current,
+            mainStageTopic: mainStageTopicRef.current,
+            currentUserText: currentUserTextRef.current,
+            currentAiText: currentAiTextRef.current,
+            lastSearchQuery: lastSearchQueryRef.current,
+            pendingDraftText: liveTextRef.current || currentUserTextRef.current || "",
+            wasThinking: stateRef.current === "thinking" || isProcessingTurnRef.current,
+            wasSpeaking: stateRef.current === "speaking",
+            detectedMood: detectedMoodRef.current,
+            detectedMoodCue: detectedMoodCueRef.current,
+            mediaPaused: mediaPausedRef.current,
+            mediaMuted: mediaMutedRef.current,
+            activeMediaPlayer: activeMediaPlayerRef.current,
+            conversationHistory: conversationHistoryRef.current,
+        });
+    }, [isOpen, isClosing]);
+
+    const handleApplyUpdateWithoutCutting = useCallback(async () => {
+        flushLiveSessionSnapshot("update");
+        try {
+            if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg?.waiting) {
+                    reg.waiting.postMessage({ type: "SKIP_WAITING" });
+                }
+            }
+        } catch {
+            // ignore SW skipWaiting errors
+        }
+        if (typeof window !== "undefined") {
+            window.location.reload();
+        }
+    }, [flushLiveSessionSnapshot]);
+
+    // Continuous live snapshot save (never clears on unmount — only explicit call hangup clears it)
+    useEffect(() => {
+        if (!isOpen || isClosing) return;
+        flushLiveSessionSnapshot("active");
+    }, [
+        isOpen,
+        isClosing,
+        flushLiveSessionSnapshot,
+        conversationHistory,
+        state,
+        selectedLanguage,
+        detectedLangCode,
+        isMuted,
+        cameraEnabled,
+        cameraFacingMode,
+        showTranscript,
+        isSplitStageActive,
+        mainStageTopic,
+        currentUserText,
+        currentAiText,
+        lastSearchQuery,
+        activeMediaPlayer,
+        mediaPaused,
+        mediaMuted,
+        detectedMood,
+    ]);
+
+    // Flush snapshot synchronously right before browser refresh / tab hide / SW reload
+    useEffect(() => {
+        if (!isOpen || isClosing) return;
+        const onFlushReload = () => flushLiveSessionSnapshot("reload");
+        const onVisibilityChange = () => {
+            if (document.visibilityState === "hidden") {
+                flushLiveSessionSnapshot("background");
+            }
+        };
+        window.addEventListener("beforeunload", onFlushReload);
+        window.addEventListener("pagehide", onFlushReload);
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        return () => {
+            window.removeEventListener("beforeunload", onFlushReload);
+            window.removeEventListener("pagehide", onFlushReload);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+        };
+    }, [isOpen, isClosing, flushLiveSessionSnapshot]);
+
+    // Background deployment & PWA update detector so new pushes don't surprise-cut live talks
+    useEffect(() => {
+        if (!isOpen || isClosing) return;
+        let cancelled = false;
+        const checkHealthVersion = async () => {
+            try {
+                const res = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(3500) });
+                if (!res.ok || cancelled) return;
+                const data = await res.json().catch(() => null);
+                const latestBuildId = data?.buildId ? String(data.buildId) : "";
+                if (!latestBuildId || latestBuildId === "dev-local") return;
+                if (!initialBuildIdRef.current) {
+                    initialBuildIdRef.current = latestBuildId;
+                } else if (latestBuildId !== initialBuildIdRef.current) {
+                    setPendingAppUpdate(true);
+                }
+            } catch {
+                // ignore offline check
+            }
+        };
+        const onSwUpdate = () => setPendingAppUpdate(true);
+        window.addEventListener("indica:app-update-available", onSwUpdate);
+        void checkHealthVersion();
+        const timer = setInterval(checkHealthVersion, 35000);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+            window.removeEventListener("indica:app-update-available", onSwUpdate);
+        };
+    }, [isOpen, isClosing]);
+
+    useEffect(() => {
+        if (!resumedSessionNotice) return;
+        const t = setTimeout(() => setResumedSessionNotice(false), 4000);
+        return () => clearTimeout(t);
+    }, [resumedSessionNotice]);
+
+    // Mount Lifecycle (with optional trailing command OR seamless reconnect across reload/push)
     useEffect(() => {
         let timer = null;
         if (isOpen && !isClosing) {
-            callStartedAtRef.current = Date.now();
             initialPromptHandledRef.current = false;
             idlePromptCountRef.current = 0;
-            isSplitStageRef.current = false;
-            setIsSplitStageActive(false);
-            mainStageTopicRef.current = "";
-            setMainStageTopic("");
-            setTopicPopups([]);
-            setDetectedMood("");
-            setDetectedMoodCue("");
-            setActiveMediaPlayer(null);
-            setMediaPlayerPos(null);
-            setCameraPos(null);
-            setScreenPos(null);
-            setDraggingId(null);
             initAudioContext();
             if (cameraEnabledRef.current) {
                 void startCameraStream(cameraFacingRef.current, false);
             }
 
-            if (initialPrompt && initialPrompt.trim() && !initialPromptHandledRef.current) {
-                initialPromptHandledRef.current = true;
-                timer = setTimeout(() => {
-                    processUserSpokenTurnRef.current?.(initialPrompt.trim());
-                }, 220);
-            } else {
-                const bday = userMemoryRef.current?.birthdayContext;
-                const bdayKey = `indica_live_bday_wished_${new Date().getFullYear()}`;
-                let alreadyWishedToday = false;
-                try {
-                    alreadyWishedToday = window.localStorage?.getItem(bdayKey) === "1";
-                } catch {
-                    alreadyWishedToday = false;
+            const activeSnap = isResumedSessionMountRef.current ? restoredSnapshotRef.current : null;
+            if (activeSnap?.isActive && !initialPrompt?.trim()) {
+                callStartedAtRef.current = Number(activeSnap.callStartedAt) || Date.now();
+                const resumeLang = activeSnap.detectedLangCode || (selectedLanguageRef.current === "auto" ? getDominantVoiceLanguage(accountHistoryRef.current, "en") : selectedLanguageRef.current);
+                if (resumeLang) {
+                    detectedLanguageRef.current = resumeLang;
+                    setDetectedLangCode(resumeLang);
+                    setActiveAgent(getVoiceAgentForLanguage(resumeLang));
                 }
-                if (bday?.isBirthdayToday && !alreadyWishedToday) {
-                    try {
-                        window.localStorage?.setItem(bdayKey, "1");
-                    } catch {
-                        // ignore
+                setResumedSessionNotice(true);
+
+                const unfinishedDraft = String(activeSnap.pendingDraftText || "").trim();
+                const shouldRetryThinking = Boolean(activeSnap.wasThinking && unfinishedDraft.length >= 2 && !resumedTurnTriggeredRef.current);
+
+                timer = setTimeout(() => {
+                    if (shouldRetryThinking) {
+                        resumedTurnTriggeredRef.current = true;
+                        liveTextRef.current = "";
+                        processUserSpokenTurnRef.current?.(unfinishedDraft);
+                    } else if (!isMutedRef.current) {
+                        isProcessingTurnRef.current = false;
+                        setState("listening");
+                        startListeningRef.current?.();
+                    } else {
+                        setState("idle");
                     }
-                    const first = userMemoryRef.current?.userFirstName;
-                    const dominantLang = getDominantVoiceLanguage(accountHistoryRef.current, "en");
-                    if (selectedLanguageRef.current === "auto") {
-                        detectedLanguageRef.current = dominantLang;
-                        setDetectedLangCode(dominantLang);
-                        setActiveAgent(getVoiceAgentForLanguage(dominantLang));
-                    }
-                    const lang = selectedLanguageRef.current === "auto" ? dominantLang : selectedLanguageRef.current;
-                    const wishLine = lang === "bn"
-                        ? `শুভ জন্মদিন${first ? ` ${first}` : ""}! আজকের দিনটা আপনার খুব সুন্দর ও আনন্দময় কাটুক। বলুন, আজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?`
-                        : lang === "hi"
-                        ? `जन्मदिन की ढेरों शुभकामनाएँ${first ? ` ${first}` : ""}! आशा है आपका आज का दिन बहुत खास रहे। बताइए, आज मैं आपकी क्या मदद कर सकती हूँ?`
-                        : `Happy Birthday${first ? `, ${first}` : ""}! Wishing you a truly wonderful year ahead. Tell me, how can I help make your day special?`;
+                }, 260);
+            } else {
+                callStartedAtRef.current = Date.now();
+                isSplitStageRef.current = false;
+                setIsSplitStageActive(false);
+                mainStageTopicRef.current = "";
+                setMainStageTopic("");
+                setTopicPopups([]);
+                setDetectedMood("");
+                setDetectedMoodCue("");
+                setActiveMediaPlayer(null);
+                setMediaPlayerPos(null);
+                setCameraPos(null);
+                setScreenPos(null);
+                setDraggingId(null);
+
+                if (initialPrompt && initialPrompt.trim() && !initialPromptHandledRef.current) {
+                    initialPromptHandledRef.current = true;
                     timer = setTimeout(() => {
-                        isProcessingTurnRef.current = true;
-                        setCurrentAiText(wishLine);
-                        setState("speaking");
-                        void playAiSpokenResponseRef.current?.(wishLine, lang);
-                    }, 360);
+                        processUserSpokenTurnRef.current?.(initialPrompt.trim());
+                    }, 220);
                 } else {
-                    const dominantLang = getDominantVoiceLanguage(accountHistoryRef.current, "en");
-                    if (selectedLanguageRef.current === "auto") {
-                        detectedLanguageRef.current = dominantLang;
-                        setDetectedLangCode(dominantLang);
-                        setActiveAgent(getVoiceAgentForLanguage(dominantLang));
+                    const bday = userMemoryRef.current?.birthdayContext;
+                    const bdayKey = `indica_live_bday_wished_${new Date().getFullYear()}`;
+                    let alreadyWishedToday = false;
+                    try {
+                        alreadyWishedToday = window.localStorage?.getItem(bdayKey) === "1";
+                    } catch {
+                        alreadyWishedToday = false;
                     }
-                    const openingLang = selectedLanguageRef.current === "auto" ? dominantLang : selectedLanguageRef.current;
-                    const openingLine = getTimeAwareOpening(openingLang, userMemoryRef.current?.userFirstName || "");
-                    timer = setTimeout(() => {
-                        isProcessingTurnRef.current = true;
-                        setCurrentAiText(openingLine);
-                        setState("speaking");
-                        void playAiSpokenResponseRef.current?.(openingLine, openingLang);
-                    }, 380);
+                    if (bday?.isBirthdayToday && !alreadyWishedToday) {
+                        try {
+                            window.localStorage?.setItem(bdayKey, "1");
+                        } catch {
+                            // ignore
+                        }
+                        const first = userMemoryRef.current?.userFirstName;
+                        const dominantLang = getDominantVoiceLanguage(accountHistoryRef.current, "en");
+                        if (selectedLanguageRef.current === "auto") {
+                            detectedLanguageRef.current = dominantLang;
+                            setDetectedLangCode(dominantLang);
+                            setActiveAgent(getVoiceAgentForLanguage(dominantLang));
+                        }
+                        const lang = selectedLanguageRef.current === "auto" ? dominantLang : selectedLanguageRef.current;
+                        const wishLine = lang === "bn"
+                            ? `শুভ জন্মদিন${first ? ` ${first}` : ""}! আজকের দিনটা আপনার খুব সুন্দর ও আনন্দময় কাটুক। বলুন, আজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?`
+                            : lang === "hi"
+                            ? `जन्मदिन की ढेरों शुभकामनाएँ${first ? ` ${first}` : ""}! आशा है आपका आज का दिन बहुत खास रहे। बताइए, आज मैं आपकी क्या मदद कर सकती हूँ?`
+                            : `Happy Birthday${first ? `, ${first}` : ""}! Wishing you a truly wonderful year ahead. Tell me, how can I help make your day special?`;
+                        timer = setTimeout(() => {
+                            isProcessingTurnRef.current = true;
+                            setCurrentAiText(wishLine);
+                            setState("speaking");
+                            void playAiSpokenResponseRef.current?.(wishLine, lang);
+                        }, 360);
+                    } else {
+                        const dominantLang = getDominantVoiceLanguage(accountHistoryRef.current, "en");
+                        if (selectedLanguageRef.current === "auto") {
+                            detectedLanguageRef.current = dominantLang;
+                            setDetectedLangCode(dominantLang);
+                            setActiveAgent(getVoiceAgentForLanguage(dominantLang));
+                        }
+                        const openingLang = selectedLanguageRef.current === "auto" ? dominantLang : selectedLanguageRef.current;
+                        const openingLine = getTimeAwareOpening(openingLang, userMemoryRef.current?.userFirstName || "");
+                        timer = setTimeout(() => {
+                            isProcessingTurnRef.current = true;
+                            setCurrentAiText(openingLine);
+                            setState("speaking");
+                            void playAiSpokenResponseRef.current?.(openingLine, openingLang);
+                        }, 380);
+                    }
                 }
             }
         }
@@ -4423,6 +4929,28 @@ export function IndicaLiveAssistant({
                         <Activity size={11} />
                         <span>{ambientCompanionEnabled ? "Ambient ON" : "Ambient OFF"}</span>
                     </button>
+                    {resumedSessionNotice && (
+                        <>
+                            <span className="indica-agent-sep">•</span>
+                            <span className="indica-reconnected-pill" title="Your live conversation was seamlessly preserved across page refresh">
+                                Reconnected · Live
+                            </span>
+                        </>
+                    )}
+                    {pendingAppUpdate && (
+                        <>
+                            <span className="indica-agent-sep">•</span>
+                            <button
+                                type="button"
+                                className="indica-update-sync-pill"
+                                onClick={() => void handleApplyUpdateWithoutCutting()}
+                                title="A new Indica update is live — click to refresh and automatically resume this exact conversation"
+                            >
+                                <RefreshCw size={11} />
+                                <span>Update Ready · Sync Call</span>
+                            </button>
+                        </>
+                    )}
                     <span className="indica-agent-sep">•</span>
                     {pcCompanionConnected ? (
                         <span
@@ -5058,6 +5586,7 @@ export function IndicaLiveAssistant({
                             if (isEndingCallRef.current) return;
                             isEndingCallRef.current = true;
                             pendingEndCallRef.current = false;
+                            clearLiveSessionSnapshot();
                             sessionTokenRef.current += 1;
                             stopAiSpeech();
                             stopVadCapture();
@@ -5120,11 +5649,14 @@ export function IndicaLiveAssistant({
                             {activeMediaPlayer.embedUrl && activeMediaPlayer.embedActive ? (
                                 <div className="indica-media-player-frame-wrap">
                                     <iframe
+                                        ref={mediaIframeRef}
                                         key={activeMediaPlayer.id}
-                                        src={activeMediaPlayer.embedUrl}
+                                        src={buildClientSafeYouTubeEmbedUrl(activeMediaPlayer.embedUrl)}
                                         title={activeMediaPlayer.title || "Media Player"}
                                         className="indica-media-player-frame"
+                                        sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox"
                                         allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                                        referrerPolicy="strict-origin-when-cross-origin"
                                     />
                                 </div>
                             ) : (
@@ -5171,6 +5703,40 @@ export function IndicaLiveAssistant({
                                         <Play size={11} />
                                         <span>Play Here</span>
                                     </button>
+                                )}
+
+                                {activeMediaPlayer.embedActive && isYouTubeEmbedUrl(activeMediaPlayer.embedUrl) && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            className="indica-media-footer-btn"
+                                            onClick={handleMediaPlayPause}
+                                            title={mediaPaused ? "Resume video" : "Pause video"}
+                                        >
+                                            {mediaPaused ? <Play size={11} /> : <Pause size={11} />}
+                                            <span>{mediaPaused ? "Resume" : "Pause"}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="indica-media-footer-btn"
+                                            onClick={handleMediaMuteToggle}
+                                            title={mediaMuted ? "Unmute video" : "Mute video"}
+                                        >
+                                            {mediaMuted ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                                            <span>{mediaMuted ? "Unmute" : "Mute"}</span>
+                                        </button>
+                                        {(activeMediaPlayer.queue?.length > 1 || activeMediaPlayer.query) && (
+                                            <button
+                                                type="button"
+                                                className="indica-media-footer-btn"
+                                                onClick={() => void handleMediaNextTrack()}
+                                                title="Play next match"
+                                            >
+                                                <SkipForward size={11} />
+                                                <span>Next</span>
+                                            </button>
+                                        )}
+                                    </>
                                 )}
 
                                 {!pcCompanionConnected && (

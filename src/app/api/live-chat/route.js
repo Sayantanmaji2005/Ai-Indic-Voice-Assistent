@@ -14,6 +14,7 @@ import {
     buildWorkingMemoryContext,
     detectCorrectionOrMemoryIntent,
     detectEndCallIntent,
+    detectSideConversationSignals,
     extractPersonalMemoryUpdates,
     getBirthdayContext,
     mergeMemoryNotes,
@@ -562,6 +563,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         localHour = null,
         proactiveSilenceCheckIn = false,
         proactiveAttempt = 1,
+        sideActivityObserved = false,
     } = body;
 
     const isProactiveSilence = Boolean(proactiveSilenceCheckIn);
@@ -669,11 +671,12 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     const hasScreenShare = Boolean(screenImage);
     const hasAnyVisual = hasCameraVision || hasScreenShare;
     const detectedAction = isProactiveSilence ? null : detectBrowserActionIntent(cleanMsg);
-    const isCasual = isProactiveSilence ? false : CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
-    const isLinkRequest = !isProactiveSilence && !detectedAction && (LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg));
-    const wantsPics = !isProactiveSilence && !detectedAction && VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
-    const wantsDetails = !isProactiveSilence && !detectedAction && DETAIL_BROWSE_INDICATORS.test(cleanMsg);
-    const isCameraSpecificQuestion = !isProactiveSilence && CAMERA_VISION_QUERY_INDICATORS.test(cleanMsg);
+    const isSideConversation = !isProactiveSilence && !detectedAction && Array.isArray(history) && history.length > 0 && detectSideConversationSignals(cleanMsg);
+    const isCasual = isProactiveSilence ? false : (CASUAL_OR_IDENTITY_QUERY.test(cleanMsg) || isSideConversation);
+    const isLinkRequest = !isProactiveSilence && !detectedAction && !isSideConversation && (LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg));
+    const wantsPics = !isProactiveSilence && !detectedAction && !isSideConversation && VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
+    const wantsDetails = !isProactiveSilence && !detectedAction && !isSideConversation && DETAIL_BROWSE_INDICATORS.test(cleanMsg);
+    const isCameraSpecificQuestion = !isProactiveSilence && !isSideConversation && CAMERA_VISION_QUERY_INDICATORS.test(cleanMsg);
     const isDetailOrVisualRequest = !isProactiveSilence && !detectedAction && !isCasual && (wantsPics || wantsDetails || isLinkRequest);
     const wantsGeneratedArt = !isProactiveSilence && !detectedAction && !isCasual && AI_IMAGE_GEN_INDICATORS.test(cleanMsg) && !isCameraSpecificQuestion && !hasScreenShare && !/\b(?:real\s+photo|real\s+pic|google|search|browse|wikipedia)\b/i.test(cleanMsg);
     const isFactualQuery = !isProactiveSilence && !detectedAction && !isCasual && !wantsGeneratedArt && (isLinkRequest || wantsPics || wantsDetails || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
@@ -859,6 +862,8 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         heartState: preTurnHeart,
         proactiveSilenceCheckIn: isProactiveSilence,
         proactiveAttempt: Number(proactiveAttempt) || 1,
+        isSideConversation,
+        sideActivityObserved: Boolean(sideActivityObserved),
         hasCameraVision,
         cameraFacingMode,
         hasScreenShare,
@@ -872,7 +877,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     });
 
     const brainUserTurnMsg = isProactiveSilence
-        ? `[User has stayed quiet on the live call (check-in #${Number(proactiveAttempt) || 1}). Observe the attached camera/screen/mood and gently start a natural, warm, sweet conversation about what you see or how they seem right now.]`
+        ? `[User has stayed quiet on the live call (check-in #${Number(proactiveAttempt) || 1}).${sideActivityObserved ? " Brief background/side voice activity was detected right before they paused—check if they were talking to someone else nearby or on a call and warmly ask who they were talking to!" : " Observe the attached camera/screen/mood and gently start a natural, warm, sweet conversation about what you see or how they seem right now."}]`
         : cleanMsg;
 
     let systemPrompt = buildPromptWithContext(sourceContext);
@@ -1098,6 +1103,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             emotionCue: parsedBrain.emotionCue || "",
             heartState: finalHeartState,
             isProactive: isProactiveSilence,
+            talkedToSomeoneElse: Boolean(parsedBrain.talkedToSomeoneElse || isSideConversation),
             browserAction: resolvedBrowserAction,
             generatedImage,
             language: resolvedLang,

@@ -6,8 +6,36 @@ export function PwaBridge() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    let registrationRef = null;
+    const emitUpdateAvailable = () => {
+      window.dispatchEvent(new CustomEvent("indica:app-update-available"));
+    };
+
+    const handleControllerChange = () => {
+      emitUpdateAvailable();
+    };
+
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          registrationRef = reg;
+          if (reg.waiting) {
+            emitUpdateAvailable();
+          }
+          reg.addEventListener("updatefound", () => {
+            const nextWorker = reg.installing;
+            if (!nextWorker) return;
+            nextWorker.addEventListener("statechange", () => {
+              if (nextWorker.state === "installed" && navigator.serviceWorker.controller) {
+                emitUpdateAvailable();
+              }
+            });
+          });
+        })
+        .catch(() => {});
+
+      navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
     }
 
     const notify = () => {
@@ -32,10 +60,19 @@ export function PwaBridge() {
       notify();
     };
 
+    const checkSwUpdate = () => {
+      registrationRef?.update?.().catch(() => {});
+    };
+    const updatePoll = setInterval(checkSwUpdate, 60000);
+
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
     window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
+      clearInterval(updatePoll);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+      }
       window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
       window.removeEventListener("appinstalled", handleAppInstalled);
     };

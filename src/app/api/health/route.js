@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 
+const SERVER_BUILD_ID =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    process.env.NEXT_BUILD_ID ||
+    "dev-local";
+
 export async function GET() {
     const providers = {
         search: Boolean(process.env.TAVILY_API_KEY) ? "tavily" : "multi-engine-preview",
@@ -19,11 +25,19 @@ export async function GET() {
         database: Boolean(process.env.MONGODB_URI) ? "mongodb" : "local-json-store",
         visionConfigured: Boolean(process.env.GEMINI_API_KEY),
     };
-    return NextResponse.json({
-        status: "healthy",
-        timestamp: new Date().toISOString(),
-        version: "0.1.0",
-        providers,
-        uptime: process.uptime(),
-    });
+    return NextResponse.json(
+        {
+            status: "healthy",
+            timestamp: new Date().toISOString(),
+            version: "0.1.0",
+            buildId: SERVER_BUILD_ID,
+            providers,
+            uptime: process.uptime(),
+        },
+        {
+            headers: {
+                "Cache-Control": "no-store, max-age=0",
+            },
+        }
+    );
 }
