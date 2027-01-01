@@ -127,8 +127,8 @@ const LANGUAGE_ACOUSTIC_PROFILES = {
 };
 const NATIVE_INDIC_NEURAL_VOICES = {
     bn: "bn-IN-TanishaaNeural",            // Authentic Bengali Female (Warm, sweet, natural colloquial cadence)
-    hi: "hi-IN-SwaraNeural",               // Authentic Hindi Female (Sweet, warm, human cadence)
-    en: "en-US-AvaMultilingualNeural",    // Copilot conversational multilingual female (Expressive, Caring, Friendly)
+    hi: "hi-IN-SwaraNeural",               // Authentic Indian Hindi Female (Smooth unbroken cadence, warm natural pitch)
+    en: "en-IN-NeerjaExpressiveNeural",    // Authentic Expressive Indian English Female (Friendly, sweet Indian inflection)
     ta: "ta-IN-PallaviNeural",             // Authentic Tamil Female
     te: "te-IN-ShrutiNeural",              // Authentic Telugu Female
     mr: "mr-IN-AarohiNeural",              // Authentic Marathi Female
@@ -187,55 +187,59 @@ function getEmotionProsodyProfile(emotion = "", voiceTelemetry = null) {
     const stressLevel = String(voiceTelemetry?.stressLevel || "").toLowerCase().trim();
     const isVisuallyStrained = fatigueScore >= 55 || stressLevel === "fatigued" || stressLevel === "strained";
 
-    // Subtle sentiment pitch contours (-2Hz..+3Hz), tempo modulation, and SSML pause breathing beats
-    // tuned to match human vocal chords cleanly without vocoder artifacts.
+    // Smooth natural feminine pitch contours without artificial squeezing or clipping
     if (isVisuallyStrained || clean === "sad" || clean === "tired" || clean === "stressed" || clean === "frustrated" || clean === "tender" || clean === "caring" || clean === "concerned") {
         const veryTired = fatigueScore >= 75 || clean === "tired" || clean === "sad";
         return {
-            edgePitch: veryTired ? "-2Hz" : "-1Hz",
-            edgeRate: veryTired ? "-6%" : "-4%",
+            edgePitch: veryTired ? "+2Hz" : "+3Hz",
+            edgePitchExpressive: "+1Hz",
+            edgeRate: veryTired ? "-5%" : "-4%",
+            edgeVolume: "+0%",
             targetSpeed: veryTired ? 0.90 : 0.94,
             stabilityDelta: veryTired ? 0.12 : 0.08,
             styleDelta: -0.04,
-            baseBreakMs: veryTired ? 245 : 220,
             preferGentlePause: true,
         };
     }
     if (clean === "happy" || clean === "excited" || clean === "overjoyed" || clean === "proud" || clean === "playful") {
         return {
-            edgePitch: "+3Hz",
-            edgeRate: "+3%",
+            edgePitch: "+6Hz",
+            edgePitchExpressive: "+3Hz",
+            edgeRate: "+1%",
+            edgeVolume: "+1%",
             targetSpeed: 1.05,
             stabilityDelta: -0.08,
             styleDelta: 0.16,
-            baseBreakMs: 165,
             preferGentlePause: false,
         };
     }
     if (clean === "touched" || clean === "warm" || clean === "peaceful") {
         return {
-            edgePitch: "+1Hz",
-            edgeRate: "-1%",
+            edgePitch: "+4Hz",
+            edgePitchExpressive: "+2Hz",
+            edgeRate: "-2%",
+            edgeVolume: "+0%",
             targetSpeed: 0.97,
             stabilityDelta: 0.02,
             styleDelta: 0.10,
-            baseBreakMs: 205,
             preferGentlePause: false,
         };
     }
     return {
-        edgePitch: "+1Hz",
-        edgeRate: "+0%",
+        edgePitch: "+4Hz",
+        edgePitchExpressive: "+2Hz",
+        edgeRate: "-1%",
+        edgeVolume: "+0%",
         targetSpeed: 1.0,
         stabilityDelta: -0.02,
         styleDelta: 0.06,
-        baseBreakMs: 190,
         preferGentlePause: false,
     };
 }
 
 const ELEVEN_COOLDOWN_MS = 10 * 60 * 1000;
 const GEMINI_COOLDOWN_MS = 10 * 1000; // Ultra-short 10s guard ONLY if all Gemini TTS models throttle simultaneously
+const GROQ_TTS_COOLDOWN_MS = 15 * 60 * 1000;
 const PERMANENT_GEMINI_VOICE_BY_LANG = {
     hi: "Leda",  // Permanently locked cute natural Indian girl voice for Hindi & Hinglish
     bho: "Leda",
@@ -252,6 +256,22 @@ let elevenCooldownUntil = 0;
 let elevenCooldownKey = "";
 let geminiCooldownUntil = 0;
 let geminiCooldownKey = "";
+let groqTtsCooldownUntil = 0;
+let groqTtsCooldownKey = "";
+const ttsShortPhraseCache = new Map();
+
+function getCachedShortTts(key) {
+    return ttsShortPhraseCache.get(key) || null;
+}
+
+function setCachedShortTts(key, value) {
+    if (!key || !value) return;
+    if (ttsShortPhraseCache.size >= 36) {
+        const oldestKey = ttsShortPhraseCache.keys().next().value;
+        if (oldestKey) ttsShortPhraseCache.delete(oldestKey);
+    }
+    ttsShortPhraseCache.set(key, value);
+}
 
 function parsePcmSampleRate(mimeType = "") {
     const match = String(mimeType || "").match(/rate=(\d+)/i);
@@ -340,142 +360,12 @@ function buildGeminiDirectorText(cleanText, langCode = "hi", emotion = "", voice
     return `Perform ONLY the exact spoken dialogue inside quotes in ${langHint}, keeping the exact same consistent voice: a cute, sweet, warm young Indian girl speaking naturally on a voice call ${subtleFeeling}, with natural soft breath pauses and authentic human rhythm. Never read these instructions aloud:\n"${textStr}"`;
 }
 
-function parseEdgePercent(str = "+0%") {
-    const m = String(str || "").match(/([+-]?\d+)/);
-    return m ? Number(m[1]) : 0;
-}
-
-function parseEdgeHz(str = "+0Hz") {
-    const m = String(str || "").match(/([+-]?\d+)/);
-    return m ? Number(m[1]) : 0;
-}
-
-function formatEdgePercent(num = 0) {
-    const clamped = Math.max(-18, Math.min(18, Math.round(num)));
-    return `${clamped >= 0 ? "+" : ""}${clamped}%`;
-}
-
-function formatEdgeHz(num = 0) {
-    const clamped = Math.max(-4, Math.min(5, Math.round(num)));
-    return `${clamped >= 0 ? "+" : ""}${clamped}Hz`;
-}
-
-function buildMpeg2SilenceChunk(durationMs = 180) {
-    // Valid MPEG-2 Layer III 24kHz 96kbps Mono silent frames (24ms / 288 bytes each)
-    const FRAME_SIZE = 288;
-    const FRAME_MS = 24;
-    const count = Math.max(1, Math.min(20, Math.round(Number(durationMs || 180) / FRAME_MS)));
-    const buf = new Uint8Array(count * FRAME_SIZE);
-    for (let i = 0; i < count; i++) {
-        const off = i * FRAME_SIZE;
-        buf[off] = 0xff;
-        buf[off + 1] = 0xf3;
-        buf[off + 2] = 0xa4;
-        buf[off + 3] = 0xc4;
-    }
-    return buf;
-}
-
-function buildDynamicVocalClauses(cleanText, emotionProsody = {}) {
-    const baseRate = parseEdgePercent(emotionProsody.edgeRate || "+0%");
-    const basePitch = parseEdgeHz(emotionProsody.edgePitch || "+0Hz");
-    const sentenceBreakMs = Number(emotionProsody.baseBreakMs) || 190;
-    const raw = String(cleanText || "").trim();
-    if (!raw) return [];
-
-    // Split on sentences first, then gently split longer sentences on commas / ellipsis / semicolons
-    // so even a single-sentence reply gets lively clause-by-clause prosody and natural pauses!
-    const sentences = raw
-        .match(/[^.!?।…]+(?:[.!?।…]+["”]?|$)/g)
-        ?.map((s) => s.trim())
-        .filter(Boolean) || [raw];
-
-    const clauses = [];
-    for (let sIdx = 0; sIdx < sentences.length; sIdx++) {
-        const sent = sentences[sIdx];
-        const parts = sent
-            .split(/(?<=[,;…])\s+|(?<=\.\.\.)\s+/)
-            .map((p) => p.trim())
-            .filter(Boolean);
-
-        // Merge ultra-tiny 1-word pieces cleanly unless it's a clear interjection followed by comma
-        const merged = [];
-        for (const p of parts) {
-            const words = p.split(/\s+/).filter(Boolean).length;
-            if (merged.length > 0 && words <= 1 && !/[,!?।…]$/.test(merged[merged.length - 1])) {
-                merged[merged.length - 1] = `${merged[merged.length - 1]} ${p}`;
-            } else {
-                merged.push(p);
-            }
-        }
-
-        // Cap total Edge requests to at most 4 fluid clauses per turn to keep TTFB instant
-        while (merged.length > 3) {
-            const tail = merged.pop();
-            merged[merged.length - 1] = `${merged[merged.length - 1]} ${tail}`;
-        }
-
-        merged.forEach((clauseText, cIdx) => {
-            const isLastInSentence = cIdx === merged.length - 1;
-            const isFirstOverall = sIdx === 0 && cIdx === 0;
-            const isLastOverall = sIdx === sentences.length - 1 && isLastInSentence;
-            const isQuestion = /\?$/.test(clauseText);
-            const isExclaim = /!$/.test(clauseText);
-            const isEllipsis = /\.\.\.$|…$/.test(clauseText);
-            const wordCount = clauseText.split(/\s+/).filter(Boolean).length;
-
-            let pitchDelta = 0;
-            let rateOffset = 0;
-            let volume = "+0%";
-
-            if (isExclaim || (isFirstOverall && wordCount <= 5)) {
-                pitchDelta = 3;
-                rateOffset = 4;
-                volume = "+3%";
-            } else if (isQuestion) {
-                pitchDelta = 2;
-                rateOffset = 2;
-                volume = "+1%";
-            } else if (isEllipsis) {
-                pitchDelta = -1;
-                rateOffset = -4;
-                volume = "-2%";
-            } else if (isLastOverall && clauses.length > 0) {
-                pitchDelta = -2;
-                rateOffset = -3;
-                volume = "-2%";
-            } else {
-                pitchDelta = cIdx % 2 === 0 ? 1 : -1;
-                rateOffset = cIdx % 2 === 0 ? 1 : -1;
-            }
-
-            const breakAfterMs = isLastOverall
-                ? 0
-                : isEllipsis
-                ? 96
-                : isLastInSentence
-                ? 72
-                : 48;
-
-            clauses.push({
-                text: clauseText,
-                pitch: formatEdgeHz(basePitch + pitchDelta),
-                rate: formatEdgePercent(baseRate + rateOffset),
-                volume,
-                breakAfterMs,
-            });
-        });
-    }
-
-    // Merge if clauses exceed 4 cleanly so multi-sentence replies stay fast
-    while (clauses.length > 4) {
-        const last = clauses.pop();
-        const prev = clauses[clauses.length - 1];
-        prev.text = `${prev.text} ${last.text}`;
-        prev.breakAfterMs = last.breakAfterMs;
-    }
-
-    return clauses;
+function escapeEdgeXml(str = "") {
+    return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .trim();
 }
 
 export class ServerTtsService {
@@ -700,20 +590,37 @@ export class ServerTtsService {
      * Provides authentic pronunciation, sweet cadence, and natural Indian vocal inflection
      * (Tanishaa for Bengali, Swara for Hindi, Neerja for Indian English, etc.).
      */
-    static async synthesizeEdgeClauseBuffer(voice, clauseText, { pitch, rate, volume }) {
-        const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
-        const safeText = String(clauseText || "")
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .trim();
+    /**
+     * Generates smooth, zero-splice continuous speech via Microsoft Edge Neural voices
+     * tuned with youthful sweet head-voice lift (+6Hz..+10Hz) and expressive phrasing.
+     */
+    static async synthesizeEdgeNeural(text, langCode, emotion = "", voiceTelemetry = null) {
+        const effectiveLang =
+            langCode === "hi" || (langCode === "en" && HINGLISH_DETECTION_RX.test(text))
+                ? "hi"
+                : langCode;
+        const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, effectiveLang)
+            ? NATIVE_INDIC_NEURAL_VOICES[effectiveLang]
+            : NATIVE_INDIC_NEURAL_VOICES.hi;
+        if (!voice) return null;
+
+        const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
+        const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
+        const safeText = escapeEdgeXml(text);
         if (!safeText) return null;
 
+        const pitch = voice.includes("Expressive")
+            ? (emotionProsody.edgePitchExpressive || "+2Hz")
+            : emotionProsody.edgePitch;
         let tts = null;
         try {
             tts = new MsEdgeTTS();
             await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            const { audioStream } = tts.toStream(safeText, { pitch, rate, volume });
+            const { audioStream } = tts.toStream(safeText, {
+                pitch,
+                rate: emotionProsody.edgeRate,
+                volume: emotionProsody.edgeVolume || "+0%",
+            });
             const chunks = [];
             return await new Promise((resolve) => {
                 const closeSafely = () => {
@@ -731,13 +638,14 @@ export class ServerTtsService {
                     }
                     closeSafely();
                     resolve(null);
-                }, 11000);
+                }, 12000);
                 audioStream.on("data", (chunk) => chunks.push(chunk));
                 audioStream.on("end", () => {
                     clearTimeout(timeout);
                     closeSafely();
                     if (!chunks.length) return resolve(null);
-                    resolve(Buffer.concat(chunks));
+                    const combined = Buffer.concat(chunks);
+                    resolve(combined.buffer.slice(combined.byteOffset, combined.byteOffset + combined.byteLength));
                 });
                 audioStream.on("error", () => {
                     clearTimeout(timeout);
@@ -753,34 +661,6 @@ export class ServerTtsService {
             }
             return null;
         }
-    }
-
-    static async synthesizeEdgeNeural(text, langCode, emotion = "", voiceTelemetry = null) {
-        const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
-            ? NATIVE_INDIC_NEURAL_VOICES[langCode]
-            : NATIVE_INDIC_NEURAL_VOICES.hi;
-        if (!voice) return null;
-
-        const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
-        const clauses = buildDynamicVocalClauses(text, emotionProsody);
-        if (!clauses.length) return null;
-
-        const buffers = await Promise.all(
-            clauses.map((c) => this.synthesizeEdgeClauseBuffer(voice, c.text, c))
-        );
-        const parts = [];
-        clauses.forEach((c, idx) => {
-            const buf = buffers[idx];
-            if (buf && buf.length > 0) {
-                parts.push(buf);
-                if (c.breakAfterMs > 0 && idx < clauses.length - 1) {
-                    parts.push(Buffer.from(buildMpeg2SilenceChunk(c.breakAfterMs)));
-                }
-            }
-        });
-        if (!parts.length) return null;
-        const combined = Buffer.concat(parts);
-        return combined.buffer.slice(combined.byteOffset, combined.byteOffset + combined.byteLength);
     }
 
     /**
@@ -864,65 +744,195 @@ export class ServerTtsService {
     }
 
     /**
-     * Progressive multi-clause streaming Edge Neural TTS:
-     * Launches expressive per-clause requests concurrently (each with distinct pitch/rate contours)
-     * and yields Clause 1 frames immediately on arrival, inserting calibrated silent MPEG-2 breathing frames between clauses.
+     * Progressive unbroken Edge Neural stream: forwards real-time MP3 frames immediately
+     * without clause splicing or artificial silence gaps (~500ms TTFB, sweet youthful pitch).
      */
     static async synthesizeEdgeNeuralStream(text, langCode, emotion = "", voiceTelemetry = null) {
-        const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
-            ? NATIVE_INDIC_NEURAL_VOICES[langCode]
+        const effectiveLang =
+            langCode === "hi" || (langCode === "en" && HINGLISH_DETECTION_RX.test(text))
+                ? "hi"
+                : langCode;
+        const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, effectiveLang)
+            ? NATIVE_INDIC_NEURAL_VOICES[effectiveLang]
             : NATIVE_INDIC_NEURAL_VOICES.hi;
         if (!voice) return null;
 
+        const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
         const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
-        const clauses = buildDynamicVocalClauses(text, emotionProsody);
-        if (!clauses.length) return null;
+        const safeText = escapeEdgeXml(text);
+        if (!safeText) return null;
 
-        // Start all clause syntheses concurrently so total wait ≈ slowest single short clause,
-        // while streaming Clause 1 ASAP as soon as it finishes.
-        const clausePromises = clauses.map((c) =>
-            this.synthesizeEdgeClauseBuffer(voice, c.text, c)
-        );
+        const pitch = voice.includes("Expressive")
+            ? (emotionProsody.edgePitchExpressive || "+2Hz")
+            : emotionProsody.edgePitch;
 
-        const firstBuf = await clausePromises[0];
-        if (!firstBuf || firstBuf.length === 0) {
-            return null;
-        }
+        return new Promise(async (resolve) => {
+            let tts = null;
+            let settled = false;
+            let timeoutId = null;
+            let controllerRef = null;
+            let streamEnded = false;
 
-        let cancelled = false;
-        const webStream = new ReadableStream({
-            async start(controller) {
+            const finishFail = () => {
+                if (timeoutId) clearTimeout(timeoutId);
                 try {
-                    controller.enqueue(new Uint8Array(firstBuf));
-                    if (clauses[0].breakAfterMs > 0 && clauses.length > 1 && !cancelled) {
-                        controller.enqueue(buildMpeg2SilenceChunk(clauses[0].breakAfterMs));
-                    }
-                    for (let i = 1; i < clausePromises.length; i++) {
-                        if (cancelled) break;
-                        const buf = await clausePromises[i];
-                        if (cancelled) break;
-                        if (buf && buf.length > 0) {
-                            controller.enqueue(new Uint8Array(buf));
-                            if (clauses[i].breakAfterMs > 0 && i < clauses.length - 1) {
-                                controller.enqueue(buildMpeg2SilenceChunk(clauses[i].breakAfterMs));
-                            }
-                        }
-                    }
-                    if (!cancelled) controller.close();
+                    tts?.close?.();
                 } catch {
+                    // ignore
+                }
+                if (!settled) {
+                    settled = true;
+                    resolve(null);
+                } else if (!streamEnded) {
+                    streamEnded = true;
                     try {
-                        controller.close();
+                        controllerRef?.close();
                     } catch {
                         // ignore
                     }
                 }
-            },
-            cancel() {
-                cancelled = true;
-            },
-        });
+            };
 
-        return { stream: webStream, provider: "edge-dynamic-stream" };
+            try {
+                tts = new MsEdgeTTS();
+                await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+                const { audioStream } = tts.toStream(safeText, {
+                    pitch,
+                    rate: emotionProsody.edgeRate,
+                    volume: emotionProsody.edgeVolume || "+0%",
+                });
+
+                timeoutId = setTimeout(() => {
+                    try {
+                        audioStream.destroy();
+                    } catch {
+                        // ignore
+                    }
+                    finishFail();
+                }, 12000);
+
+                const initialChunks = [];
+                const webStream = new ReadableStream({
+                    start(controller) {
+                        controllerRef = controller;
+                        while (initialChunks.length > 0) {
+                            controller.enqueue(initialChunks.shift());
+                        }
+                        if (streamEnded) {
+                            try {
+                                controller.close();
+                            } catch {
+                                // ignore
+                            }
+                        }
+                    },
+                    cancel() {
+                        streamEnded = true;
+                        if (timeoutId) clearTimeout(timeoutId);
+                        try {
+                            audioStream.destroy();
+                            tts?.close?.();
+                        } catch {
+                            // ignore
+                        }
+                    },
+                });
+
+                audioStream.on("data", (chunk) => {
+                    if (!chunk || !chunk.length) return;
+                    const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+                    if (!settled) {
+                        settled = true;
+                        initialChunks.push(bytes);
+                        resolve({ stream: webStream, provider: `edge-sweet-${effectiveLang}` });
+                    } else if (!streamEnded && controllerRef) {
+                        try {
+                            controllerRef.enqueue(bytes);
+                        } catch {
+                            // ignore
+                        }
+                    }
+                });
+
+                audioStream.on("end", () => {
+                    if (timeoutId) clearTimeout(timeoutId);
+                    try {
+                        tts?.close?.();
+                    } catch {
+                        // ignore
+                    }
+                    streamEnded = true;
+                    if (!settled) {
+                        settled = true;
+                        resolve(null);
+                    } else if (controllerRef) {
+                        try {
+                            controllerRef.close();
+                        } catch {
+                            // ignore
+                        }
+                    }
+                });
+
+                audioStream.on("error", () => finishFail());
+            } catch {
+                finishFail();
+            }
+        });
+    }
+
+    /**
+     * Free expressive human English voice via Groq Orpheus (canopylabs/orpheus-v1-english)
+     * when GROQ_API_KEY is configured and Orpheus terms are enabled in Groq Console.
+     */
+    static async synthesizeGroqOrpheus(text, langCode = "en", emotion = "") {
+        const apiKey = String(process.env.GROQ_API_KEY || "").trim().replace(/^["']|["']$/g, "");
+        if (!apiKey || langCode !== "en" || HINGLISH_DETECTION_RX.test(text) || /[^\x00-\x7F]/.test(text)) {
+            return null;
+        }
+        if (groqTtsCooldownKey === apiKey && Date.now() < groqTtsCooldownUntil) {
+            return null;
+        }
+
+        const cleanMood = String(emotion || "").toLowerCase().trim();
+        const styledInput = ["happy", "excited", "playful"].includes(cleanMood)
+            ? `[cheerful] ${text}`
+            : ["tired", "sad", "caring", "tender"].includes(cleanMood)
+            ? `[soft] ${text}`
+            : text;
+
+        try {
+            const res = await fetch("https://api.groq.com/openai/v1/audio/speech", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${apiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "canopylabs/orpheus-v1-english",
+                    voice: "autumn",
+                    input: styledInput.slice(0, 1200),
+                    response_format: "wav",
+                }),
+                signal: AbortSignal.timeout(8000),
+            });
+
+            if (res.ok) {
+                const wavBuf = Buffer.from(await res.arrayBuffer());
+                if (wavBuf.length > 44) {
+                    groqTtsCooldownUntil = 0;
+                    return { wavBuffer: wavBuf, contentType: "audio/wav", provider: "groq-orpheus-autumn" };
+                }
+            }
+
+            if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429) {
+                groqTtsCooldownKey = apiKey;
+                groqTtsCooldownUntil = Date.now() + GROQ_TTS_COOLDOWN_MS;
+            }
+        } catch {
+            // Fall through quietly to Edge Neural
+        }
+        return null;
     }
 
     /**
@@ -997,84 +1007,69 @@ export class ServerTtsService {
         const lockedVoice = PERMANENT_GEMINI_VOICE_BY_LANG[effectiveLang];
         const voiceName = lockedVoice || String(process.env.GEMINI_TTS_VOICE || "Leda").trim() || "Leda";
         const directorPrompt = buildGeminiDirectorText(text, effectiveLang, emotion, voiceTelemetry);
-        const models = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"];
         let sawHardAuthError = false;
         let sawRateLimit = false;
 
-        for (const modelId of models) {
-            for (let attempt = 0; attempt < 2; attempt++) {
-                try {
-                    const response = await fetch(
-                        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
-                        {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                contents: [{ parts: [{ text: directorPrompt }] }],
-                                generationConfig: {
-                                    responseModalities: ["AUDIO"],
-                                    speechConfig: {
-                                        voiceConfig: {
-                                            prebuiltVoiceConfig: { voiceName },
-                                        },
-                                    },
+        try {
+            const response = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: directorPrompt }] }],
+                        generationConfig: {
+                            responseModalities: ["AUDIO"],
+                            speechConfig: {
+                                voiceConfig: {
+                                    prebuiltVoiceConfig: { voiceName },
                                 },
-                            }),
-                            signal: AbortSignal.timeout(14000),
-                        }
-                    );
+                            },
+                        },
+                    }),
+                    signal: AbortSignal.timeout(12000),
+                }
+            );
 
-                    if (!response.ok) {
-                        if ((response.status === 429 || response.status === 503) && attempt === 0) {
-                            await new Promise((r) => setTimeout(r, 850));
-                            continue;
-                        }
-                        if (response.status === 401 || response.status === 403) {
-                            sawHardAuthError = true;
-                            console.warn("Gemini Native TTS auth error:", response.status);
-                            break;
-                        }
-                        if (response.status === 429) {
-                            sawRateLimit = true;
-                            console.warn("Gemini Native TTS rate-limited on", modelId);
-                        }
-                        break;
-                    }
-
-                    const data = await response.json().catch(() => null);
-                    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-                    if (!inline?.data) break;
-
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 403) {
+                    sawHardAuthError = true;
+                    console.warn("Gemini Native TTS auth error:", response.status);
+                } else if (response.status === 429) {
+                    sawRateLimit = true;
+                    console.warn("Gemini Native TTS rate-limited (switching session cleanly to free voice)");
+                }
+            } else {
+                const data = await response.json().catch(() => null);
+                const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+                if (inline?.data) {
                     const pcmBuf = Buffer.from(inline.data, "base64");
                     const sampleRate = parsePcmSampleRate(inline.mimeType);
                     const wavBuf = pcm16MonoToWavBuffer(pcmBuf, sampleRate);
-                    if (!wavBuf || wavBuf.length <= 44) break;
-
-                    geminiCooldownUntil = 0;
-                    return {
-                        wavBuffer: wavBuf,
-                        contentType: "audio/wav",
-                        provider: `gemini-2.5-tts-${voiceName.toLowerCase()}`,
-                    };
-                } catch (err) {
-                    if (attempt === 0) {
-                        await new Promise((r) => setTimeout(r, 350));
-                        continue;
+                    if (wavBuf && wavBuf.length > 44) {
+                        geminiCooldownUntil = 0;
+                        return {
+                            wavBuffer: wavBuf,
+                            contentType: "audio/wav",
+                            provider: `gemini-2.5-tts-${voiceName.toLowerCase()}`,
+                            throttled: false,
+                        };
                     }
-                    console.warn("Gemini Native TTS error:", err?.message || err);
                 }
             }
-            if (sawHardAuthError) break;
+        } catch (err) {
+            console.warn("Gemini Native TTS error:", err?.message || err);
         }
 
         if (sawHardAuthError || sawRateLimit) {
             geminiCooldownKey = apiKey;
-            geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+            geminiCooldownUntil = Date.now() + 15 * 1000; // Recover Leda automatically within 15s between turns
+            return { wavBuffer: null, throttled: true };
         }
         return null;
     }
 
-    static async synthesize(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null) {
+    static async synthesize(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null, preferFreeVoice = false) {
         const normLang = (language || "hi").toLowerCase().trim();
         const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
         let speechText = this.sanitizeTextForSpeech(text, normLang);
@@ -1090,11 +1085,36 @@ export class ServerTtsService {
             }
         }
 
-        const geminiAudio = await this.synthesizeGeminiNative(speechText, normLang, emotion, voiceTelemetry);
-        if (geminiAudio?.wavBuffer) {
-            return geminiAudio.wavBuffer.buffer.slice(
-                geminiAudio.wavBuffer.byteOffset,
-                geminiAudio.wavBuffer.byteOffset + geminiAudio.wavBuffer.byteLength
+        const cacheKey = speechText.length <= 90 && !customVoiceId && !preferFreeVoice ? `${normLang}|${emotion}|${speechText}` : "";
+        if (cacheKey) {
+            const cached = getCachedShortTts(cacheKey);
+            if (cached?.bytes) {
+                return cached.bytes.buffer.slice(cached.bytes.byteOffset, cached.bytes.byteOffset + cached.bytes.byteLength);
+            }
+        }
+
+        if (!preferFreeVoice) {
+            const geminiAudio = await this.synthesizeGeminiNative(speechText, normLang, emotion, voiceTelemetry);
+            if (geminiAudio?.wavBuffer) {
+                if (cacheKey) {
+                    setCachedShortTts(cacheKey, {
+                        bytes: Buffer.from(geminiAudio.wavBuffer),
+                        contentType: geminiAudio.contentType,
+                        provider: geminiAudio.provider,
+                    });
+                }
+                return geminiAudio.wavBuffer.buffer.slice(
+                    geminiAudio.wavBuffer.byteOffset,
+                    geminiAudio.wavBuffer.byteOffset + geminiAudio.wavBuffer.byteLength
+                );
+            }
+        }
+
+        const groqAudio = await this.synthesizeGroqOrpheus(speechText, normLang, emotion);
+        if (groqAudio?.wavBuffer) {
+            return groqAudio.wavBuffer.buffer.slice(
+                groqAudio.wavBuffer.byteOffset,
+                groqAudio.wavBuffer.byteOffset + groqAudio.wavBuffer.byteLength
             );
         }
 
@@ -1117,7 +1137,7 @@ export class ServerTtsService {
         return null;
     }
 
-    static async synthesizeStream(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null) {
+    static async synthesizeStream(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null, preferFreeVoice = false) {
         const normLang = (language || "hi").toLowerCase().trim();
         const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
         let speechText = this.sanitizeTextForSpeech(text, normLang);
@@ -1128,14 +1148,66 @@ export class ServerTtsService {
         if (customVoiceId) {
             const customStream = await this.synthesizeElevenLabsStream(speechText, normLang, customVoiceId, emotion, voiceTelemetry);
             if (customStream?.stream) {
-                return { ...customStream, contentType: "audio/mpeg" };
+                return { ...customStream, contentType: "audio/mpeg", geminiThrottled: false };
             }
         }
 
-        // Primary: Gemini 2.5 Native Human TTS (authentic expressive breathing, human rhythm & Indian vocal realism)
-        const geminiAudio = await this.synthesizeGeminiNative(speechText, normLang, emotion, voiceTelemetry);
-        if (geminiAudio?.wavBuffer) {
-            const wavBytes = new Uint8Array(geminiAudio.wavBuffer);
+        const cacheKey = speechText.length <= 90 && !customVoiceId && !preferFreeVoice ? `${normLang}|${emotion}|${speechText}` : "";
+        if (cacheKey) {
+            const cached = getCachedShortTts(cacheKey);
+            if (cached?.bytes) {
+                const cachedStream = new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new Uint8Array(cached.bytes));
+                        controller.close();
+                    },
+                });
+                return {
+                    stream: cachedStream,
+                    contentType: cached.contentType,
+                    provider: `${cached.provider}-cached`,
+                    geminiThrottled: false,
+                };
+            }
+        }
+
+        let geminiThrottled = Boolean(preferFreeVoice);
+        if (!preferFreeVoice) {
+            // Primary: Gemini 2.5 Native Human TTS (`Leda`) — auto-retries after 15s if RPM briefly throttled
+            const geminiAudio = await this.synthesizeGeminiNative(speechText, normLang, emotion, voiceTelemetry);
+            if (geminiAudio?.wavBuffer) {
+                if (cacheKey) {
+                    setCachedShortTts(cacheKey, {
+                        bytes: Buffer.from(geminiAudio.wavBuffer),
+                        contentType: geminiAudio.contentType,
+                        provider: geminiAudio.provider,
+                    });
+                }
+                const wavBytes = new Uint8Array(geminiAudio.wavBuffer);
+                const wavStream = new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(wavBytes);
+                        controller.close();
+                    },
+                });
+                return {
+                    stream: wavStream,
+                    contentType: geminiAudio.contentType,
+                    provider: geminiAudio.provider,
+                    geminiThrottled: false,
+                };
+            }
+            if (geminiAudio?.throttled) {
+                geminiThrottled = true;
+            } else if (geminiCooldownUntil > Date.now()) {
+                geminiThrottled = true;
+            }
+        }
+
+        // Free Tier Expressive English Voice (Groq Orpheus autumn)
+        const groqAudio = await this.synthesizeGroqOrpheus(speechText, normLang, emotion);
+        if (groqAudio?.wavBuffer) {
+            const wavBytes = new Uint8Array(groqAudio.wavBuffer);
             const wavStream = new ReadableStream({
                 start(controller) {
                     controller.enqueue(wavBytes);
@@ -1144,19 +1216,21 @@ export class ServerTtsService {
             });
             return {
                 stream: wavStream,
-                contentType: geminiAudio.contentType,
-                provider: geminiAudio.provider,
+                contentType: groqAudio.contentType,
+                provider: groqAudio.provider,
+                geminiThrottled,
             };
         }
 
         const elevenStream = await this.synthesizeElevenLabsStream(speechText, normLang, customVoiceId, emotion, voiceTelemetry);
         if (elevenStream?.stream) {
-            return { ...elevenStream, contentType: "audio/mpeg" };
+            return { ...elevenStream, contentType: "audio/mpeg", geminiThrottled };
         }
 
+        // Unlimited Free Sweet Neural Voice Stream (hi-IN-SwaraNeural +8Hz cute pitch, EmmaMultilingualNeural, TanishaaNeural)
         const edgeStream = await this.synthesizeEdgeNeuralStream(speechText, normLang, emotion, voiceTelemetry);
         if (edgeStream?.stream) {
-            return { ...edgeStream, contentType: "audio/mpeg" };
+            return { ...edgeStream, contentType: "audio/mpeg", geminiThrottled };
         }
 
         const googleLang = GOOGLE_TTS_LANG_FALLBACK[normLang] || normLang;
@@ -1169,7 +1243,7 @@ export class ServerTtsService {
                     controller.close();
                 },
             });
-            return { stream: fallbackStream, contentType: "audio/mpeg", provider: "google-indic" };
+            return { stream: fallbackStream, contentType: "audio/mpeg", provider: "google-indic", geminiThrottled };
         }
 
         return null;
