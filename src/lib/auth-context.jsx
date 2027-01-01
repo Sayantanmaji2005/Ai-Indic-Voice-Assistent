@@ -533,7 +533,7 @@ export function AuthProvider({ children }) {
                 .then((r) => r.json())
                 .then((data) => {
                     if (cancelled || !data?.success || !Array.isArray(data.brainNotes)) return;
-                    const merged = mergeMemoryNotes(data.brainNotes, brainNotesRef.current || localNotes, 60);
+                    const merged = mergeMemoryNotes(data.brainNotes, brainNotesRef.current || localNotes, 400);
                     brainNotesRef.current = merged;
                     setBrainNotes(merged);
                     try {
@@ -570,7 +570,7 @@ export function AuthProvider({ children }) {
 
     const saveBrainMemoryNotes = useCallback((incomingNotes = []) => {
         if (!Array.isArray(incomingNotes) || incomingNotes.length === 0) return;
-        const nextNotes = mergeMemoryNotes(brainNotesRef.current || [], incomingNotes, 60);
+        const nextNotes = mergeMemoryNotes(brainNotesRef.current || [], incomingNotes, 400);
         brainNotesRef.current = nextNotes;
         setBrainNotes(nextNotes);
 

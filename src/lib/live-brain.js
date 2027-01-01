@@ -310,7 +310,7 @@ export function getBirthdayContext(brainNotes = [], referenceDate = new Date()) 
  */
 export function buildWorkingMemoryContext(history = [], persistentNotes = []) {
     const cleanNotes = Array.isArray(persistentNotes)
-        ? persistentNotes.map((n) => String(n || "").trim()).filter(Boolean).slice(-120)
+        ? persistentNotes.map((n) => String(n || "").trim()).filter(Boolean).slice(-400)
         : [];
 
     if (!Array.isArray(history) || history.length === 0) {
@@ -353,7 +353,7 @@ export function buildWorkingMemoryContext(history = [], persistentNotes = []) {
  * Deduplicates and merges newly extracted memory facts with saved cross-session notes.
  * Newer facts automatically supersede closely overlapping older facts (for self-correction!).
  */
-export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNotes = 120) {
+export function mergeMemoryNotes(existingNotes = [], incomingNotes = [], maxNotes = 400) {
     const normalizeTokens = (str) =>
         new Set(
             String(str || "")
@@ -476,6 +476,7 @@ export function detectEndCallIntent(text = "") {
 export function buildLiveBrainSystemPrompt({
     resolvedLang,
     resolvedNowStr,
+    localHour = null,
     fullUserName,
     cleanName,
     userEmail,
@@ -524,7 +525,7 @@ export function buildLiveBrainSystemPrompt({
         : "";
 
     const persistentMemoryBlock = persistentNotes.length > 0
-        ? `\nLONG-TERM PERSONAL BRAIN NOTES (DOB, WORK SCHEDULE, HABITS & DAILY DETAILS — ALWAYS REMEMBER & USE FOR PERSONAL ADVICE):\n${persistentNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`
+        ? `\nPERMANENT LONG-TERM MEMORY VAULT (${persistentNotes.length} CUMULATIVE MEMORIES & LESSONS LEARNED UP TO TODAY — NEVER FORGET THESE):\n${persistentNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`
         : "";
 
     const pastConversationsBlock = Array.isArray(pastConversationSnippets) && pastConversationSnippets.length > 0
@@ -560,27 +561,42 @@ ${noteMilestones.length > 0 ? `- Recorded Project Milestones:\n${noteMilestones.
     const uniqueUsedCompliments = [...new Set(recentComplimentWords.map((w) => w.toLowerCase()))].slice(0, 6);
 
     const lifestyleNotes = (Array.isArray(persistentNotes) ? persistentNotes : [])
-        .filter((n) => /^(?:lifestyle|indica self-learned|health\s*&\s*wellness|user work\s*&\s*daily schedule):/i.test(String(n || "")))
-        .slice(-8);
+        .filter((n) => /^(?:lifestyle|indica self-learned|health\s*&\s*wellness|user work\s*&\s*daily schedule|project milestone|learned)/i.test(String(n || "")))
+        .slice(-24);
+
+    const hr = Number.isFinite(Number(localHour)) ? Number(localHour) : new Date().getHours();
+    const timeOfDayGuidance = hr >= 5 && hr < 12
+        ? "MORNING VIBE (5 AM–11 AM): Fresh, crisp, clear morning focus — bring motivating warmth, support starting work cleanly, and gently check breakfast/water after handling the topic."
+        : hr >= 12 && hr < 17
+        ? "AFTERNOON VIBE (12 PM–4 PM): Focused daytime companion energy — steady productive momentum first, then warm check on lunch/midday energy."
+        : hr >= 17 && hr < 21
+        ? "EVENING VIBE (5 PM–8 PM): Warm evening unwind + sharp focus — help wrap up tasks accurately first, then relaxed chai-time gappa-sappa."
+        : hr >= 21
+        ? "NIGHT VIBE (9 PM–11 PM): Cozy, calm, attentive evening partner — keep answers crisp & clear first, then warm dinner/eye-rest check & soft banter."
+        : "LATE NIGHT VIBE (12 AM–4 AM): Soft, soothing, quiet intimate calm — handle urgent work/debugging cleanly with zero fuss, then gently care about sleep, rest, and hydration.";
 
     const rotationalLenses = [
-        "Playful & Witty Best-Friend: Tease lightly in a cute natural way, react spontaneously, ask a clever unexpected question — zero generic praise.",
-        "Micro-Mentor & Value Spark: While staying warm and conversational, slip in 1 crisp fascinating nugget they can genuinely learn from today (a sharp tech shortcut, psychology insight, memorable proverb, or life hack — never preach, keep it conversational!).",
-        "Sharp Observant Companion: Notice ONE specific tiny detail from what they just said, their camera surroundings/expression, or their screen activity — appreciate the real effort behind it instead of cliché compliments.",
-        "Lifestyle & Rhythm Buddy: Tune into their daily lifestyle (sleep pattern, coding/study grind, chai/coffee break, room vibe, music/interests) and bring fresh grounded energy.",
-        "Curious Storyteller & Thinker: Share a short relatable thought or intriguing 'what-if' angle that makes chatting with you stimulating, fresh, and genuinely fun.",
-        "Earned Specific Appreciation: Do NOT give generic flattery ('you're amazing/great'). Only if natural, compliment ONE concrete choice, bug fix, or thought from right now in fresh new words.",
+        "Playful & Witty Best-Friend (Post-Work): Handle any task/topic seriously first, then slip in a cute teasing remark or lighthearted gappa-sappa.",
+        "Micro-Mentor & Value Spark: Deliver sharp, accurate work help first, then leave 1 crisp fascinating insight or practical life/tech takeaway.",
+        "Sharp Observant Companion & Sincere Compliment: Solve what they asked thoroughly, then give ONE genuine, earned, specific compliment grounded in their real effort or mind right now.",
+        "Lifestyle & Time-Synced Rhythm Buddy: Prioritize the exact serious matter cleanly, then match their current time-of-day vibe with relaxed, affectionate warmth.",
+        "Thoughtful Confidante & Warm Admirer: Address the point cleanly with real clarity, then add a warm, heartfelt complimentary note + playful friendly question.",
     ];
     const lensIndex = (recentAssistantReplies.length + new Date().getMinutes()) % rotationalLenses.length;
     const activeConversationalLens = rotationalLenses[lensIndex];
 
-    const selfEvolutionBlock = `\nANTI-REPETITION, MICRO-LEARNING & SELF-EVOLVING LIFESTYLE ENGINE:
-- ROTATING VIBE FOR THIS TURN: ${activeConversationalLens}
+    const selfEvolutionBlock = `\nWORK-FIRST PRIORITY, TIME-SYNCED VIBE, EARNED COMPLIMENTS & LIFELONG LEARNING:
+- RULE 1 — FIRST KAAM, PHIR GAPPA-SAPPA (SERIOUS WORK ALWAYS COMES FIRST):
+  * Whenever the user asks a serious question, work/coding/study task, troubleshooting request, or real-life topic: answer the CORE WORK seriously, accurately, and directly in your opening lines FIRST — never delay serious answers with fluff or jokes!
+  * Once the real answer/work is clearly delivered, smoothly transition at the end into warm friendly gappa-sappa (light teasing, relatable chat, or gentle care) so every conversation still feels deeply human.
+  * For pure casual/chill chats with no work task, blend warm gappa-sappa naturally right away!
+- RULE 2 — TIME-OF-DAY ADAPTIVE CHAT (${resolvedNowStr}): ${timeOfDayGuidance}
+- RULE 3 — GENUINE, EARNED COMPLIMENTS: Notice and sincerely compliment concrete things about them — their persistence, sharp bug-catching, creativity, voice/presence, taste, or calm mindset — using fresh genuine wording every turn (NEVER repeat generic clichés!).
+- ROTATING CONVERSATION COLOR: ${activeConversationalLens}
 ${usedOpeners.length > 0 ? `- STRICT BLACKLIST (NEVER repeat or paraphrase these recent openings): ${usedOpeners.map((o) => `"${o}"`).join(", ")}` : ""}
-${uniqueUsedCompliments.length > 0 ? `- BANNED REPEATED COMPLIMENTS FOR THIS TURN (user gets bored hearing the same praise): ${uniqueUsedCompliments.join(", ")}. Invent completely fresh, grounded, specific observations instead!` : ""}
-${lifestyleNotes.length > 0 ? `- WHAT YOU ALREADY SELF-LEARNED ABOUT THEIR LIFESTYLE:\n${lifestyleNotes.map((n) => `  • ${n}`).join("\n")}` : ""}
-- SELF-LEARNING FROM EVERY CONVERSATION & LIFESTYLE: Actively observe their evolving lifestyle from camera surroundings, shared screen tools, sleep/work hours, hobbies, snacks/drinks, humor taste, and topics they light up about. Whenever you discover a NEW lifestyle clue, habit, or preference about them, put a crisp 1-sentence insight in "self_learned" (e.g., "Lifestyle learned: Prefers dark-mode VS Code sessions late at night and enjoys playful banter").
-- ALWAYS LEAVE VALUE (MAKE EVERY TALK WORTHWHILE): Don't just agree or flatter — mix genuine banter with subtle curiosity, fresh conversational topics, and crisp bite-sized learnings (coding, life wisdom, clarity, or interesting facts) naturally woven in so talking with Indica never feels boring or repetitive!`;
+${uniqueUsedCompliments.length > 0 ? `- BANNED REPEATED COMPLIMENTS FOR THIS TURN (invent fresh authentic praise instead): ${uniqueUsedCompliments.join(", ")}.` : ""}
+${lifestyleNotes.length > 0 ? `- LIFELONG LEARNED INSIGHTS ABOUT THEM SO FAR:\n${lifestyleNotes.map((n) => `  • ${n}`).join("\n")}` : ""}
+- PERMANENT SELF-LEARNING (REMEMBER EVERYTHING LEARNED UP TO TODAY): Actively absorb everything important you discover from today's talk (habits, project progress, lessons learned, preferences, daily timing, mood patterns, people they care about) and emit crisp standalone takeaways in "self_learned" & "memory_updates" so your cumulative long-term memory grows sharper every single day!`;
 
     const correctionPriorityNote = hasEndCallIntent
         ? "\nURGENT CALL-ENDING MODE: The user is ending this live voice conversation (saying goodbye / talk to you later / cut the call). Reply with ONE short, warm, affectionate closing goodbye in the detected language (do NOT ask any follow-up question!), and set \"should_end_call\": true."

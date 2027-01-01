@@ -828,8 +828,26 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     } = buildWorkingMemoryContext(history, memoryNotes);
 
     const deterministicMemories = isProactiveSilence ? [] : extractPersonalMemoryUpdates(cleanMsg);
-    const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 120);
+    const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 400);
     const birthdayContext = getBirthdayContext(enrichedNotes);
+
+    const parsedClientHour = Number(localHour);
+    let resolvedLocalHour = Number.isFinite(parsedClientHour) && parsedClientHour >= 0 && parsedClientHour <= 23
+        ? parsedClientHour
+        : null;
+    if (resolvedLocalHour === null) {
+        try {
+            const hStr = new Intl.DateTimeFormat("en-US", {
+                timeZone: clientTimezone || "Asia/Kolkata",
+                hour: "numeric",
+                hour12: false,
+            }).format(new Date());
+            const hNum = Number(hStr);
+            resolvedLocalHour = Number.isFinite(hNum) ? hNum % 24 : 12;
+        } catch {
+            resolvedLocalHour = new Date().getHours();
+        }
+    }
 
     const hasMemoryOrCorrectionIntent = isProactiveSilence
         ? { isCorrection: false, isRememberRequest: false }
@@ -850,6 +868,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     const buildPromptWithContext = (extraContext) => buildLiveBrainSystemPrompt({
         resolvedLang,
         resolvedNowStr,
+        localHour: resolvedLocalHour,
         fullUserName,
         cleanName,
         userEmail,
