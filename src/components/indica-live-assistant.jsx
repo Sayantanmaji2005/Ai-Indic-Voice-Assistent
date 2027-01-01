@@ -2830,7 +2830,9 @@ export function IndicaLiveAssistant({
                     return { audio, fallbackFromAudio, setFallbackChunks };
                 };
 
+                const respContentType = (ttsRes.headers.get("content-type") || "audio/mpeg").toLowerCase();
                 const canStreamMse =
+                    respContentType.includes("audio/mpeg") &&
                     typeof window !== "undefined" &&
                     typeof window.MediaSource !== "undefined" &&
                     window.MediaSource.isTypeSupported?.("audio/mpeg") &&

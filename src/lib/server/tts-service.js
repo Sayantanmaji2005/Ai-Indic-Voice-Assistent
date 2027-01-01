@@ -235,10 +235,92 @@ function getEmotionProsodyProfile(emotion = "", voiceTelemetry = null) {
 }
 
 const ELEVEN_COOLDOWN_MS = 10 * 60 * 1000;
-const EDGE_SSML_COOLDOWN_MS = 5 * 60 * 1000;
+const GEMINI_COOLDOWN_MS = 5 * 60 * 1000;
 let elevenCooldownUntil = 0;
 let elevenCooldownKey = "";
-let edgeMultiProsodyCooldownUntil = 0;
+let geminiCooldownUntil = 0;
+let geminiCooldownKey = "";
+
+function parsePcmSampleRate(mimeType = "") {
+    const match = String(mimeType || "").match(/rate=(\d+)/i);
+    const parsed = match ? Number(match[1]) : 24000;
+    return Number.isFinite(parsed) && parsed >= 8000 && parsed <= 48000 ? parsed : 24000;
+}
+
+function pcm16MonoToWavBuffer(rawPcmBuffer, sampleRate = 24000) {
+    const pcm = Buffer.isBuffer(rawPcmBuffer) ? Buffer.from(rawPcmBuffer) : Buffer.from(rawPcmBuffer);
+    const len = pcm.length - (pcm.length % 2);
+    if (len <= 0) return null;
+
+    // Gentle 5ms linear fade-in / 8ms fade-out on 16-bit PCM samples eliminates playback start/end clicks
+    const fadeInSamples = Math.min(Math.floor(sampleRate * 0.005), Math.floor(len / 4));
+    const fadeOutSamples = Math.min(Math.floor(sampleRate * 0.008), Math.floor(len / 4));
+    for (let i = 0; i < fadeInSamples; i++) {
+        const gain = i / Math.max(1, fadeInSamples);
+        const s = Math.round(pcm.readInt16LE(i * 2) * gain);
+        pcm.writeInt16LE(Math.max(-32768, Math.min(32767, s)), i * 2);
+    }
+    const totalSamples = Math.floor(len / 2);
+    for (let i = 0; i < fadeOutSamples; i++) {
+        const idx = (totalSamples - 1 - i) * 2;
+        const gain = i / Math.max(1, fadeOutSamples);
+        const s = Math.round(pcm.readInt16LE(idx) * gain);
+        pcm.writeInt16LE(Math.max(-32768, Math.min(32767, s)), idx);
+    }
+
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0);
+    header.writeUInt32LE(36 + len, 4);
+    header.write("WAVE", 8);
+    header.write("fmt ", 12);
+    header.writeUInt32LE(16, 16);       // PCM subchunk size
+    header.writeUInt16LE(1, 20);        // AudioFormat = 1 (PCM)
+    header.writeUInt16LE(1, 22);        // NumChannels = 1 (Mono)
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(sampleRate * 2, 28); // ByteRate = SampleRate * 2
+    header.writeUInt16LE(2, 32);        // BlockAlign = 2
+    header.writeUInt16LE(16, 34);       // BitsPerSample = 16
+    header.write("data", 36);
+    header.writeUInt32LE(len, 40);
+    return Buffer.concat([header, pcm.subarray(0, len)]);
+}
+
+function buildGeminiDirectorText(cleanText, langCode = "hi", emotion = "", voiceTelemetry = null) {
+    const clean = String(emotion || "").toLowerCase().trim();
+    const fatigueScore = Math.max(0, Math.min(100, Number(voiceTelemetry?.fatigueScore) || 0));
+    const stressLevel = String(voiceTelemetry?.stressLevel || "").toLowerCase().trim();
+    const isTiredOrSoft =
+        fatigueScore >= 55 ||
+        stressLevel === "fatigued" ||
+        stressLevel === "strained" ||
+        ["sad", "tired", "stressed", "frustrated", "tender", "caring", "concerned"].includes(clean);
+
+    const moodHint = isTiredOrSoft
+        ? "soft, soothing, deeply caring, gentle slower tempo with tender breath warmth"
+        : ["happy", "excited", "overjoyed", "proud", "playful"].includes(clean)
+        ? "bright, cheerful, slightly smiling, playful natural energy and lively pitch variation"
+        : ["touched", "warm", "peaceful"].includes(clean)
+        ? "affectionate, soft-spoken, heartfelt and relaxed natural pace"
+        : "natural, warm, spontaneous everyday young Indian woman speaking to someone close to her, with organic breathing pauses and human pitch rise-and-fall";
+
+    const langNames = {
+        hi: "Hindi / Hinglish",
+        bn: "Bengali / Banglish",
+        en: "natural Indian English",
+        mr: "Marathi",
+        ta: "Tamil",
+        te: "Telugu",
+        gu: "Gujarati",
+        pa: "Punjabi",
+        kn: "Kannada",
+        ml: "Malayalam",
+        ur: "Urdu",
+        or: "Odia",
+    };
+    const langHint = langNames[langCode] || "natural conversational phrasing";
+
+    return `Perform ONLY the exact spoken dialogue inside quotes in ${langHint}, sounding authentically human—like a real young Indian girl speaking live on a voice call (${moodHint}). Never read these instructions aloud:\n"${String(cleanText || "").trim()}"`;
+}
 
 function parseEdgePercent(str = "+0%") {
     const m = String(str || "").match(/([+-]?\d+)/);
@@ -352,10 +434,10 @@ function buildDynamicVocalClauses(cleanText, emotionProsody = {}) {
             const breakAfterMs = isLastOverall
                 ? 0
                 : isEllipsis
-                ? Math.min(260, sentenceBreakMs + 50)
+                ? 96
                 : isLastInSentence
-                ? sentenceBreakMs
-                : Math.max(120, Math.round(sentenceBreakMs * 0.68));
+                ? 72
+                : 48;
 
             clauses.push({
                 text: clauseText,
@@ -879,6 +961,71 @@ export class ServerTtsService {
             .trim();
     }
 
+    /**
+     * Generates cinema-grade ultra-realistic human speech using Gemini 2.5 Flash Native Audio TTS.
+     * Supports natural breathing, emotion acting, Hindi/Bengali/Hinglish/English nuances, and human vocal texture.
+     */
+    static async synthesizeGeminiNative(text, langCode = "hi", emotion = "", voiceTelemetry = null) {
+        const apiKey = String(process.env.GEMINI_API_KEY || "").trim().replace(/^["']|["']$/g, "");
+        if (!apiKey) return null;
+        if (geminiCooldownKey === apiKey && Date.now() < geminiCooldownUntil) {
+            return null;
+        }
+
+        const voiceName = String(process.env.GEMINI_TTS_VOICE || "Leda").trim() || "Leda";
+        const directorPrompt = buildGeminiDirectorText(text, langCode, emotion, voiceTelemetry);
+
+        try {
+            const response = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: directorPrompt }] }],
+                        generationConfig: {
+                            responseModalities: ["AUDIO"],
+                            speechConfig: {
+                                voiceConfig: {
+                                    prebuiltVoiceConfig: { voiceName },
+                                },
+                            },
+                        },
+                    }),
+                    signal: AbortSignal.timeout(14000),
+                }
+            );
+
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 403 || response.status === 429) {
+                    geminiCooldownKey = apiKey;
+                    geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+                }
+                console.warn("Gemini Native TTS unavailable:", response.status);
+                return null;
+            }
+
+            const data = await response.json().catch(() => null);
+            const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+            if (!inline?.data) return null;
+
+            const pcmBuf = Buffer.from(inline.data, "base64");
+            const sampleRate = parsePcmSampleRate(inline.mimeType);
+            const wavBuf = pcm16MonoToWavBuffer(pcmBuf, sampleRate);
+            if (!wavBuf || wavBuf.length <= 44) return null;
+
+            geminiCooldownUntil = 0;
+            return {
+                wavBuffer: wavBuf,
+                contentType: "audio/wav",
+                provider: `gemini-2.5-tts-${voiceName.toLowerCase()}`,
+            };
+        } catch (err) {
+            console.warn("Gemini Native TTS error:", err?.message || err);
+            return null;
+        }
+    }
+
     static async synthesize(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null) {
         const normLang = (language || "hi").toLowerCase().trim();
         const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
@@ -888,16 +1035,26 @@ export class ServerTtsService {
 
         speechText = this.shapeHumanFeminineRhythm(speechText, normLang, emotionProsody);
 
-        // Prefer the configured ElevenLabs voice first. Its key and voice ID are
-        // configured for this app; trying Edge first can add a long delay before
-        // the preferred voice is even requested.
+        if (customVoiceId) {
+            const customEleven = await this.synthesizeElevenLabs(speechText, normLang, customVoiceId, emotion, voiceTelemetry);
+            if (customEleven && customEleven.byteLength > 0) {
+                return customEleven;
+            }
+        }
+
+        const geminiAudio = await this.synthesizeGeminiNative(speechText, normLang, emotion, voiceTelemetry);
+        if (geminiAudio?.wavBuffer) {
+            return geminiAudio.wavBuffer.buffer.slice(
+                geminiAudio.wavBuffer.byteOffset,
+                geminiAudio.wavBuffer.byteOffset + geminiAudio.wavBuffer.byteLength
+            );
+        }
+
         const elevenAudio = await this.synthesizeElevenLabs(speechText, normLang, customVoiceId, emotion, voiceTelemetry);
         if (elevenAudio && elevenAudio.byteLength > 0) {
             return elevenAudio;
         }
 
-        // Keep Edge Neural and Google as server-side fallbacks before the client
-        // needs to fall back to the browser's generic voice.
         const nativeNeuralAudio = await this.synthesizeEdgeNeural(speechText, normLang, emotion, voiceTelemetry);
         if (nativeNeuralAudio && nativeNeuralAudio.byteLength > 0) {
             return nativeNeuralAudio;
@@ -920,14 +1077,38 @@ export class ServerTtsService {
 
         speechText = this.shapeHumanFeminineRhythm(speechText, normLang, emotionProsody);
 
+        if (customVoiceId) {
+            const customStream = await this.synthesizeElevenLabsStream(speechText, normLang, customVoiceId, emotion, voiceTelemetry);
+            if (customStream?.stream) {
+                return { ...customStream, contentType: "audio/mpeg" };
+            }
+        }
+
+        // Primary: Gemini 2.5 Native Human TTS (authentic expressive breathing, human rhythm & Indian vocal realism)
+        const geminiAudio = await this.synthesizeGeminiNative(speechText, normLang, emotion, voiceTelemetry);
+        if (geminiAudio?.wavBuffer) {
+            const wavBytes = new Uint8Array(geminiAudio.wavBuffer);
+            const wavStream = new ReadableStream({
+                start(controller) {
+                    controller.enqueue(wavBytes);
+                    controller.close();
+                },
+            });
+            return {
+                stream: wavStream,
+                contentType: geminiAudio.contentType,
+                provider: geminiAudio.provider,
+            };
+        }
+
         const elevenStream = await this.synthesizeElevenLabsStream(speechText, normLang, customVoiceId, emotion, voiceTelemetry);
         if (elevenStream?.stream) {
-            return elevenStream;
+            return { ...elevenStream, contentType: "audio/mpeg" };
         }
 
         const edgeStream = await this.synthesizeEdgeNeuralStream(speechText, normLang, emotion, voiceTelemetry);
         if (edgeStream?.stream) {
-            return edgeStream;
+            return { ...edgeStream, contentType: "audio/mpeg" };
         }
 
         const googleLang = GOOGLE_TTS_LANG_FALLBACK[normLang] || normLang;
@@ -940,7 +1121,7 @@ export class ServerTtsService {
                     controller.close();
                 },
             });
-            return { stream: fallbackStream, provider: "google-indic" };
+            return { stream: fallbackStream, contentType: "audio/mpeg", provider: "google-indic" };
         }
 
         return null;

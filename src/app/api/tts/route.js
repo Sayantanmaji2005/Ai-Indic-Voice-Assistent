@@ -11,13 +11,14 @@ export async function POST(request) {
         if (stream !== false) {
             const streamed = await ServerTtsService.synthesizeStream(text, language, voiceId, emotion, voiceTelemetry);
             if (streamed?.stream) {
+                const ct = streamed.contentType || "audio/mpeg";
                 return new Response(streamed.stream, {
                     status: 200,
                     headers: {
-                        "Content-Type": "audio/mpeg",
+                        "Content-Type": ct,
                         "Cache-Control": "no-store, max-age=0",
                         "X-Accel-Buffering": "no",
-                        "X-Indica-Tts-Stream": "1",
+                        "X-Indica-Tts-Stream": ct.includes("audio/mpeg") ? "1" : "0",
                         "X-Indica-Tts-Provider": streamed.provider || "stream",
                     },
                 });

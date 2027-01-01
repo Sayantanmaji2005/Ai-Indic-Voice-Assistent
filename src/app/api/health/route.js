@@ -16,7 +16,11 @@ export async function GET() {
             : Boolean(process.env.OPENAI_API_KEY)
             ? `openai (${process.env.OPENAI_MODEL || "gpt-4o-mini"})`
             : "local-synthesizer",
-        tts: Boolean(process.env.ELEVENLABS_API_KEY) ? "elevenlabs-multilingual + edge-neural" : "edge-neural",
+        tts: Boolean(process.env.GEMINI_API_KEY)
+            ? "gemini-2.5-tts + edge-neural"
+            : Boolean(process.env.ELEVENLABS_API_KEY)
+            ? "elevenlabs-multilingual + edge-neural"
+            : "edge-neural",
         imageGen: Boolean(process.env.GEMINI_API_KEY)
             ? "gemini-2.5-flash-image"
             : Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)
