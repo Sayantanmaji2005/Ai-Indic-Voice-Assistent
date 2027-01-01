@@ -26,8 +26,6 @@ import {
   Monitor,
   Menu,
   X,
-  Sun,
-  Moon,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
@@ -1032,31 +1030,6 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const [installFeedback, setInstallFeedback] = useState("");
   const [showBrowserInstallGuide, setShowBrowserInstallGuide] = useState(false);
   const [liveStatus, setLiveStatus] = useState({ model: "Connecting...", latencyMs: null, healthy: true, detail: "Checking active AI engine" });
-  const [landingTheme, setLandingTheme] = useState("light");
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const savedTheme = localStorage.getItem("indica_landing_theme_v1");
-      if (savedTheme === "dark" || savedTheme === "light") {
-        setLandingTheme(savedTheme);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  const toggleLandingTheme = () => {
-    setLandingTheme((prev) => {
-      const next = prev === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem("indica_landing_theme_v1", next);
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   const containerRef = useRef(null);
   const currentPrompt = SAMPLE_PROMPTS[selectedPromptIdx];
@@ -1408,7 +1381,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   };
 
   return (
-    <div className={`editorial-page ${landingTheme === "dark" ? "is-theme-dark" : ""}`} data-theme={landingTheme} ref={containerRef}>
+    <div className="editorial-page" ref={containerRef}>
       {/* SVG Gooey Filter for Navbar Hover Liquid Buttons */}
       <svg className="t-gooey-svg" xmlns="http://www.w3.org/2000/svg" version="1.1" aria-hidden="true">
         <defs>
@@ -1469,19 +1442,8 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             ))}
           </nav>
 
-          {/* Right Actions: Theme Switch + Live Model & Latency Badge + Filled Liquid CTA + Mobile Menu Button */}
+          {/* Right Actions: Live Model & Latency Badge + Filled Liquid CTA + Mobile Menu Button */}
           <div className="capsule-nav-actions">
-            <button
-              type="button"
-              className="capsule-theme-toggle-btn"
-              onClick={toggleLandingTheme}
-              aria-label={landingTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              title={landingTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            >
-              <span className="capsule-theme-icon-wrap" aria-hidden="true">
-                {landingTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-              </span>
-            </button>
             <div className={`capsule-badge-chip is-live-status ${liveStatus.healthy ? "is-online" : "is-offline"}`} title={liveStatus.detail}>
               <span className="capsule-live-dot" aria-hidden="true" />
               <span>{liveStatus.model}</span>
