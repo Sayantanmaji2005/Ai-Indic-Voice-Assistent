@@ -21,7 +21,7 @@ import {
     retrieveRelevantPastConversations,
 } from "@/lib/live-brain";
 import { computePreTurnHeart, evolveHeartPostTurn } from "@/lib/indica-heart";
-import { buildLinkedContextSync, getRecentGitCommits } from "@/lib/server-context-sync";
+import { buildLinkedContextSync, getCachedUserHistoryForSync, getRecentGitCommits } from "@/lib/server-context-sync";
 
 function getFarewellFallback(langCode = "en") {
     switch (langCode) {
@@ -712,7 +712,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     try {
         const [dbHistory, gitCommits] = await Promise.all([
             Promise.race([
-                getUserHistory(authenticatedUser.id, authenticatedUser.email),
+                getCachedUserHistoryForSync(authenticatedUser.id, authenticatedUser.email, getUserHistory),
                 new Promise((resolve) => setTimeout(() => resolve(null), 900)),
             ]),
             getRecentGitCommits(6).catch(() => []),
@@ -729,6 +729,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     }
 
     const linkedContext = buildLinkedContextSync({
+        userId: authenticatedUser.id,
         historyItems: historySource,
         gitCommits: recentGitCommits,
         brainNotes: memoryNotes,

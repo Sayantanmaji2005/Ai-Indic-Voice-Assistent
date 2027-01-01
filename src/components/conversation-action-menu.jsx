@@ -1,8 +1,46 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Check, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+
+function computeClampedMenuCoords(anchorRect, measuredWidth, measuredHeight) {
+    const edgePad = 12;
+    const vw = window.visualViewport?.width || window.innerWidth || 1024;
+    const vh = window.visualViewport?.height || window.innerHeight || 768;
+    const offsetLeft = window.visualViewport?.offsetLeft || 0;
+    const offsetTop = window.visualViewport?.offsetTop || 0;
+
+    const menuWidth = Math.min(Math.max(168, measuredWidth || 204), Math.max(168, vw - edgePad * 2));
+    const menuHeight = Math.min(measuredHeight || 196, Math.max(120, vh - edgePad * 2));
+
+    let left = anchorRect.right - menuWidth;
+    if (anchorRect.left + menuWidth <= vw - edgePad && anchorRect.left < 280) {
+        // Sidebar item: float cleanly right of anchor while keeping safe viewport margins
+        left = anchorRect.right - 24;
+    }
+    const minLeft = offsetLeft + edgePad;
+    const maxLeft = Math.max(minLeft, offsetLeft + vw - menuWidth - edgePad);
+    left = Math.max(minLeft, Math.min(maxLeft, left));
+
+    const spaceBelow = offsetTop + vh - edgePad - (anchorRect.bottom + 6);
+    const spaceAbove = anchorRect.top - 4 - (offsetTop + edgePad);
+    const openUpwards = spaceBelow < menuHeight && spaceAbove >= spaceBelow;
+
+    const rawTop = openUpwards
+        ? anchorRect.top - menuHeight - 4
+        : anchorRect.bottom + 6;
+    const minTop = offsetTop + edgePad;
+    const maxTop = Math.max(minTop, offsetTop + vh - menuHeight - edgePad);
+    const top = Math.max(minTop, Math.min(maxTop, rawTop));
+
+    return {
+        top: Math.round(top),
+        left: Math.round(left),
+        width: Math.round(menuWidth),
+        maxHeight: Math.round(Math.max(120, vh - edgePad * 2)),
+    };
+}
 
 export function ConversationActionMenu({
     isOpen,
@@ -15,41 +53,50 @@ export function ConversationActionMenu({
     onDelete,
 }) {
     const [copied, setCopied] = useState(false);
+    const [coords, setCoords] = useState(null);
+    const menuRef = useRef(null);
+
+    const updateLayoutPosition = useCallback(() => {
+        if (!isOpen || !anchorRect || typeof window === "undefined") return;
+        const rect = menuRef.current?.getBoundingClientRect();
+        const next = computeClampedMenuCoords(anchorRect, rect?.width, rect?.height);
+        setCoords(next);
+    }, [isOpen, anchorRect]);
+
+    useLayoutEffect(() => {
+        if (!isOpen || !anchorRect) {
+            setCoords(null);
+            return;
+        }
+        updateLayoutPosition();
+    }, [isOpen, anchorRect, updateLayoutPosition, onPinToggle, onRename, onCopy]);
 
     useEffect(() => {
         if (!isOpen) return;
         setCopied(false);
+
         const onKeyDown = (e) => {
             if (e.key === "Escape") onClose?.();
         };
-        const onScrollOrResize = () => onClose?.();
+        const onViewportChange = () => onClose?.();
+        const onScrollCapture = () => onClose?.();
+
         window.addEventListener("keydown", onKeyDown);
-        window.addEventListener("resize", onScrollOrResize);
+        window.addEventListener("resize", onViewportChange, { passive: true });
+        window.addEventListener("scroll", onScrollCapture, { capture: true, passive: true });
+        window.visualViewport?.addEventListener("resize", onViewportChange);
+
         return () => {
             window.removeEventListener("keydown", onKeyDown);
-            window.removeEventListener("resize", onScrollOrResize);
+            window.removeEventListener("resize", onViewportChange);
+            window.removeEventListener("scroll", onScrollCapture, { capture: true });
+            window.visualViewport?.removeEventListener("resize", onViewportChange);
         };
     }, [isOpen, onClose]);
 
     if (!isOpen || !anchorRect || typeof document === "undefined") return null;
 
-    const menuWidth = 204;
-    const menuApproxHeight = 196;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    let left = anchorRect.right - menuWidth;
-    if (anchorRect.left + menuWidth <= vw - 12 && anchorRect.left < 280) {
-        // Sidebar item: anchor cleanly just below & slightly right so it floats over content like ChatGPT
-        left = Math.min(vw - menuWidth - 12, Math.max(12, anchorRect.right - 24));
-    } else {
-        left = Math.max(12, Math.min(vw - menuWidth - 12, anchorRect.right - menuWidth));
-    }
-
-    const openUpwards = anchorRect.bottom + menuApproxHeight > vh - 14;
-    const top = openUpwards
-        ? Math.max(12, anchorRect.top - menuApproxHeight - 4)
-        : Math.min(vh - menuApproxHeight - 12, anchorRect.bottom + 6);
+    const activeCoords = coords || computeClampedMenuCoords(anchorRect, 204, 196);
 
     return createPortal(
         <div
@@ -58,8 +105,15 @@ export function ConversationActionMenu({
             aria-hidden="false"
         >
             <div
+                ref={menuRef}
                 className="chatgpt-context-menu"
-                style={{ top: `${top}px`, left: `${left}px`, width: `${menuWidth}px` }}
+                style={{
+                    top: `${activeCoords.top}px`,
+                    left: `${activeCoords.left}px`,
+                    width: `${activeCoords.width}px`,
+                    maxHeight: `${activeCoords.maxHeight}px`,
+                    overflowY: "auto",
+                }}
                 onClick={(e) => e.stopPropagation()}
                 role="menu"
             >

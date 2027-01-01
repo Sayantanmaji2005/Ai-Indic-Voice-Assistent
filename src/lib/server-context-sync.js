@@ -4,8 +4,52 @@ import { promisify } from "util";
 const execFileAsync = promisify(execFile);
 
 const GIT_CACHE_TTL_MS = 60 * 1000;
+const HISTORY_CACHE_TTL_MS = 45 * 1000;
+const MILESTONE_CACHE_TTL_MS = 90 * 1000;
+const MAX_CACHED_USERS = 80;
+
 let cachedCommits = [];
 let cachedCommitsAt = 0;
+
+const userHistoryCache = new Map();
+const linkedContextCache = new Map();
+
+function trimMapLRU(map, maxEntries = MAX_CACHED_USERS) {
+    while (map.size > maxEntries) {
+        const oldestKey = map.keys().next().value;
+        if (oldestKey === undefined) break;
+        map.delete(oldestKey);
+    }
+}
+
+/**
+ * Clears per-user cross-session history & milestone caches when conversations are created, pinned, renamed, or deleted.
+ */
+export function invalidateUserContextCache(userId) {
+    if (!userId) return;
+    const key = String(userId);
+    userHistoryCache.delete(key);
+    linkedContextCache.delete(key);
+}
+
+/**
+ * Caches a user's cross-session history array in memory (45s TTL) to eliminate repeated DB latency during multi-turn debugging calls.
+ */
+export async function getCachedUserHistoryForSync(userId, email, loaderFn) {
+    if (!userId || typeof loaderFn !== "function") return [];
+    const key = String(userId);
+    const now = Date.now();
+    const cached = userHistoryCache.get(key);
+    if (cached && now - cached.cachedAt < HISTORY_CACHE_TTL_MS) {
+        return cached.items;
+    }
+
+    const items = await loaderFn(userId, email);
+    const safeItems = Array.isArray(items) ? items : [];
+    userHistoryCache.set(key, { items: safeItems, cachedAt: now });
+    trimMapLRU(userHistoryCache);
+    return safeItems;
+}
 
 const MILESTONE_RX = /\b(?:commit|push(?:ed)?|deploy(?:ed)?|build|fixed|fix|bug|feature|roadmap|milestone|project|refactor|api|database|exam|chapter|assignment|completed|finished|launched)\b/i;
 
@@ -90,6 +134,7 @@ export async function getRecentGitCommits(limit = 6) {
  * by date or overlapping engineering/project terms so Indica maintains true project continuity.
  */
 export function buildLinkedContextSync({
+    userId = "",
     historyItems = [],
     gitCommits = [],
     brainNotes = [],
@@ -97,7 +142,27 @@ export function buildLinkedContextSync({
     limit = 6,
 } = {}) {
     const commits = Array.isArray(gitCommits) ? gitCommits.slice(0, 6) : [];
-    const noteMilestones = (Array.isArray(brainNotes) ? brainNotes : [])
+    const safeNotes = Array.isArray(brainNotes) ? brainNotes : [];
+    const safeHistory = Array.isArray(historyItems) ? historyItems : [];
+
+    // Fast O(1) signature check so multi-turn debugging sessions skip redundant tokenization & commit scoring
+    const signature = [
+        commits[0]?.hash || "",
+        safeHistory.length,
+        safeHistory[0]?.timestamp || 0,
+        safeNotes.length,
+        String(currentSessionId || ""),
+        limit,
+    ].join("|");
+
+    if (userId) {
+        const cached = linkedContextCache.get(String(userId));
+        if (cached && cached.signature === signature && Date.now() - cached.cachedAt < MILESTONE_CACHE_TTL_MS) {
+            return cached.result;
+        }
+    }
+
+    const noteMilestones = safeNotes
         .map((n) => String(n || "").trim())
         .filter((n) => /^(?:project\s+milestone|milestone):/i.test(n))
         .slice(-4);
@@ -110,7 +175,7 @@ export function buildLinkedContextSync({
     const milestones = [];
     const seenKeys = new Set();
 
-    for (const item of Array.isArray(historyItems) ? historyItems : []) {
+    for (const item of safeHistory) {
         if (!item || (currentSessionId && String(item.id) === String(currentSessionId))) continue;
         const msgs = Array.isArray(item.messages) ? item.messages : [];
         const title = String(item.title || item.query || "").replace(/\s+/g, " ").trim();
@@ -167,9 +232,20 @@ export function buildLinkedContextSync({
     milestones.sort((a, b) => b.score - a.score);
     const topMilestones = milestones.slice(0, limit);
 
-    return {
+    const result = {
         commits,
         milestones: topMilestones,
         noteMilestones,
     };
+
+    if (userId) {
+        linkedContextCache.set(String(userId), {
+            signature,
+            cachedAt: Date.now(),
+            result,
+        });
+        trimMapLRU(linkedContextCache);
+    }
+
+    return result;
 }

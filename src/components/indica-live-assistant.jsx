@@ -100,6 +100,94 @@ function splitSpeechIntoChunks(text, maxLength = 180) {
     return chunks;
 }
 
+const VOICE_LANG_STATS_KEY = "indica_voice_lang_stats_v1";
+
+function detectQuickScriptLang(text = "") {
+    const s = String(text || "");
+    if (/[\u0980-\u09FF]/.test(s)) return "bn";
+    if (/[\u0900-\u097F]/.test(s)) return "hi";
+    if (/[\u0B80-\u0BFF]/.test(s)) return "ta";
+    if (/[\u0C00-\u0C7F]/.test(s)) return "te";
+    if (/[\u0A80-\u0AFF]/.test(s)) return "gu";
+    if (/[\u0A00-\u0A7F]/.test(s)) return "pa";
+    if (/[\u0C80-\u0CFF]/.test(s)) return "kn";
+    if (/[\u0D00-\u0D7F]/.test(s)) return "ml";
+    if (/[\u0B00-\u0B7F]/.test(s)) return "or";
+    if (/[\u0600-\u06FF]/.test(s)) return "ur";
+    return "";
+}
+
+function recordVoiceLanguageUsage(langCode, weight = 1) {
+    if (typeof window === "undefined") return;
+    const code = String(langCode || "").toLowerCase().trim();
+    if (!code || code === "auto") return;
+    try {
+        const raw = window.localStorage?.getItem(VOICE_LANG_STATS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        const counts = parsed?.counts && typeof parsed.counts === "object" ? { ...parsed.counts } : {};
+        counts[code] = (Number(counts[code]) || 0) + Math.max(1, Number(weight) || 1);
+        window.localStorage?.setItem(
+            VOICE_LANG_STATS_KEY,
+            JSON.stringify({ counts, lastLang: code, updatedAt: Date.now() })
+        );
+    } catch {
+        // ignore storage errors
+    }
+}
+
+function getDominantVoiceLanguage(historyItems = [], fallback = "en") {
+    const scores = new Map();
+    let lastLang = "";
+
+    const addScore = (code, pts) => {
+        const c = String(code || "").toLowerCase().trim();
+        if (!c || c === "auto") return;
+        scores.set(c, (scores.get(c) || 0) + pts);
+    };
+
+    if (typeof window !== "undefined") {
+        try {
+            const raw = window.localStorage?.getItem(VOICE_LANG_STATS_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed?.counts && typeof parsed.counts === "object") {
+                    for (const [k, v] of Object.entries(parsed.counts)) {
+                        addScore(k, (Number(v) || 0) * 2);
+                    }
+                }
+                if (parsed?.lastLang) lastLang = String(parsed.lastLang).toLowerCase().trim();
+            }
+        } catch {
+            // ignore
+        }
+    }
+
+    if (Array.isArray(historyItems)) {
+        for (const item of historyItems.slice(0, 35)) {
+            if (!item) continue;
+            if (item.language && item.language !== "auto") {
+                addScore(item.language, 2);
+            }
+            const msgs = Array.isArray(item.messages) ? item.messages : [];
+            for (const m of msgs.slice(-6)) {
+                const scriptLang = detectQuickScriptLang(m?.content || "");
+                if (scriptLang) addScore(scriptLang, 1);
+            }
+        }
+    }
+
+    let bestLang = "";
+    let bestScore = 0;
+    for (const [lang, score] of scores.entries()) {
+        if (score > bestScore || (score === bestScore && lang === lastLang)) {
+            bestScore = score;
+            bestLang = lang;
+        }
+    }
+
+    return bestLang || lastLang || fallback;
+}
+
 function getTimeAwareOpening(langCode, firstName = "") {
     const now = new Date();
     let hour = now.getHours();
@@ -931,6 +1019,7 @@ export function IndicaLiveAssistant({
     const [cameraWellnessSignal, setCameraWellnessSignal] = useState({ level: "calm", fatigueScore: 0, cue: "" });
     const [ambientCompanionEnabled, setAmbientCompanionEnabled] = useState(true);
     const [ambientCueReady, setAmbientCueReady] = useState(false);
+    const [ambientTargetSecs, setAmbientTargetSecs] = useState(45);
     const [indicaHeart, setIndicaHeart] = useState(() => normalizeHeartState());
     const [pcCompanionConnected, setPcCompanionConnected] = useState(false);
     const [activeMediaPlayer, setActiveMediaPlayer] = useState(null);
@@ -2714,6 +2803,9 @@ export function IndicaLiveAssistant({
                 detectedLanguageRef.current = data.language;
                 setDetectedLangCode(data.language);
             }
+            if (replyLang && replyLang !== "auto") {
+                recordVoiceLanguageUsage(replyLang, 2);
+            }
 
             if (data.authenticated && Array.isArray(data.memoryUpdates) && data.memoryUpdates.length > 0) {
                 saveBrainMemoryNotes?.(data.memoryUpdates);
@@ -3642,13 +3734,22 @@ export function IndicaLiveAssistant({
         resetIdleTimer();
         if (!isOpen || isClosing || isMutedRef.current || isEndingCallRef.current) return;
 
-        // Proactive Ambient Companion timings:
-        // - Gentle UI readiness cue after 30s of quiet when Ambient Mode is ON
-        // - 1st camera/screen check-in when user idle timer exceeds 45 seconds (45s)
-        // - 2nd gentle check-in 55s later if still quiet
-        // - Beyond 2 check-ins, stay peacefully in silent companion mode with 60s mic refresh
+        // Wellness-Adaptive Proactive Silence Check-ins:
+        // - Calm / normal: 45s on 1st quiet check-in, 55s on 2nd
+        // - Strained (camera fatigue 52-71): 48s on 1st, 62s on 2nd
+        // - Fatigued (camera fatigue >= 72): gentler 52s / 70s spacing so it never feels rushed
         const attemptNum = idlePromptCountRef.current;
-        const delayMs = attemptNum === 0 ? 45 * 1000 : attemptNum === 1 ? 55 * 1000 : 60 * 1000;
+        const fatigueScore = Number(cameraWellnessRef.current?.fatigueScore) || 0;
+        const wellnessLevel = cameraWellnessRef.current?.level || "calm";
+        const isFatigued = wellnessLevel === "fatigued" || fatigueScore >= 72;
+        const isStrained = !isFatigued && (wellnessLevel === "strained" || fatigueScore >= 52);
+        const targetSecs = attemptNum === 0
+            ? (isFatigued ? 52 : isStrained ? 48 : 45)
+            : attemptNum === 1
+            ? (isFatigued ? 70 : isStrained ? 62 : 55)
+            : 60;
+        const delayMs = targetSecs * 1000;
+        setAmbientTargetSecs(targetSecs);
 
         if (ambientEnabledRef.current && attemptNum < 2 && isAuthenticatedRef.current) {
             ambientCueTimerRef.current = setTimeout(() => {
@@ -3727,7 +3828,13 @@ export function IndicaLiveAssistant({
                         // ignore
                     }
                     const first = userMemoryRef.current?.userFirstName;
-                    const lang = selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current;
+                    const dominantLang = getDominantVoiceLanguage(accountHistoryRef.current, "en");
+                    if (selectedLanguageRef.current === "auto") {
+                        detectedLanguageRef.current = dominantLang;
+                        setDetectedLangCode(dominantLang);
+                        setActiveAgent(getVoiceAgentForLanguage(dominantLang));
+                    }
+                    const lang = selectedLanguageRef.current === "auto" ? dominantLang : selectedLanguageRef.current;
                     const wishLine = lang === "bn"
                         ? `শুভ জন্মদিন${first ? ` ${first}` : ""}! আজকের দিনটা আপনার খুব সুন্দর ও আনন্দময় কাটুক। বলুন, আজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?`
                         : lang === "hi"
@@ -3740,7 +3847,13 @@ export function IndicaLiveAssistant({
                         void playAiSpokenResponseRef.current?.(wishLine, lang);
                     }, 360);
                 } else {
-                    const openingLang = selectedLanguageRef.current === "auto" ? "en" : selectedLanguageRef.current;
+                    const dominantLang = getDominantVoiceLanguage(accountHistoryRef.current, "en");
+                    if (selectedLanguageRef.current === "auto") {
+                        detectedLanguageRef.current = dominantLang;
+                        setDetectedLangCode(dominantLang);
+                        setActiveAgent(getVoiceAgentForLanguage(dominantLang));
+                    }
+                    const openingLang = selectedLanguageRef.current === "auto" ? dominantLang : selectedLanguageRef.current;
                     const openingLine = getTimeAwareOpening(openingLang, userMemoryRef.current?.userFirstName || "");
                     timer = setTimeout(() => {
                         isProcessingTurnRef.current = true;
@@ -3786,10 +3899,14 @@ export function IndicaLiveAssistant({
 
     const handleSelectLanguage = (code) => {
         setSelectedLanguage(code);
-        detectedLanguageRef.current = code === "auto" ? null : code;
-        setDetectedLangCode(code === "auto" ? null : code);
+        const resolvedAuto = code === "auto" ? getDominantVoiceLanguage(accountHistoryRef.current, "hi") : code;
+        if (code !== "auto") {
+            recordVoiceLanguageUsage(code, 3);
+        }
+        detectedLanguageRef.current = resolvedAuto;
+        setDetectedLangCode(resolvedAuto);
         setLangDropdownOpen(false);
-        const agent = getVoiceAgentForLanguage(code === "auto" ? "hi" : code);
+        const agent = getVoiceAgentForLanguage(resolvedAuto);
         setActiveAgent(agent);
         stopAiSpeech();
         stopVadCapture();
@@ -4679,7 +4796,9 @@ export function IndicaLiveAssistant({
                     <div className="indica-ambient-trigger-pill" role="status">
                         <span className="indica-ambient-pulse-dot" />
                         <span className="indica-ambient-trigger-text">
-                            Quiet for a bit · Checking in at 45s
+                            {cameraWellnessSignal?.level === "fatigued" || cameraWellnessSignal?.level === "strained"
+                                ? `Resting quietly · Wellness check at ${ambientTargetSecs}s`
+                                : `Quiet for a bit · Checking in at ${ambientTargetSecs}s`}
                             {cameraStatus === "active" || screenShareStatus === "active"
                                 ? ` (${[cameraStatus === "active" ? "Cam" : "", screenShareStatus === "active" ? "Screen" : ""].filter(Boolean).join(" + ")})`
                                 : ""}

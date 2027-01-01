@@ -17,6 +17,8 @@ export default function HomePage() {
     const [initialLivePrompt, setInitialLivePrompt] = useState("");
     const [resumedLiveSessionId, setResumedLiveSessionId] = useState(null);
     const [showSplash, setShowSplash] = useState(true);
+    const [splashUnderlayMounted, setSplashUnderlayMounted] = useState(false);
+    const [splashUnderlayReady, setSplashUnderlayReady] = useState(false);
     const [splashKey, setSplashKey] = useState(0);
     const [currentView, setCurrentView] = useState("workspace");
     const [viewTransition, setViewTransition] = useState("idle");
@@ -83,6 +85,8 @@ export default function HomePage() {
         if (prevAuthRef.current !== null && prevAuthRef.current !== isAuthenticated) {
             clearViewTimers();
             setViewTransition("idle");
+            setSplashUnderlayMounted(false);
+            setSplashUnderlayReady(false);
             setSplashKey((k) => k + 1);
             setShowSplash(true);
             if (!isAuthenticated) {
@@ -184,7 +188,18 @@ export default function HomePage() {
         });
     }, [closeLiveWithTransition, isAuthenticated, openAuthModal, switchViewSmoothly]);
 
+    const handleSplashMountUnderlay = useCallback(() => {
+        setSplashUnderlayMounted(true);
+    }, []);
+
+    const handleSplashRevealReady = useCallback(() => {
+        setSplashUnderlayMounted(true);
+        setSplashUnderlayReady(true);
+    }, []);
+
     const handleSplashComplete = useCallback(() => {
+        setSplashUnderlayMounted(true);
+        setSplashUnderlayReady(true);
         setShowSplash(false);
     }, []);
 
@@ -202,14 +217,22 @@ export default function HomePage() {
         isWorkspaceView ? "is-workspace-stage" : "is-landing-stage",
         viewTransition !== "idle" ? `stage-${viewTransition}` : "",
         isLiveActiveOverlay ? "stage-receded-for-live" : "",
+        showSplash && !splashUnderlayReady ? "stage-under-splash" : "",
     ]
         .filter(Boolean)
         .join(" ");
 
     return (
         <>
-            {/* Global 7-second Splash Loader on page refresh, login, and logout */}
-            {showSplash && <IndicaSplashLoader key={splashKey} onComplete={handleSplashComplete} />}
+            {/* Global 8-second Slow-Motion Signature Splash Loader on page refresh, login, and logout */}
+            {showSplash && (
+                <IndicaSplashLoader
+                    key={splashKey}
+                    onMountUnderlay={handleSplashMountUnderlay}
+                    onRevealReady={handleSplashRevealReady}
+                    onComplete={handleSplashComplete}
+                />
+            )}
 
             {/* Live Voice Assistant Fullscreen Overlay */}
             {isLiveOpen && (
@@ -224,8 +247,9 @@ export default function HomePage() {
                 />
             )}
 
-            {/* Choreographed Spatial Page Stage (Landing <-> Chat Workspace) */}
-            <div className={stageTransitionClass}>
+            {/* Choreographed Spatial Page Stage (mounted silently after Phase 1 letter animation so I->n never lags) */}
+            {(!showSplash || splashUnderlayMounted) && (
+                <div className={stageTransitionClass}>
                 {isWorkspaceView ? (
                     <SearchWorkspace
                         initialQuery={initialLaunchQuery}
@@ -248,6 +272,7 @@ export default function HomePage() {
                     />
                 )}
             </div>
+            )}
 
             {/* Single Unified Floating Live with Indica Launcher + Hay Indica Wake Toggle */}
             <FloatingVoiceLauncher

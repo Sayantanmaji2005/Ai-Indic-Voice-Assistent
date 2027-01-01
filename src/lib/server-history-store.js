@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { getMongoDb } from "@/lib/mongodb";
+import { invalidateUserContextCache } from "@/lib/server-context-sync";
 
 const MAX_HISTORY_ITEMS = 200;
 let indexesPromise;
@@ -226,6 +227,7 @@ async function persistMergedHistory(itemsCollection, userId, merged) {
     userId,
     dedupeKey: { $nin: docs.map((doc) => doc.dedupeKey) },
   });
+  invalidateUserContextCache(userId);
 }
 
 async function readLegacyHistory(email) {
@@ -368,6 +370,7 @@ export async function syncUserHistoryList(userId, incomingItems, email) {
 export async function deleteUserHistoryItem(userId, itemId, email) {
   const { items, history } = await loadHistory(userId, email);
   await items.deleteOne({ userId, id: String(itemId) });
+  invalidateUserContextCache(userId);
   return history.filter((item) => item.id !== itemId);
 }
 
@@ -395,5 +398,6 @@ export async function updateUserHistoryItem(userId, { id, query, pinned, title, 
 export async function clearUserHistory(userId, email) {
   const { items } = await loadHistory(userId, email);
   await items.deleteMany({ userId });
+  invalidateUserContextCache(userId);
   return [];
 }
