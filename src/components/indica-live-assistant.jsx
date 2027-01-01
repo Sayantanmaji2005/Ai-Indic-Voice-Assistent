@@ -6,6 +6,7 @@ import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
 import { IndicaDockIcon } from "@/components/indica-dock-icons";
+import { AudioWaveformVisualizer } from "@/components/audio-waveform-visualizer";
 import { normalizeHeartState, mapHeartToVoiceMood } from "@/lib/indica-heart";
 
 function isMobileLiveBrowser() {
@@ -4519,6 +4520,14 @@ export function IndicaLiveAssistant({
                             )}
                         </h2>
                         <p className="indica-live-hero-subtitle">{heroSubtitle}</p>
+                        <AudioWaveformVisualizer
+                            analyserRef={analyserRef}
+                            ttsAnalyserRef={ttsAnalyserRef}
+                            ttsWordPulseRef={ttsWordPulseRef}
+                            state={state}
+                            isMuted={isMuted}
+                            isUserSpeaking={state === "listening" && (isHearingAudio || Boolean(currentUserText && currentUserText.trim()))}
+                        />
                     </div>
                 </div>
 

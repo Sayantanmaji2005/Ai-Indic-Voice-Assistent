@@ -1021,6 +1021,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const [isInstalledApp, setIsInstalledApp] = useState(false);
   const [installFeedback, setInstallFeedback] = useState("");
   const [showBrowserInstallGuide, setShowBrowserInstallGuide] = useState(false);
+  const [liveStatus, setLiveStatus] = useState({ model: "Connecting...", latencyMs: null, healthy: true, detail: "Checking active AI engine" });
 
   const containerRef = useRef(null);
   const currentPrompt = SAMPLE_PROMPTS[selectedPromptIdx];
@@ -1058,6 +1059,52 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
     syncPwaState();
     window.addEventListener("indica:pwa-status", syncPwaState);
     return () => window.removeEventListener("indica:pwa-status", syncPwaState);
+  }, []);
+
+  // Poll /api/health once on mount and periodically to display real active model connection & latency in header
+  useEffect(() => {
+    let active = true;
+    const formatModelLabel = (rawAi = "") => {
+      const s = String(rawAi || "").toLowerCase();
+      if (s.includes("gemini")) return "Gemini 2.5";
+      if (s.includes("groq")) return "Groq Fast";
+      if (s.includes("openai")) return "OpenAI";
+      return "Indica Core";
+    };
+
+    const probeHealth = async () => {
+      const t0 = performance.now();
+      try {
+        const res = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+        const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+        if (!res.ok) throw new Error("Health check error");
+        const data = await res.json();
+        if (!active) return;
+        const aiName = data?.providers?.ai || "live-model";
+        const ttsName = data?.providers?.tts || "neural";
+        setLiveStatus({
+          model: formatModelLabel(aiName),
+          latencyMs,
+          healthy: data?.status === "healthy",
+          detail: `Active: ${aiName} · Voice: ${ttsName} · RTT: ${latencyMs}ms`,
+        });
+      } catch {
+        if (!active) return;
+        setLiveStatus((prev) => ({
+          ...prev,
+          model: prev.model === "Connecting..." ? "Local Ready" : prev.model,
+          healthy: false,
+          detail: "Status check offline — retrying automatically",
+        }));
+      }
+    };
+
+    void probeHealth();
+    const interval = setInterval(probeHealth, 60000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const handleInstallDesktopApp = async () => {
@@ -1289,10 +1336,14 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             ))}
           </nav>
 
-          {/* Right Actions: Badge + Filled Liquid CTA + Mobile Menu Button */}
+          {/* Right Actions: Live Model & Latency Badge + Filled Liquid CTA + Mobile Menu Button */}
           <div className="capsule-nav-actions">
-            <div className="capsule-badge-chip">
-              <span>ENTERPRISE</span>
+            <div className={`capsule-badge-chip is-live-status ${liveStatus.healthy ? "is-online" : "is-offline"}`} title={liveStatus.detail}>
+              <span className="capsule-live-dot" aria-hidden="true" />
+              <span>{liveStatus.model}</span>
+              {liveStatus.latencyMs !== null && (
+                <span className="capsule-live-latency">{liveStatus.latencyMs}ms</span>
+              )}
             </div>
             <LiquidNavControl
               as="button"
@@ -1353,6 +1404,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
         </div>
 
         <div className="editorial-container editorial-hero-content">
+          <div className="hero-title-aurora-glow" aria-hidden="true" />
           <h1 className="editorial-display-xl editorial-hero-title">
             Every Voice Has a Question.<br />
             <span className="hero-brand-wordmark">
