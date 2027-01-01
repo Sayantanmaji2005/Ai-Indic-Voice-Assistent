@@ -254,6 +254,13 @@ const PERMANENT_GEMINI_VOICE_BY_LANG = {
 const HINGLISH_DETECTION_RX = /[\u0900-\u097F]|\b(?:kya|hai|haan|nahi|nhi|tum|aap|yaar|karo|kardo|achha|accha|suno|bolo|abhi|toh|arey|arre|main|mera|meri|tere|tujhe|kaisa|kaisi|kaise|theek|thik|chalo|ruko|paani|khana|neend)\b/i;
 let elevenCooldownUntil = 0;
 let elevenCooldownKey = "";
+const geminiModelCooldownUntil = new Map();
+const GEMINI_TTS_MODELS = [
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-2.5-flash-preview-tts",
+];
 let geminiCooldownUntil = 0;
 let geminiCooldownKey = "";
 let groqTtsCooldownUntil = 0;
@@ -990,13 +997,15 @@ export class ServerTtsService {
     }
 
     /**
-     * Generates cinema-grade ultra-realistic human speech using Gemini 2.5 Flash Native Audio TTS.
-     * Supports natural breathing, emotion acting, Hindi/Bengali/Hinglish/English nuances, and human vocal texture.
+     * Generates cinema-grade ultra-realistic human speech using Gemini Native Audio TTS (`Leda` pool:
+     * gemini-3.8-flash-tts -> gemini-3.8-flash-lite-tts -> gemini-3.1-flash-tts-preview -> gemini-2.5-flash-preview-tts).
+     * Automatically rotates across Gemini TTS pools so cute Leda voice keeps running even if one model hits quota!
      */
     static async synthesizeGeminiNative(text, langCode = "hi", emotion = "", voiceTelemetry = null) {
         const apiKey = String(process.env.GEMINI_API_KEY || "").trim().replace(/^["']|["']$/g, "");
         if (!apiKey) return null;
-        if (geminiCooldownKey === apiKey && Date.now() < geminiCooldownUntil) {
+        const now = Date.now();
+        if (geminiCooldownKey === apiKey && now < geminiCooldownUntil) {
             return null;
         }
 
@@ -1010,60 +1019,77 @@ export class ServerTtsService {
         let sawHardAuthError = false;
         let sawRateLimit = false;
 
-        try {
-            const response = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
-                {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: directorPrompt }] }],
-                        generationConfig: {
-                            responseModalities: ["AUDIO"],
-                            speechConfig: {
-                                voiceConfig: {
-                                    prebuiltVoiceConfig: { voiceName },
+        for (const modelId of GEMINI_TTS_MODELS) {
+            const cooldownEnd = Number(geminiModelCooldownUntil.get(modelId) || 0);
+            if (cooldownEnd > Date.now()) continue;
+
+            try {
+                const response = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: directorPrompt }] }],
+                            generationConfig: {
+                                responseModalities: ["AUDIO"],
+                                speechConfig: {
+                                    voiceConfig: {
+                                        prebuiltVoiceConfig: { voiceName },
+                                    },
                                 },
                             },
-                        },
-                    }),
-                    signal: AbortSignal.timeout(12000),
-                }
-            );
+                        }),
+                        signal: AbortSignal.timeout(12000),
+                    }
+                );
 
-            if (!response.ok) {
-                if (response.status === 401 || response.status === 403) {
-                    sawHardAuthError = true;
-                    console.warn("Gemini Native TTS auth error:", response.status);
-                } else if (response.status === 429) {
-                    sawRateLimit = true;
-                    console.warn("Gemini Native TTS rate-limited (switching session cleanly to free voice)");
+                if (!response.ok) {
+                    if (response.status === 401 || response.status === 403) {
+                        sawHardAuthError = true;
+                        console.warn("Gemini Native TTS auth error:", response.status);
+                        break;
+                    }
+                    if (response.status === 429 || response.status === 404) {
+                        sawRateLimit = response.status === 429;
+                        // Daily quota vs transient RPM cooldown per model so remaining 3.8 / 3.1 models stay active!
+                        const errTxt = await response.text().catch(() => "");
+                        const perDayExhausted = /PerDay|free_tier_requests.*limit:\s*\d+/i.test(errTxt);
+                        geminiModelCooldownUntil.set(modelId, Date.now() + (perDayExhausted ? 30 * 60 * 1000 : 45 * 1000));
+                        console.warn(`Gemini TTS model ${modelId} unavailable (${response.status}), trying next Leda model`);
+                    }
+                    continue;
                 }
-            } else {
+
                 const data = await response.json().catch(() => null);
                 const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-                if (inline?.data) {
-                    const pcmBuf = Buffer.from(inline.data, "base64");
-                    const sampleRate = parsePcmSampleRate(inline.mimeType);
-                    const wavBuf = pcm16MonoToWavBuffer(pcmBuf, sampleRate);
-                    if (wavBuf && wavBuf.length > 44) {
-                        geminiCooldownUntil = 0;
-                        return {
-                            wavBuffer: wavBuf,
-                            contentType: "audio/wav",
-                            provider: `gemini-2.5-tts-${voiceName.toLowerCase()}`,
-                            throttled: false,
-                        };
-                    }
-                }
+                if (!inline?.data) continue;
+
+                const rawBuf = Buffer.from(inline.data, "base64");
+                if (rawBuf.length <= 44) continue;
+
+                // gemini-3.8-* returns complete RIFF/WAVE bytes directly; 2.5/3.1 return raw L16 PCM
+                const isAlreadyWav = rawBuf.subarray(0, 4).toString("ascii") === "RIFF";
+                const wavBuf = isAlreadyWav
+                    ? rawBuf
+                    : pcm16MonoToWavBuffer(rawBuf, parsePcmSampleRate(inline.mimeType));
+                if (!wavBuf || wavBuf.length <= 44) continue;
+
+                geminiCooldownUntil = 0;
+                return {
+                    wavBuffer: wavBuf,
+                    contentType: "audio/wav",
+                    provider: `${modelId}-${voiceName.toLowerCase()}`,
+                    throttled: false,
+                };
+            } catch (err) {
+                console.warn(`Gemini Native TTS (${modelId}) error:`, err?.message || err);
             }
-        } catch (err) {
-            console.warn("Gemini Native TTS error:", err?.message || err);
         }
 
         if (sawHardAuthError || sawRateLimit) {
             geminiCooldownKey = apiKey;
-            geminiCooldownUntil = Date.now() + 15 * 1000; // Recover Leda automatically within 15s between turns
+            geminiCooldownUntil = Date.now() + 15 * 1000;
             return { wavBuffer: null, throttled: true };
         }
         return null;

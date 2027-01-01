@@ -17,7 +17,7 @@ export async function GET() {
             ? `openai (${process.env.OPENAI_MODEL || "gpt-4o-mini"})`
             : "local-synthesizer",
         tts: Boolean(process.env.GEMINI_API_KEY)
-            ? "gemini-2.5-tts + edge-neural"
+            ? "gemini-3.8-tts (Leda) + edge-indian"
             : Boolean(process.env.ELEVENLABS_API_KEY)
             ? "elevenlabs-multilingual + edge-neural"
             : "edge-neural",
