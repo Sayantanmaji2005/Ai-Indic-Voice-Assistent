@@ -21,6 +21,7 @@ import {
     retrieveRelevantPastConversations,
 } from "@/lib/live-brain";
 import { computePreTurnHeart, evolveHeartPostTurn } from "@/lib/indica-heart";
+import { buildLinkedContextSync, getRecentGitCommits } from "@/lib/server-context-sync";
 
 function getFarewellFallback(langCode = "en") {
     switch (langCode) {
@@ -556,6 +557,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         currentSessionId = "",
         pastHistorySummaries = [],
         vocalToneSignal = null,
+        cameraWellnessSignal = null,
         heartState = null,
         localHour = null,
         proactiveSilenceCheckIn = false,
@@ -703,18 +705,22 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         );
     }
 
-    // Load cross-session past conversations (MongoDB store with fast timeout + client history fallback)
+    // Load cross-session past conversations & recent git commits (MongoDB store with fast timeout + client history fallback)
     let pastConversationSnippets = [];
+    let historySource = Array.isArray(pastHistorySummaries) ? pastHistorySummaries : [];
+    let recentGitCommits = [];
     try {
-        const dbHistory = await Promise.race([
-            getUserHistory(authenticatedUser.id, authenticatedUser.email),
-            new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+        const [dbHistory, gitCommits] = await Promise.all([
+            Promise.race([
+                getUserHistory(authenticatedUser.id, authenticatedUser.email),
+                new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+            ]),
+            getRecentGitCommits(6).catch(() => []),
         ]);
-        const historySource = Array.isArray(dbHistory) && dbHistory.length > 0
-            ? dbHistory
-            : Array.isArray(pastHistorySummaries)
-            ? pastHistorySummaries
-            : [];
+        recentGitCommits = Array.isArray(gitCommits) ? gitCommits : [];
+        if (Array.isArray(dbHistory) && dbHistory.length > 0) {
+            historySource = dbHistory;
+        }
         pastConversationSnippets = retrieveRelevantPastConversations(historySource, cleanMsg, currentSessionId, 8);
     } catch {
         if (Array.isArray(pastHistorySummaries) && pastHistorySummaries.length > 0) {
@@ -722,12 +728,26 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         }
     }
 
-    if (pastConversationSnippets.length > 0) {
-        recordStep(
-            "memory",
-            "done",
-            `Recalled ${pastConversationSnippets.length} past conversation${pastConversationSnippets.length === 1 ? "" : "s"}`
-        );
+    const linkedContext = buildLinkedContextSync({
+        historyItems: historySource,
+        gitCommits: recentGitCommits,
+        brainNotes: memoryNotes,
+        currentSessionId,
+        limit: 6,
+    });
+
+    if (pastConversationSnippets.length > 0 || linkedContext.milestones.length > 0 || linkedContext.commits.length > 0) {
+        const parts = [];
+        if (pastConversationSnippets.length > 0) {
+            parts.push(`${pastConversationSnippets.length} past chat${pastConversationSnippets.length === 1 ? "" : "s"}`);
+        }
+        if (linkedContext.milestones.length > 0) {
+            parts.push(`${linkedContext.milestones.length} milestone${linkedContext.milestones.length === 1 ? "" : "s"}`);
+        }
+        if (linkedContext.commits.length > 0) {
+            parts.push(`${linkedContext.commits.length} git commit${linkedContext.commits.length === 1 ? "" : "s"}`);
+        }
+        recordStep("memory", "done", `Synced ${parts.join(" · ")}`);
     }
 
     // If user asked for a real-world search/pic/detail WITHOUT primarily asking about what's in the camera/screen right now, browse immediately!
@@ -812,6 +832,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         prevHeart: heartState,
         userText: cleanMsg,
         vocalToneSignal,
+        cameraWellnessSignal,
         localHour,
         hasBirthdayToday: birthdayContext?.isBirthdayToday,
         isFirstTurn: isFirstTurn && !isProactiveSilence,
@@ -843,6 +864,8 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         activeMainTopic: String(activeMainTopic || "").trim().slice(0, 140),
         pastConversationSnippets,
         vocalToneSignal,
+        cameraWellnessSignal,
+        linkedContext,
         detectedBrowserAction: detectedAction,
     });
 
@@ -1064,6 +1087,8 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             usedVision: hasCameraVision,
             usedScreenShare: hasScreenShare,
             recalledSessionsCount: pastConversationSnippets.length,
+            linkedMilestonesCount: linkedContext.milestones.length,
+            recentCommitsCount: linkedContext.commits.length,
             detectedEmotion: parsedBrain.detectedEmotion || "neutral",
             emotionCue: parsedBrain.emotionCue || "",
             heartState: finalHeartState,

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste, Play, Laptop } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X, ChevronDown, Check, MessageSquare, ArrowUpRight, Globe, Sparkles, Send, Video, VideoOff, SwitchCamera, Eye, Maximize2, Minimize2, ExternalLink, Loader2, Search, MonitorUp, MonitorOff, Brain, Heart, PictureInPicture2, ClipboardPaste, Play, Laptop, Activity } from "lucide-react";
 import { languages, languageByCode, analyzeLanguageSignals, cleanVoiceTranscript } from "@/lib/languages";
 import { getVoiceAgentForLanguage } from "@/lib/agents/indic-voice-agents";
 import { useAuth } from "@/lib/auth-context";
@@ -928,6 +928,9 @@ export function IndicaLiveAssistant({
     const [isPipOpen, setIsPipOpen] = useState(false);
     const [detectedMood, setDetectedMood] = useState("");
     const [detectedMoodCue, setDetectedMoodCue] = useState("");
+    const [cameraWellnessSignal, setCameraWellnessSignal] = useState({ level: "calm", fatigueScore: 0, cue: "" });
+    const [ambientCompanionEnabled, setAmbientCompanionEnabled] = useState(true);
+    const [ambientCueReady, setAmbientCueReady] = useState(false);
     const [indicaHeart, setIndicaHeart] = useState(() => normalizeHeartState());
     const [pcCompanionConnected, setPcCompanionConnected] = useState(false);
     const [activeMediaPlayer, setActiveMediaPlayer] = useState(null);
@@ -942,11 +945,38 @@ export function IndicaLiveAssistant({
     const companionWatchArmedRef = useRef(false);
     const consecutiveSttErrorsRef = useRef(0);
     const indicaHeartRef = useRef(indicaHeart);
+    const cameraWellnessRef = useRef(cameraWellnessSignal);
+    const wellnessCanvasRef = useRef(null);
+    const prevWellnessLumaRef = useRef(null);
+    const callStartedAtRef = useRef(Date.now());
+    const ambientEnabledRef = useRef(true);
+    const ambientCueTimerRef = useRef(null);
     const vocalMetricsRef = useRef({ samples: [], speechStartAt: 0 });
 
     useEffect(() => {
         indicaHeartRef.current = indicaHeart;
     }, [indicaHeart]);
+
+    useEffect(() => {
+        cameraWellnessRef.current = cameraWellnessSignal;
+    }, [cameraWellnessSignal]);
+
+    useEffect(() => {
+        ambientEnabledRef.current = ambientCompanionEnabled;
+    }, [ambientCompanionEnabled]);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        try {
+            const savedAmbient = localStorage.getItem("indica_ambient_companion_v1");
+            if (savedAmbient === "0") {
+                setAmbientCompanionEnabled(false);
+                ambientEnabledRef.current = false;
+            }
+        } catch {
+            // ignore
+        }
+    }, []);
 
     useEffect(() => {
         if (typeof window === "undefined") return;
@@ -975,6 +1005,99 @@ export function IndicaLiveAssistant({
             setPipSupported(true);
         }
     }, []);
+
+    // Real-time lightweight camera ambient wellness & fatigue sampler (48x36 pixel ROI every 4.5s)
+    useEffect(() => {
+        if (!isOpen || isClosing || cameraStatus !== "active") {
+            setCameraWellnessSignal({ level: "calm", fatigueScore: 0, cue: "" });
+            return;
+        }
+        let stillCount = 0;
+        const sampleTimer = setInterval(() => {
+            const video = cameraVideoRef.current;
+            if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+            try {
+                if (!wellnessCanvasRef.current) {
+                    wellnessCanvasRef.current = document.createElement("canvas");
+                }
+                const c = wellnessCanvasRef.current;
+                const w = 48;
+                const h = 36;
+                c.width = w;
+                c.height = h;
+                const ctx = c.getContext("2d", { willReadFrequently: true });
+                if (!ctx) return;
+                ctx.drawImage(video, 0, 0, w, h);
+                const data = ctx.getImageData(0, 0, w, h).data;
+
+                let lumaSum = 0;
+                const sampleCount = w * h;
+                const prevGrid = prevWellnessLumaRef.current;
+                const nextGrid = new Float32Array(sampleCount);
+                let deltaSum = 0;
+
+                for (let i = 0; i < sampleCount; i++) {
+                    const p = i * 4;
+                    const y = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+                    nextGrid[i] = y;
+                    lumaSum += y;
+                    if (prevGrid && prevGrid.length === sampleCount) {
+                        deltaSum += Math.abs(y - prevGrid[i]);
+                    }
+                }
+                prevWellnessLumaRef.current = nextGrid;
+
+                const avgLuma = lumaSum / sampleCount;
+                const avgMotion = prevGrid ? deltaSum / sampleCount : 4;
+                if (avgMotion < 1.35) {
+                    stillCount = Math.min(12, stillCount + 1);
+                } else if (avgMotion > 4.2) {
+                    stillCount = Math.max(0, stillCount - 2);
+                }
+
+                const hr = new Date().getHours();
+                const lateNightBoost = hr >= 23 || hr < 5 ? 24 : hr >= 21 ? 10 : 0;
+                const sessionMins = Math.max(0, (Date.now() - callStartedAtRef.current) / 60000);
+                const durationBoost = sessionMins >= 40 ? 22 : sessionMins >= 20 ? 12 : 0;
+                const dimLightBoost = avgLuma < 52 ? 22 : avgLuma < 80 ? 10 : 0;
+                const stillnessBoost = stillCount >= 5 ? 20 : stillCount >= 3 ? 10 : 0;
+                const moodBoost = detectedMood === "tired" || detectedMood === "sad"
+                    ? 24
+                    : detectedMood === "stressed" || detectedMood === "frustrated"
+                    ? 18
+                    : 0;
+
+                const fatigueScore = Math.max(
+                    0,
+                    Math.min(100, Math.round(lateNightBoost + durationBoost + dimLightBoost + stillnessBoost + moodBoost))
+                );
+                const level = fatigueScore >= 72
+                    ? "fatigued"
+                    : fatigueScore >= 52
+                    ? "strained"
+                    : fatigueScore >= 28
+                    ? "focused"
+                    : "calm";
+
+                const cues = [];
+                if (avgLuma < 52) cues.push("dim room light");
+                if (stillCount >= 4) cues.push("quietly absorbed posture");
+                if (hr >= 23 || hr < 5) cues.push("late-night session");
+                if (sessionMins >= 25) cues.push(`${Math.round(sessionMins)}m screen focus`);
+                if (detectedMood === "tired" || detectedMood === "stressed") cues.push(`${detectedMood} expression`);
+
+                setCameraWellnessSignal({
+                    level,
+                    fatigueScore,
+                    cue: cues.join(", "),
+                });
+            } catch {
+                // ignore canvas taint or read errors
+            }
+        }, 4500);
+
+        return () => clearInterval(sampleTimer);
+    }, [isOpen, isClosing, cameraStatus, detectedMood]);
     const [liveBrowseQueryLabel, setLiveBrowseQueryLabel] = useState("");
     const [expandedTraceTurns, setExpandedTraceTurns] = useState({});
     const [isSplitStageActive, setIsSplitStageActive] = useState(false);
@@ -1901,6 +2024,11 @@ export function IndicaLiveAssistant({
             clearTimeout(idleFollowupTimerRef.current);
             idleFollowupTimerRef.current = null;
         }
+        if (ambientCueTimerRef.current) {
+            clearTimeout(ambientCueTimerRef.current);
+            ambientCueTimerRef.current = null;
+        }
+        setAmbientCueReady(false);
     }, []);
 
     const finishSpeakingAndListen = useCallback(async () => {
@@ -2071,6 +2199,11 @@ export function IndicaLiveAssistant({
                     text,
                     language: lang,
                     ...(emotion ? { emotion } : {}),
+                    voiceTelemetry: {
+                        fatigueScore: cameraWellnessRef.current?.fatigueScore || 0,
+                        stressLevel: cameraWellnessRef.current?.level || "calm",
+                        mood: indicaHeartRef.current?.feeling || emotion || "",
+                    },
                 }),
                 // Server synthesis may try Edge Neural and one or more provider
                 // fallbacks before it can return a complete audio file.
@@ -2366,6 +2499,7 @@ export function IndicaLiveAssistant({
                     currentSessionId: liveSessionIdRef.current,
                     pastHistorySummaries,
                     ...(vocalToneSignal ? { vocalToneSignal } : {}),
+                    cameraWellnessSignal: cameraWellnessRef.current,
                     heartState: indicaHeartRef.current,
                     localHour: new Date().getHours(),
                     stream: true,
@@ -2492,6 +2626,7 @@ export function IndicaLiveAssistant({
             const turnUsedVision = Boolean(data.usedVision);
             const turnUsedScreenShare = Boolean(data.usedScreenShare);
             const turnRecalledSessions = Number(data.recalledSessionsCount || 0);
+            const turnSyncedCount = Number(data.linkedMilestonesCount || 0) + Number(data.recentCommitsCount || 0);
             const turnEmotion = typeof data.detectedEmotion === "string" && data.detectedEmotion !== "neutral" ? data.detectedEmotion : "";
             const turnEmotionCue = typeof data.emotionCue === "string" ? data.emotionCue : "";
             const nextHeart = data.heartState ? normalizeHeartState(data.heartState) : null;
@@ -2562,6 +2697,7 @@ export function IndicaLiveAssistant({
                                     usedVision: turnUsedVision,
                                     usedScreenShare: turnUsedScreenShare,
                                     recalledSessionsCount: turnRecalledSessions,
+                                    syncedContextCount: turnSyncedCount,
                                     detectedEmotion: turnEmotion,
                                     emotionCue: turnEmotionCue,
                                 }
@@ -2607,6 +2743,7 @@ export function IndicaLiveAssistant({
                     ...(turnUsedVision ? { usedVision: true } : {}),
                     ...(turnUsedScreenShare ? { usedScreenShare: true } : {}),
                     ...(turnRecalledSessions > 0 ? { recalledSessionsCount: turnRecalledSessions } : {}),
+                    ...(turnSyncedCount > 0 ? { syncedContextCount: turnSyncedCount } : {}),
                     ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
                     ...(turnBrowserAction ? { browserAction: turnBrowserAction } : {}),
                 },
@@ -3408,6 +3545,7 @@ export function IndicaLiveAssistant({
                     memoryNotes: activeMem?.brainNotes || [],
                     clientTime,
                     clientTimezone,
+                    cameraWellnessSignal: cameraWellnessRef.current,
                     heartState: indicaHeartRef.current,
                     localHour: new Date().getHours(),
                     ...(cameraFrame ? { cameraFrame, cameraFacingMode: cameraFacingRef.current } : {}),
@@ -3480,22 +3618,59 @@ export function IndicaLiveAssistant({
         }
     }, [captureCameraFrame, captureScreenFrame, stopVadCapture, userMemory]);
 
+    const toggleAmbientCompanion = useCallback(() => {
+        setAmbientCompanionEnabled((prev) => {
+            const next = !prev;
+            ambientEnabledRef.current = next;
+            try {
+                localStorage.setItem("indica_ambient_companion_v1", next ? "1" : "0");
+            } catch {
+                // ignore
+            }
+            if (!next) {
+                if (ambientCueTimerRef.current) {
+                    clearTimeout(ambientCueTimerRef.current);
+                    ambientCueTimerRef.current = null;
+                }
+                setAmbientCueReady(false);
+            }
+            return next;
+        });
+    }, []);
+
     const scheduleIdleHangup = useCallback(() => {
         resetIdleTimer();
         if (!isOpen || isClosing || isMutedRef.current || isEndingCallRef.current) return;
 
-        // Proactive human check-in timings:
-        // - 1st gentle camera/screen look & check-in after 18s of quiet
-        // - 2nd gentle check-in after 42s if still quiet
+        // Proactive Ambient Companion timings:
+        // - Gentle UI readiness cue after 30s of quiet when Ambient Mode is ON
+        // - 1st camera/screen check-in when user idle timer exceeds 45 seconds (45s)
+        // - 2nd gentle check-in 55s later if still quiet
         // - Beyond 2 check-ins, stay peacefully in silent companion mode with 60s mic refresh
         const attemptNum = idlePromptCountRef.current;
-        const delayMs = attemptNum === 0 ? 18 * 1000 : attemptNum === 1 ? 42 * 1000 : 60 * 1000;
+        const delayMs = attemptNum === 0 ? 45 * 1000 : attemptNum === 1 ? 55 * 1000 : 60 * 1000;
+
+        if (ambientEnabledRef.current && attemptNum < 2 && isAuthenticatedRef.current) {
+            ambientCueTimerRef.current = setTimeout(() => {
+                ambientCueTimerRef.current = null;
+                if (
+                    ambientEnabledRef.current &&
+                    !isMutedRef.current &&
+                    !isEndingCallRef.current &&
+                    !isProcessingTurnRef.current &&
+                    stateRef.current === "listening"
+                ) {
+                    setAmbientCueReady(true);
+                }
+            }, Math.max(12000, delayMs - 15000));
+        }
 
         idleFollowupTimerRef.current = setTimeout(() => {
             idleFollowupTimerRef.current = null;
+            setAmbientCueReady(false);
             if (isMutedRef.current || isEndingCallRef.current || isProcessingTurnRef.current || stateRef.current !== "listening") return;
 
-            if (attemptNum < 2 && isAuthenticatedRef.current) {
+            if (ambientEnabledRef.current && attemptNum < 2 && isAuthenticatedRef.current) {
                 idlePromptCountRef.current = attemptNum + 1;
                 void triggerProactiveSilenceCheckIn(attemptNum + 1);
                 return;
@@ -3511,6 +3686,7 @@ export function IndicaLiveAssistant({
     useEffect(() => {
         let timer = null;
         if (isOpen && !isClosing) {
+            callStartedAtRef.current = Date.now();
             initialPromptHandledRef.current = false;
             idlePromptCountRef.current = 0;
             isSplitStageRef.current = false;
@@ -3954,13 +4130,35 @@ export function IndicaLiveAssistant({
                             <span className="indica-agent-sep">•</span>
                             <span
                                 className="indica-vision-pill-tag is-mood"
-                                title={indicaHeart?.innerThought || detectedMoodCue || `Heart: ${indicaHeart?.feeling || detectedMood}`}
+                                title={
+                                    cameraWellnessSignal?.cue
+                                        ? `${indicaHeart?.feeling || detectedMood} · Camera wellness: ${cameraWellnessSignal.level} (${cameraWellnessSignal.cue})`
+                                        : indicaHeart?.innerThought || detectedMoodCue || `Heart: ${indicaHeart?.feeling || detectedMood}`
+                                }
                             >
                                 <Heart size={10} className="indica-heart-beat-icon" />
-                                <span>{indicaHeart?.feeling || detectedMood}</span>
+                                <span>
+                                    {cameraWellnessSignal?.level === "fatigued" || cameraWellnessSignal?.level === "strained"
+                                        ? `${indicaHeart?.feeling || "caring"} · soft voice`
+                                        : indicaHeart?.feeling || detectedMood}
+                                </span>
                             </span>
                         </>
                     )}
+                    <span className="indica-agent-sep">•</span>
+                    <button
+                        type="button"
+                        className={`indica-ambient-mode-pill ${ambientCompanionEnabled ? "is-on" : ""}`}
+                        onClick={toggleAmbientCompanion}
+                        title={
+                            ambientCompanionEnabled
+                                ? "Ambient Companion ON — gently checks in when quiet >45s (click to pause)"
+                                : "Ambient Companion OFF — click to enable proactive >45s check-ins"
+                        }
+                    >
+                        <Activity size={11} />
+                        <span>{ambientCompanionEnabled ? "Ambient ON" : "Ambient OFF"}</span>
+                    </button>
                     <span className="indica-agent-sep">•</span>
                     {pcCompanionConnected ? (
                         <span
@@ -4273,6 +4471,12 @@ export function IndicaLiveAssistant({
                                                                     <span>Memory</span>
                                                                 </span>
                                                             )}
+                                                            {turn.role === "assistant" && turn.syncedContextCount > 0 && (
+                                                                <span className="indica-turn-meta-tag is-sync" title="Linked git commits & cross-session milestones">
+                                                                    <Sparkles size={10} />
+                                                                    <span>Context Sync</span>
+                                                                </span>
+                                                            )}
                                                             {turn.role === "assistant" && turn.detectedEmotion && (
                                                                 <span className="indica-turn-meta-tag is-mood" title={turn.emotionCue || turn.detectedEmotion}>
                                                                     <Heart size={10} />
@@ -4471,6 +4675,38 @@ export function IndicaLiveAssistant({
 
             {/* BOTTOM FLOATING CONTROLS DOCK */}
             <footer className="indica-live-aesthetic-footer">
+                {ambientCueReady && ambientCompanionEnabled && state === "listening" && !isMuted && isAuthenticated && (
+                    <div className="indica-ambient-trigger-pill" role="status">
+                        <span className="indica-ambient-pulse-dot" />
+                        <span className="indica-ambient-trigger-text">
+                            Quiet for a bit · Checking in at 45s
+                            {cameraStatus === "active" || screenShareStatus === "active"
+                                ? ` (${[cameraStatus === "active" ? "Cam" : "", screenShareStatus === "active" ? "Screen" : ""].filter(Boolean).join(" + ")})`
+                                : ""}
+                        </span>
+                        <button
+                            type="button"
+                            className="indica-ambient-action-btn"
+                            onClick={() => {
+                                resetIdleTimer();
+                                idlePromptCountRef.current = Math.min(2, idlePromptCountRef.current + 1);
+                                void triggerProactiveSilenceCheckIn(idlePromptCountRef.current);
+                            }}
+                        >
+                            Chat now
+                        </button>
+                        <button
+                            type="button"
+                            className="indica-ambient-dismiss-btn"
+                            onClick={() => setAmbientCueReady(false)}
+                            aria-label="Snooze ambient check-in indicator"
+                            title="Hide reminder"
+                        >
+                            <X size={12} />
+                        </button>
+                    </div>
+                )}
+
                 {pastedScreenFrame && (
                     <div className="indica-pasted-shot-chip" role="status">
                         <img src={pastedScreenFrame.dataUrl} alt="Pasted screenshot" />

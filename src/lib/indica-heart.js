@@ -82,6 +82,7 @@ export function computePreTurnHeart({
     prevHeart = null,
     userText = "",
     vocalToneSignal = null,
+    cameraWellnessSignal = null,
     localHour = null,
     hasBirthdayToday = false,
     isFirstTurn = false,
@@ -93,6 +94,9 @@ export function computePreTurnHeart({
     const hr = Number.isFinite(Number(localHour)) ? Number(localHour) : new Date().getHours();
     const isLateNight = hr >= 0 && hr < 5;
     const vocalSummary = String(vocalToneSignal?.summary || "").toLowerCase();
+    const camFatigueScore = Number(cameraWellnessSignal?.fatigueScore) || 0;
+    const camLevel = String(cameraWellnessSignal?.level || "").toLowerCase();
+    const hasCameraStrain = camFatigueScore >= 60 || camLevel === "fatigued" || camLevel === "strained";
     const hasRecentHealthNote = Array.isArray(persistentNotes) && persistentNotes.some((n) => /^health\s*&\s*wellness\s*note:/i.test(String(n || "")));
 
     if (hasBirthdayToday && isFirstTurn) {
@@ -107,7 +111,7 @@ export function computePreTurnHeart({
         };
     }
 
-    if (TIRED_STRESS_RX.test(text) || /soft|quiet|low|slow|tense/.test(vocalSummary)) {
+    if (TIRED_STRESS_RX.test(text) || hasCameraStrain || /soft|quiet|low|slow|tense/.test(vocalSummary)) {
         return {
             feeling: /crying|lonely|alone|depressed|hurt|sad|udaas|dukh|mon\s+kharap/i.test(text) ? "tender" : "caring",
             warmth: clamp01(base.warmth + 0.12, 0.95),

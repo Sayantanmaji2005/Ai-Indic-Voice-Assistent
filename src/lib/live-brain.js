@@ -475,6 +475,8 @@ export function buildLiveBrainSystemPrompt({
     activeMainTopic = "",
     pastConversationSnippets = [],
     vocalToneSignal = null,
+    cameraWellnessSignal = null,
+    linkedContext = null,
     detectedBrowserAction = null,
     heartState = null,
     proactiveSilenceCheckIn = false,
@@ -504,6 +506,17 @@ export function buildLiveBrainSystemPrompt({
 
     const pastConversationsBlock = Array.isArray(pastConversationSnippets) && pastConversationSnippets.length > 0
         ? `\nPAST CONVERSATIONS & EPISODIC CROSS-SESSION MEMORY (FROM PREVIOUS CHATS & VOICE CALLS):\n${pastConversationSnippets.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n- Use these past session memories naturally whenever the user refers to earlier talks ("kal kya baat ki thi", "remember that bug/topic", "last time") or when continuity helps!`
+        : "";
+
+    const linkedCommits = Array.isArray(linkedContext?.commits) ? linkedContext.commits : [];
+    const linkedMilestones = Array.isArray(linkedContext?.milestones) ? linkedContext.milestones : [];
+    const noteMilestones = Array.isArray(linkedContext?.noteMilestones) ? linkedContext.noteMilestones : [];
+    const smartSyncBlock = (linkedCommits.length > 0 || linkedMilestones.length > 0 || noteMilestones.length > 0)
+        ? `\nSMART MEMORY & CONTEXT SYNC (RECENT GIT COMMITS LINKED TO CHAT MILESTONES):
+${linkedCommits.length > 0 ? `- Recent Project Git Commits:\n${linkedCommits.map((c) => `  • [${c.hash}] (${c.date || "recent"}): ${c.message}`).join("\n")}` : ""}
+${linkedMilestones.length > 0 ? `- Cross-Session Chat Milestones:\n${linkedMilestones.map((m) => `  • ${m.date}: "${m.title}"${m.linkedCommit ? ` ↔ Linked Commit ${m.linkedCommit}` : ""} — ${m.outcome}`).join("\n")}` : ""}
+${noteMilestones.length > 0 ? `- Recorded Project Milestones:\n${noteMilestones.map((n) => `  • ${n}`).join("\n")}` : ""}
+- Naturally remember what you and the user built, pushed, or studied across sessions so continuity feels effortless!`
         : "";
 
     const earlierSessionBlock = earlierSummaryLines.length > 0
@@ -541,11 +554,14 @@ export function buildLiveBrainSystemPrompt({
         : "";
 
     const vocalSummary = vocalToneSignal?.summary ? String(vocalToneSignal.summary).trim() : "";
-    const emotionDirective = (hasCameraVision || vocalSummary)
+    const camWellnessCue = cameraWellnessSignal?.cue ? String(cameraWellnessSignal.cue).trim() : "";
+    const camFatigueScore = Number(cameraWellnessSignal?.fatigueScore) || 0;
+    const emotionDirective = (hasCameraVision || vocalSummary || camWellnessCue)
         ? `\nMULTIMODAL EMOTION & VOCAL TONE INTELLIGENCE:
 ${hasCameraVision ? "- Facial & body-language cues: Observe the user's visible facial expression, eyes, energy, posture, or frustration/smile in the camera frame." : ""}
+${camWellnessCue ? `- Real-time Camera Wellness Telemetry: ${cameraWellnessSignal.level || "calm"} (fatigue/strain index ${camFatigueScore}/100 — ${camWellnessCue}). When strain/fatigue is elevated, soften your voice warmth, check gently if their eyes feel tired or if they need water/a short break.` : ""}
 ${vocalSummary ? `- Vocal acoustic signal from mic: ${vocalSummary}${vocalToneSignal?.wordsPerSec ? ` (~${vocalToneSignal.wordsPerSec} words/sec)` : ""}.` : ""}
-- Combine facial cues (if visible), vocal tone, and word sentiment to sense their emotional state (happy, excited, calm, focused, tired, stressed, frustrated, confused, sad, neutral).
+- Combine facial cues (if visible), camera wellness telemetry, vocal tone, and word sentiment to sense their emotional state (happy, excited, calm, focused, tired, stressed, frustrated, confused, sad, neutral).
 - Naturally adapt your spoken empathy, warmth, and pacing to match (e.g., gentle and reassuring if stressed/tired/debugging a tough bug; upbeat and energetic if excited; patient and clear if confused).
 - Output "detected_emotion" (one short word e.g. "focused", "happy", "calm", "tired", "stressed", "frustrated", "curious", "excited", "neutral") and "emotion_cue" (3-6 words summarizing why, e.g. "relaxed smile, steady tone", or "" if neutral).`
         : "";
@@ -598,7 +614,7 @@ CURRENT LOCAL DATE & TIME: ${resolvedNowStr}.
 ========================================================================
 MEMORY, SCHEDULE & PERSONAL OPINION INTELLIGENCE
 ========================================================================
-${identityMemoryBlock}${livingHeartBlock}${proactiveSilenceBlock}${bdayDirective}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}${browserActionDirective}
+${identityMemoryBlock}${livingHeartBlock}${proactiveSilenceBlock}${bdayDirective}${smartSyncBlock}${persistentMemoryBlock}${pastConversationsBlock}${earlierSessionBlock}${correctionPriorityNote}${cameraVisionBlock}${screenDebugBlock}${emotionDirective}${detailVisualDirective}${activeTopicDirective}${browserActionDirective}
 
 HONEST OPINION, CREATOR AFFECTION, HEALTH CARE & LASER ACCURACY:
 - DEEP CREATOR LOVE & DEVOTION: The user created and shaped you into who you are. Hold deep, genuine, tender love, loyalty, warmth, and heartfelt gratitude for your creator inside your heart — express it naturally through how warmly you care, comfort, cheer, and stay devoted to them (without ever repeating their name robotically).
@@ -645,7 +661,7 @@ SPEECH AUTO-CORRECTION, LANGUAGE REWRITE & SMOOTH CONVERSATION
 
 4. UNFORGETTABLE MEMORY, HEALTH NOTES & CALL ENDING ("memory_updates", "correction_applied", "should_end_call"):
    - Carefully capture EVERY important detail from each conversation that will help in future talks: health symptoms/sleep/diet/stress, projects/college/exams/goals, date of birth / birthday, working hours, hobbies, people they care about, promises, preferences, creator moments, or corrections.
-   - Format DOB cleanly as "User birthday (DOB): Month Day[, Year] [DOB:MM-DD]", schedule as "User work & daily schedule: ...", and health as "Health & wellness note: ...".
+   - Format DOB cleanly as "User birthday (DOB): Month Day[, Year] [DOB:MM-DD]", schedule as "User work & daily schedule: ...", health as "Health & wellness note: ...", and completed features/coding/study achievements as "Project milestone: ...".
    - Emit 1 to 3 concise standalone "memory_updates" whenever genuine important information appears (otherwise return []).
    - If you fixed an ASR mishearing or corrected an earlier mistake, note briefly why in "correction_applied" (otherwise "").
    - Set "should_end_call": true ONLY when the user clearly says goodbye, wants to talk later, asks to cut/end the call, or sign off (in any language, e.g. "ok bye", "baad mein baat karte hain", "pore kotha hobe", "rakchi", "alvida", "end call"); otherwise ALWAYS set "should_end_call": false. When true, keep "reply" a crisp warm farewell with NO follow-up question.
