@@ -855,6 +855,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         hasMemoryOrCorrectionIntent,
         hasEndCallIntent,
         birthdayContext,
+        recentTurns,
         heartState: preTurnHeart,
         proactiveSilenceCheckIn: isProactiveSilence,
         proactiveAttempt: Number(proactiveAttempt) || 1,
@@ -1036,7 +1037,10 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
 
     let replyText = parsedBrain.reply;
     const rewrittenUser = isProactiveSilence ? "" : (parsedBrain.rewrittenUser || cleanMsg);
-    const memoryUpdates = isProactiveSilence ? [] : mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 12);
+    const selfLearned = parsedBrain.selfLearned || "";
+    const memoryUpdates = isProactiveSilence
+        ? (selfLearned ? [selfLearned] : [])
+        : mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 12);
     const correctionApplied = isProactiveSilence ? "" : (parsedBrain.correctionApplied || "");
     const endCall = isProactiveSilence ? false : Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
 
@@ -1099,6 +1103,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             language: resolvedLang,
             detectedLanguage: language === "auto" ? resolvedLang : detectedLang,
             correctionApplied,
+            selfLearned,
             memoryUpdates,
             endCall,
             agent: {

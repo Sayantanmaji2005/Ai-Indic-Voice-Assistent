@@ -25,100 +25,100 @@ const LANGUAGE_ACOUSTIC_PROFILES = {
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     ta: {
-        // Tamil: Soft, articulate, pleasant, warm and gentle cadence
-        stability: 0.44,
+        // Tamil: Warm, melodious, expressive, gentle feminine cadence
+        stability: 0.36,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.32,
         use_speaker_boost: true,
         currencyWord: "ரூபாய்",
         percentWord: "சதவீதம்",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     te: {
-        // Telugu: Soft, sweet, melodic, gentle and comforting cadence
-        stability: 0.44,
+        // Telugu: Sweet, musical, gentle, flowing feminine cadence
+        stability: 0.36,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.34,
         use_speaker_boost: true,
         currencyWord: "రూపాయలు",
         percentWord: "శాతం",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     mr: {
-        // Marathi: Soft, polite, warm, gentle and respectful cadence
-        stability: 0.44,
+        // Marathi: Warm, spirited, affectionate, natural conversational cadence
+        stability: 0.36,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.34,
         use_speaker_boost: true,
         currencyWord: "रुपये",
         percentWord: "टक्के",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     gu: {
-        // Gujarati: Sweet, gentle, soft, welcoming and friendly cadence
-        stability: 0.44,
+        // Gujarati: Bright, sweet, welcoming, rhythmic conversational cadence
+        stability: 0.35,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.35,
         use_speaker_boost: true,
         currencyWord: "રૂપિયા",
         percentWord: "ટકા",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     pa: {
-        // Punjabi: Warm, polite, gentle, affectionate and respectful cadence
-        stability: 0.44,
+        // Punjabi: Warm, lively, affectionate, melodic cadence
+        stability: 0.35,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.36,
         use_speaker_boost: true,
         currencyWord: "ਰੁਪਏ",
         percentWord: "ਫੀਸਦੀ",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     kn: {
-        // Kannada: Gentle, soft, peaceful, friendly and articulate cadence
-        stability: 0.44,
+        // Kannada: Gentle, sweet, expressive, calm feminine cadence
+        stability: 0.37,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.30,
         use_speaker_boost: true,
         currencyWord: "ರೂಪಾಯಿ",
         percentWord: "ಪ್ರತಿಶತ",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     ml: {
-        // Malayalam: Gentle, smooth, pleasant, articulate and soothing cadence
-        stability: 0.44,
+        // Malayalam: Smooth, melodious, gentle, soothing cadence
+        stability: 0.37,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.30,
         use_speaker_boost: true,
         currencyWord: "രൂപ",
         percentWord: "ശതമാനം",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     or: {
-        // Odia: Gentle, sweet, polite, soft and melodic cadence
-        stability: 0.44,
+        // Odia: Sweet, lyrical, gentle, melodic feminine cadence
+        stability: 0.36,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.34,
         use_speaker_boost: true,
         currencyWord: "ଟଙ୍କା",
         percentWord: "ପ୍ରତିଶତ",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     ur: {
-        // Urdu: Refined, elegant, gentle, soft and courteous conversational warmth
-        stability: 0.44,
+        // Urdu: Poetic, soft, refined, graceful human rhythm
+        stability: 0.36,
         similarity_boost: 0.82,
-        style: 0.18,
+        style: 0.36,
         use_speaker_boost: true,
         currencyWord: "روپے",
         percentWord: "فیصد",
         preferredVoice: "cgSgspJ2msm6clMCkdW9",
     },
     en: {
-        // English: Warm, expressive, crisp, natural feminine conversational peer voice
-        stability: 0.38,
+        // English: Expressive, warm, natural girl peer cadence with subtle intonation bounce
+        stability: 0.35,
         similarity_boost: 0.84,
-        style: 0.28,
+        style: 0.34,
         use_speaker_boost: true,
         currencyWord: "rupees",
         percentWord: "percent",
@@ -233,6 +233,82 @@ function getEmotionProsodyProfile(emotion = "", voiceTelemetry = null) {
 const ELEVEN_COOLDOWN_MS = 10 * 60 * 1000;
 let elevenCooldownUntil = 0;
 let elevenCooldownKey = "";
+let edgeMultiProsodyAllowed = true;
+
+function parseEdgePercent(str = "+0%") {
+    const m = String(str || "").match(/([+-]?\d+)/);
+    return m ? Number(m[1]) : 0;
+}
+
+function formatEdgePercent(num = 0) {
+    const clamped = Math.max(-18, Math.min(18, Math.round(num)));
+    return `${clamped >= 0 ? "+" : ""}${clamped}%`;
+}
+
+function formatEdgeHz(num = 0) {
+    const clamped = Math.max(-4, Math.min(5, Math.round(num)));
+    return `${clamped >= 0 ? "+" : ""}${clamped}Hz`;
+}
+
+function buildRhythmicEdgeSsml(voice, cleanText, emotionProsody = {}) {
+    const voiceLangMatch = /\b[a-z]{2,}-[A-Z]{2}\b/.exec(String(voice || ""));
+    const locale = voiceLangMatch ? voiceLangMatch[0] : "hi-IN";
+    const baseRate = parseEdgePercent(emotionProsody.edgeRate || "+0%");
+
+    // Split cleanly into natural spoken sentences/clauses keeping punctuation
+    const segments = String(cleanText || "")
+        .match(/[^.!?।…]+(?:[.!?।…]+["”]?|$)/g)
+        ?.map((s) => s.trim())
+        .filter(Boolean) || [String(cleanText || "").trim()];
+
+    const escapeXml = (s) => String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    if (segments.length <= 1) {
+        return {
+            isMulti: false,
+            xmlSafeSingle: escapeXml(cleanText),
+            ssml: "",
+        };
+    }
+
+    const blocks = segments.map((seg, idx) => {
+        const isQuestion = /\?$/.test(seg);
+        const isExclaim = /!$/.test(seg);
+        const isSoftEllipsis = /\.\.\.$|…$/.test(seg);
+        const wordCount = seg.split(/\s+/).filter(Boolean).length;
+        const isShortHook = wordCount <= 5 && idx === 0;
+
+        let rateOffset = idx % 2 === 0 ? 1 : -1;
+        let pitchHz = 0;
+        let volume = "+0%";
+
+        if (isExclaim || isShortHook) {
+            rateOffset = 4;
+            pitchHz = 2;
+            volume = "+3%";
+        } else if (isQuestion) {
+            rateOffset = 2;
+            pitchHz = 2;
+        } else if (isSoftEllipsis || idx === segments.length - 1) {
+            rateOffset = -3;
+            pitchHz = 0;
+            volume = "-2%";
+        }
+
+        const segRate = formatEdgePercent(baseRate + rateOffset);
+        const segPitch = formatEdgeHz(pitchHz);
+        return `<prosody pitch="${segPitch}" rate="${segRate}" volume="${volume}">${escapeXml(seg)}</prosody>`;
+    });
+
+    return {
+        isMulti: true,
+        xmlSafeSingle: escapeXml(cleanText),
+        ssml: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${locale}"><voice name="${voice}">${blocks.join(" ")}</voice></speak>`,
+    };
+}
 
 export class ServerTtsService {
     /**
@@ -457,63 +533,78 @@ export class ServerTtsService {
      * (Tanishaa for Bengali, Swara for Hindi, Neerja for Indian English, etc.).
      */
     static async synthesizeEdgeNeural(text, langCode, emotion = "", voiceTelemetry = null) {
-        let tts = null;
-        try {
-            const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
-                ? NATIVE_INDIC_NEURAL_VOICES[langCode]
-                : NATIVE_INDIC_NEURAL_VOICES.hi;
-            if (!voice) return null;
-            const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
-            const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
-            tts = new MsEdgeTTS();
-            await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-            const xmlSafeText = String(text || "")
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;");
-            const { audioStream } = await tts.toStream(xmlSafeText, {
-                pitch: emotionProsody.edgePitch,
-                rate: emotionProsody.edgeRate,
-                volume: "+0%",
-            });
-            const chunks = [];
-            return new Promise((resolve) => {
-                const closeSafely = () => {
-                    try {
-                        tts?.close?.();
-                    } catch {
-                        // ignore
-                    }
-                };
-                const timeout = setTimeout(() => {
-                    audioStream.destroy();
-                    closeSafely();
-                    resolve(null);
-                }, 12000);
-                audioStream.on("data", (chunk) => chunks.push(chunk));
-                audioStream.on("end", () => {
-                    clearTimeout(timeout);
-                    closeSafely();
-                    if (!chunks.length) return resolve(null);
-                    const buf = Buffer.concat(chunks);
-                    resolve(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
-                });
-                audioStream.on("error", (err) => {
-                    clearTimeout(timeout);
-                    closeSafely();
-                    console.warn("Edge neural stream error:", err);
-                    resolve(null);
-                });
-            });
-        } catch (err) {
+        const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
+            ? NATIVE_INDIC_NEURAL_VOICES[langCode]
+            : NATIVE_INDIC_NEURAL_VOICES.hi;
+        if (!voice) return null;
+
+        const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
+        const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
+        const built = buildRhythmicEdgeSsml(voice, text, emotionProsody);
+
+        const runEdgeRequest = async (useMultiProsody) => {
+            let tts = null;
             try {
-                tts?.close?.();
-            } catch {
-                // ignore
+                tts = new MsEdgeTTS();
+                await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+                const { audioStream } = useMultiProsody
+                    ? tts.rawToStream(built.ssml)
+                    : tts.toStream(built.xmlSafeSingle, {
+                        pitch: emotionProsody.edgePitch,
+                        rate: emotionProsody.edgeRate,
+                        volume: "+0%",
+                    });
+
+                const chunks = [];
+                return await new Promise((resolve) => {
+                    const closeSafely = () => {
+                        try {
+                            tts?.close?.();
+                        } catch {
+                            // ignore
+                        }
+                    };
+                    const timeout = setTimeout(() => {
+                        audioStream.destroy();
+                        closeSafely();
+                        resolve(null);
+                    }, 12000);
+                    audioStream.on("data", (chunk) => chunks.push(chunk));
+                    audioStream.on("end", () => {
+                        clearTimeout(timeout);
+                        closeSafely();
+                        if (!chunks.length) return resolve(null);
+                        const buf = Buffer.concat(chunks);
+                        resolve(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+                    });
+                    audioStream.on("error", (err) => {
+                        clearTimeout(timeout);
+                        closeSafely();
+                        console.warn("Edge neural stream error:", err?.message || err);
+                        resolve(null);
+                    });
+                });
+            } catch (err) {
+                try {
+                    tts?.close?.();
+                } catch {
+                    // ignore
+                }
+                console.warn("Edge neural synthesis init error:", err?.message || err);
+                return null;
             }
-            console.warn("Edge neural synthesis init error:", err);
-            return null;
+        };
+
+        if (edgeMultiProsodyAllowed && built.isMulti && built.ssml) {
+            const multiBuf = await runEdgeRequest(true);
+            if (multiBuf && multiBuf.byteLength > 0) {
+                return multiBuf;
+            }
+            // Cache fallback so subsequent calls skip failed multi-prosody latency
+            edgeMultiProsodyAllowed = false;
         }
+
+        return runEdgeRequest(false);
     }
 
     /**
@@ -523,16 +614,61 @@ export class ServerTtsService {
      * - Tier 2: ElevenLabs Multilingual (for user's custom cloned voice ID or fallback)
      * - Tier 3: Google Indic Neural Speech fallback
      */
+    /**
+     * Shapes natural melodic human-girl rhythm, gentle breath pauses, and expressive phrasing
+     * so every language speaks with a warm rise-and-fall cadence instead of flat monotonous bursts.
+     */
+    static shapeHumanFeminineRhythm(cleanText, langCode = "hi", emotionProsody = {}) {
+        let s = String(cleanText || "").trim();
+        if (!s) return "";
+
+        // 1. Add natural opening breath beat after conversational female interjections if missing punctuation
+        s = s
+            .replace(/^(Wait|Honestly|Actually|Listen|Aww|Haha|Hehe|Oh+|Hey|Accha|Achha|Suno|Sunno|Sach\s+mein|Sach\s+bolun|Waise)\s+(?![,!?…])/i, "$1, ")
+            .replace(/^(अच्छा|सुनो|सुनो\s+ना|सच\s+में|सच\s+बोलूँ|वैसे|अरे\s+यार)\s+(?![,!?…।])/u, "$1, ")
+            .replace(/^(আচ্ছা|শোনো|শোনো\s+না|সত্যি\s+বলছি|জানো\s+তো|আসলে)\s+(?![,!?…।])/u, "$1, ");
+
+        // 2. Insert natural mid-sentence breath comma before flow conjunctions inside unbroken clauses
+        const insertClauseBreath = (str) => {
+            const conjunctionRx = /\s+(because|although|though|otherwise|however|honestly|actually|aur\s+phir|kyunki|lekin|isliye|क्योंकि|लेकिन|इसलिए|और\s+फिर|तो\s+फिर|কারণ|কিন্তু|তাহলে|আর\s+তাই)\s+/gi;
+            return str.replace(conjunctionRx, (match, conj, offset) => {
+                const prevSlice = str.slice(Math.max(0, offset - 28), offset);
+                if (!prevSlice || /[,!?।…]$/.test(prevSlice.trim())) return match;
+                if (prevSlice.includes(",")) return match;
+                return `, ${conj} `;
+            });
+        };
+        s = insertClauseBreath(s);
+
+        // 3. Break up extra-long flat sentences (>58 chars without pauses) at light natural connectors
+        const parts = s.split(/(?<=[.!?।])\s+/);
+        const rhythmParts = parts.map((sent) => {
+            if (sent.length <= 58 || sent.includes(",")) return sent;
+            return sent.replace(/\s+(and|so|aur|toh|और|तो|আর|তো)\s+/i, ", $1 ");
+        });
+        s = rhythmParts.join(" ");
+
+        // 4. Soften gentle/caring turns with natural warm ellipsis breath beats between full sentences
+        if (emotionProsody?.preferGentlePause) {
+            s = s.replace(/\.\s+(?=\S)/g, "... ");
+        }
+
+        // Normalize punctuation spacing cleanly without introducing double commas
+        return s
+            .replace(/,\s*,+/g, ",")
+            .replace(/\s+([,!?।])/g, "$1")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+    }
+
     static async synthesize(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null) {
         const normLang = (language || "hi").toLowerCase().trim();
+        const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
         let speechText = this.sanitizeTextForSpeech(text, normLang);
         if (!speechText)
             return null;
 
-        const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
-        if (emotionProsody.preferGentlePause) {
-            speechText = speechText.replace(/\.\s+/g, "... ").trim();
-        }
+        speechText = this.shapeHumanFeminineRhythm(speechText, normLang, emotionProsody);
 
         // Prefer the configured ElevenLabs voice first. Its key and voice ID are
         // configured for this app; trying Edge first can add a long delay before

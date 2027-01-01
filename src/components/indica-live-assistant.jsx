@@ -9,6 +9,66 @@ import { IndicaDockIcon } from "@/components/indica-dock-icons";
 import { AudioWaveformVisualizer } from "@/components/audio-waveform-visualizer";
 import { normalizeHeartState, mapHeartToVoiceMood } from "@/lib/indica-heart";
 
+function safeEncodeExternalUrl(raw = "") {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return "";
+    if (/[\r\n\0"'`|;<>^$]/.test(trimmed)) return "";
+    // Normalize spaces without double-encoding already percent-encoded sequences (%20 etc.)
+    const noSpaces = trimmed.replace(/\s+/g, "%20");
+    try {
+        return encodeURI(decodeURI(noSpaces));
+    } catch {
+        return noSpaces;
+    }
+}
+
+const PCM_WORKLET_CODE = `
+class IndicaPcmCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buf = new Float32Array(2048);
+    this._offset = 0;
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch || !ch.length) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this._buf[this._offset++] = ch[i];
+      if (this._offset >= this._buf.length) {
+        const out = this._buf;
+        this.port.postMessage(out, [out.buffer]);
+        this._buf = new Float32Array(2048);
+        this._offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("indica-pcm-capture", IndicaPcmCaptureProcessor);
+`;
+const pcmWorkletContexts = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+
+async function ensurePcmWorkletLoaded(ctx) {
+    if (!ctx || !ctx.audioWorklet || typeof window === "undefined") return false;
+    if (pcmWorkletContexts?.has(ctx)) {
+        return pcmWorkletContexts.get(ctx);
+    }
+    const loadPromise = (async () => {
+        const blob = new Blob([PCM_WORKLET_CODE], { type: "application/javascript" });
+        const url = URL.createObjectURL(blob);
+        try {
+            await ctx.audioWorklet.addModule(url);
+            return true;
+        } catch {
+            return false;
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    })();
+    pcmWorkletContexts?.set(ctx, loadPromise);
+    return loadPromise;
+}
+
 function isMobileLiveBrowser() {
     if (typeof navigator === "undefined") return false;
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || "") ||
@@ -205,33 +265,65 @@ function getTimeAwareOpening(langCode, firstName = "") {
     }
     const period = hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 22 ? "evening" : "night";
     const code = langCode || "en";
-    const pickFresh = (options) => options[Math.floor(Math.random() * options.length)];
+    const pickFresh = (options) => {
+        if (!Array.isArray(options) || options.length === 0) return "";
+        if (options.length === 1) return options[0];
+        let recent = [];
+        const bucket = `${code}_${period}`;
+        try {
+            const raw = window.localStorage?.getItem("indica_recent_openers_v1");
+            const parsed = raw ? JSON.parse(raw) : {};
+            if (Array.isArray(parsed?.[bucket])) recent = parsed[bucket];
+        } catch {
+            // ignore
+        }
+        const availableIdx = options.map((_, i) => i).filter((i) => !recent.includes(i));
+        const pool = availableIdx.length > 0 ? availableIdx : options.map((_, i) => i).filter((i) => i !== recent[recent.length - 1]);
+        const chosenIdx = pool[Math.floor(Math.random() * pool.length)] ?? 0;
+        try {
+            const raw = window.localStorage?.getItem("indica_recent_openers_v1");
+            const parsed = raw ? JSON.parse(raw) : {};
+            parsed[bucket] = [...recent, chosenIdx].slice(-Math.max(1, options.length - 2));
+            window.localStorage?.setItem("indica_recent_openers_v1", JSON.stringify(parsed));
+        } catch {
+            // ignore
+        }
+        return options[chosenIdx];
+    };
 
     if (code === "hi") {
         const hiOpeners = {
             morning: [
                 "गुड मॉर्निंग! आज मूड कैसा है, कुछ खास प्लान बनाया क्या?",
                 "सुप्रभात! फ्रेश-फ्रेश लग रहा है आज सब, चलो बताओ दिन की शुरुआत कैसी हुई?",
-                "उठ गए? बस मैं भी अभी सोच रही थी कि आज क्या नया करें!",
-                "गुड मॉर्निंग! उम्मीद है आज तुम्हारा दिन एकदम बढ़िया जाए। क्या चल रहा है?",
+                "उठ गए? बस मैं भी अभी सोच रही थी कि आज क्या नया एक्सप्लोर करें!",
+                "आज सुबह एक मज़ेदार बात सोच रही थी — वैसे, तुम्हारी सुबह कैसी शुरू हुई?",
+                "कॉफ़ी या चाय हाथ में आई या अभी बस स्क्रीन की तरफ़ देख रहे हो?",
+                "सुबह की शुरुआत शांत रही या पहले ही दस काम दिमाग में घूम रहे हैं?",
             ],
             afternoon: [
-                "हाय! काफी बिज़ी चल रहे थे क्या आज? आओ थोड़ी देर बातें करते हैं।",
-                "कैसे हो? दिन कैसा जा रहा है अभी तक?",
-                "चलो बढ़िया, थोड़ा ब्रेक ले ही लिया! बताओ क्या नया चल रहा है?",
-                "हाँ बोलो, मैं सुन रही हूँ — अभी दिमाग में क्या चल रहा है?",
+                "हाय! काफी बिज़ी चल रहे थे क्या आज? आओ थोड़ी देर दिमाग हल्का करते हैं।",
+                "कैसे हो? दिन कैसा जा रहा है अभी तक — कुछ इंटरेस्टिंग हुआ क्या?",
+                "चलो बढ़िया, थोड़ा ब्रेक ले ही लिया! बताओ अभी किस चीज़ पर दिमाग लगा रहे हो?",
+                "हाँ बोलो, मैं सुन रही हूँ — वैसे आज का सबसे बढ़िया पल अब तक कौन सा रहा?",
+                "दोपहर की आलस आ रही है या फुल फ़ोकस मोड में हो?",
+                "बोलो क्या चल रहा है — कोई नया आइडिया टेस्ट करना है या बस गपशप?",
             ],
             evening: [
                 "गुड ईवनिंग! आज का दिन कैसा निकला, सब ठीक रहा ना?",
-                "शाम हो गई, अब तो थोड़ा रिलैक्स करने का टाइम है! कैसा लग रहा है आज?",
-                "हाय! चाय-कॉफी हो गई या अभी काम में ही उलझे हुए हो?",
-                "बोलो ना, शाम का क्या सीन है आज — काम या कुछ मज़ेदार?",
+                "शाम हो गई, अब तो थोड़ा रिलैक्स करने का टाइम है! कैसा लग रहा है अभी?",
+                "चाय-कॉफी हो गई या अभी काम में ही उलझे हुए हो?",
+                "बोलो ना, शाम का क्या सीन है आज — सुकून या कुछ मज़ेदार?",
+                "दिन भर की थकान के बाद अब दिमाग किस तरफ़ भाग रहा है?",
+                "एक बात बताओ, आज तुमने खुद के लिए कोई छोटी सी अच्छी चीज़ की क्या?",
             ],
             night: [
                 "इतनी रात तक नींद नहीं आ रही क्या? आओ, थोड़ा सुकून से बात करते हैं।",
                 "चुपचाप जाग रहे थे ना? अच्छा किया बात करने आ गए, क्या सोच रहे हो?",
-                "रात काफी हो गई है, थके तो नहीं हो ना? बताओ कैसा बीता आज का दिन?",
-                "सुनो, इतनी देर रात क्या चल रहा है — कोई नया आइडिया या बस यूँ ही मन किया बात करने का?",
+                "रात काफी हो गई है, आँखें थकी तो नहीं हैं ना? बताओ कैसा बीता आज का दिन?",
+                "सुनो, इतनी देर रात क्या चल रहा है — कोई नया प्रोजेक्ट या बस यूँ ही मन किया?",
+                "नाइट आउल मोड ऑन है लग रहा है! बताओ, आज क्या नया सीखा या बनाया?",
+                "इतनी खामोश रात में बातें सबसे सच्ची होती हैं — किस बात ने जगाए रखा है अभी?",
             ],
         };
         return pickFresh(hiOpeners[period]);
@@ -241,22 +333,30 @@ function getTimeAwareOpening(langCode, firstName = "") {
             morning: [
                 "শুভ সকাল! আজ মন-মেজাজ কেমন, দিনটা কেমন শুরু হলো?",
                 "ঘুম ভেঙেছে বেশ ফ্রেশ হয়ে? বলো, আজকের কী প্ল্যান?",
-                "গুড মর্নিং! আশা করি আজ দিনটা দারুণ কাটবে, কী চলছে বলো?",
+                "গুড মর্নিং! চা বা কফি হয়েছে নাকি এখনো চোখ কচলাচ্ছো?",
+                "সকালটা শান্ত কাটছে নাকি একগাদা কাজ মাথায় ঘুরছে?",
+                "আজ নতুন কী শিখব বা বানাবো ভেবেছো কিছু?",
             ],
             afternoon: [
                 "হ্যালো! এতক্ষণ খুব ব্যস্ত ছিলে নাকি? একটু গল্প করা যাক চলো।",
                 "কেমন আছো? দুপুর অবধি দিনটা কেমন গেল আজ?",
                 "বলো তো, মাথায় এখন কী ঘুরছে? মন দিয়ে শুনছি।",
+                "দুপুরের দিকে একটু ব্রেক নিতে এলে তো? কী নিয়ে কাজ করছিলে এতক্ষণ?",
+                "আজকের সবচেয়ে ইন্টারেস্টিং জিনিস কী ঘটলো এখনো পর্যন্ত?",
             ],
             evening: [
                 "শুভ সন্ধ্যা! সারাদিনের পর একটু হালকা লাগছে তো?",
                 "সন্ধে হয়ে গেল, চা-কফি খেয়েছ নাকি এখনো কাজের চাপ চলছে?",
-                "হাই! বলো আজকের সন্ধের মুড কেমন?",
+                "হাই! বলো আজকের সন্ধের মুড কেমন — আড্ডা নাকি নতুন কিছু শেখা?",
+                "সারাদিন পর এবার একটু নিজের মতো সময় কাটাও, কী চলছে মনে?",
+                "সন্ধের ব্রেকটা ভালো করে নাও — আজ দিনের কোন অংশটা সবচেয়ে ভালো ছিল?",
             ],
             night: [
                 "এত রাত অবধি জেগে আছো, ঘুম আসছে না নাকি? চলো, একটু গল্প করি।",
                 "চুপচাপ জেগে থাকতে থাকতে কথা বলতে ইচ্ছে করলো বুঝি? কেমন গেল আজকের দিনটা?",
-                "রাত তো অনেক হলো, শরীর ঠিক আছে তো? বলো, কী ভাবছ এত রাতে?",
+                "রাত তো অনেক হলো, চোখ ক্লান্ত হয়নি তো? বলো, কী ভাবছ এত রাতে?",
+                "নাইট-আউল মোড দেখছি পুরো অন! নতুন কোনো আইডিয়া এলো মাথায়?",
+                "নিস্তব্ধ রাতে কথাগুলো বেশ জমে — আজ কী নিয়ে ব্যস্ত ছিলে বলো?",
             ],
         };
         return pickFresh(bnOpeners[period]);
@@ -264,25 +364,32 @@ function getTimeAwareOpening(langCode, firstName = "") {
     if (code === "en") {
         const enOpeners = {
             morning: [
-                "Morning! How are you feeling today — ready to take on the day or still waking up?",
-                "Good morning! Something feels bright about today, what's on your mind first?",
-                "Hey, glad you popped in early! Tell me how your morning's kicking off.",
+                "Morning! How are you feeling today — eased in nicely or straight into action?",
+                "Hey, glad you popped in early! Got coffee yet, or jumping right in?",
+                "Curious start to the day — what's the very first thing on your radar?",
+                "Quiet morning or busy brain already? Tell me what's brewing today.",
+                "Morning! Ready to build something cool or pick up something new today?",
             ],
             afternoon: [
-                "Hey! Taking a little breather, or right in the middle of something fun?",
-                "Good afternoon! How's the day treating you so far?",
-                "Hi there, I'm all ears — what's happening right now?",
+                "Hey! Taking a quick breather, or deep in the middle of something fun?",
+                "How's the day holding up so far — smooth flow or chaotic plots?",
+                "I'm all ears — what's been the highlight or weirdest surprise of today?",
+                "Right in the middle of work, or stopping by for a spark of fresh perspective?",
+                "Hey there! Tell me what your mind's chewing on right now.",
             ],
             evening: [
-                "Evening! How did today go — smooth sailing or a bit chaotic?",
-                "Good evening! Time to unwind a little, tell me everything.",
-                "Hey! Finally wrapping up for the day, or still going strong?",
+                "Evening! How did today turn out — anything unexpected happen?",
+                "Unwinding a bit yet, or still locked into screen mode?",
+                "Hey! Tea time or crunch time right now?",
+                "End of the day check-in — what did you figure out or enjoy most today?",
+                "Evening vibes hitting yet, or is your second wind just kicking in?",
             ],
             night: [
-                "Still awake this late? Come talk to me — what's keeping your mind busy tonight?",
-                "Looks like we're both up past midnight. How are you honestly feeling right now?",
-                "Quiet night vibes, huh? I'm right here — tell me whatever's on your heart.",
-                "Hey, glad you stopped by to chat tonight. Winding down or brainstorming something new?",
+                "Still awake this late? Tell me — late-night brainstorm or couldn't sleep?",
+                "Night-owl hours again, huh? How are your eyes and energy holding up?",
+                "Quiet night vibes make the best conversations. What's keeping you up?",
+                "Winding down for sleep, or did one last idea pull you back to the screen?",
+                "Up past midnight again — what's one thing worth exploring before you crash?",
             ],
         };
         return pickFresh(enOpeners[period]);
@@ -444,6 +551,24 @@ function createParticleSprite(rgbStr) {
     return c;
 }
 
+function createAuroraMistSprite(rgbStr, midAlpha = 0.32) {
+    if (typeof document === "undefined") return null;
+    const size = 160;
+    const half = size / 2;
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    const grad = g.createRadialGradient(half, half, 2, half, half, half - 2);
+    grad.addColorStop(0, `rgba(${rgbStr}, 1)`);
+    grad.addColorStop(0.55, `rgba(${rgbStr}, ${midAlpha})`);
+    grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    return c;
+}
+
 // 120 FPS Full-Viewport Canvas: Fixed-Position 3D Obsidian Particle Sphere + Expanding Circular Waves
 function IndicaFullStageOrbCanvas({
     state,
@@ -537,6 +662,14 @@ function IndicaFullStageOrbCanvas({
         const violetSprite = createParticleSprite("124, 58, 237");
         const roseSprite = createParticleSprite("219, 39, 119");
 
+        // Pre-baked 120 FPS mist glow sprites (zero per-frame radial gradients or GC allocations)
+        const mistBlueSprite = createAuroraMistSprite("59, 130, 246", 0.32);
+        const mistVioletSprite = createAuroraMistSprite("139, 92, 246", 0.32);
+        const mistCyanSprite = createAuroraMistSprite("6, 182, 212", 0.32);
+        const mistRoseSprite = createAuroraMistSprite("236, 72, 153", 0.32);
+        const mistCoreSprite = createAuroraMistSprite("255, 255, 255", 0.42);
+        const cachedCtx = canvasRef.current?.getContext("2d", { alpha: true }) || null;
+
         const readAnalyserLevel = (analyser, buf) => {
             if (!analyser) return 0;
             try {
@@ -611,83 +744,83 @@ function IndicaFullStageOrbCanvas({
 
             const time = now * 0.0024;
             const canvas = canvasRef.current;
-            if (canvas) {
-                const ctx = canvas.getContext("2d", { alpha: true });
-                if (ctx) {
-                    // Throttled bounds sync avoids per-frame DOM layout reflow during React updates
-                    if (now - lastBoundsSyncAt > 180) {
-                        lastBoundsSyncAt = now;
-                        syncAnchorBounds();
-                    }
-                    const layout = cachedLayoutRef.current;
-                    const targetCx = layout.cx;
-                    const targetCy = layout.cy;
-                    const targetBaseR = layout.baseR;
+            const ctx = cachedCtx || (canvas ? canvas.getContext("2d", { alpha: true }) : null);
+            if (canvas && ctx) {
+                // Throttled bounds sync avoids per-frame DOM layout reflow during React updates
+                if (now - lastBoundsSyncAt > 180) {
+                    lastBoundsSyncAt = now;
+                    syncAnchorBounds();
+                }
+                const layout = cachedLayoutRef.current;
+                const targetCx = layout.cx;
+                const targetCy = layout.cy;
+                const targetBaseR = layout.baseR;
 
-                    if (!smoothPosRef.current) {
-                        smoothPosRef.current = { cx: targetCx, cy: targetCy, baseR: Math.max(24, targetBaseR || 120) };
-                    } else {
-                        const posLerp = 1 - Math.exp(-dt * 11);
-                        smoothPosRef.current.cx += (targetCx - smoothPosRef.current.cx) * posLerp;
-                        smoothPosRef.current.cy += (targetCy - smoothPosRef.current.cy) * posLerp;
-                        smoothPosRef.current.baseR += (Math.max(24, targetBaseR || 120) - smoothPosRef.current.baseR) * posLerp;
-                    }
-                    const { w, h, dpr = 1 } = layout;
-                    const { cx, cy, baseR } = smoothPosRef.current;
-                    ctx.save();
-                    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                    ctx.clearRect(0, 0, w, h);
+                if (!smoothPosRef.current) {
+                    smoothPosRef.current = { cx: targetCx, cy: targetCy, baseR: Math.max(24, targetBaseR || 120) };
+                } else {
+                    const posLerp = 1 - Math.exp(-dt * 11);
+                    smoothPosRef.current.cx += (targetCx - smoothPosRef.current.cx) * posLerp;
+                    smoothPosRef.current.cy += (targetCy - smoothPosRef.current.cy) * posLerp;
+                    smoothPosRef.current.baseR += (Math.max(24, targetBaseR || 120) - smoothPosRef.current.baseR) * posLerp;
+                }
+                const { w, h, dpr = 1 } = layout;
+                const { cx, cy, baseR } = smoothPosRef.current;
+                ctx.save();
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.clearRect(0, 0, w, h);
 
-                    rotY += dt * smoothSpinSpeed;
-                    rotX = 0.26 + Math.sin(time * 0.45) * 0.16;
+                rotY += dt * smoothSpinSpeed;
+                rotX = 0.26 + Math.sin(time * 0.45) * 0.16;
 
-                    const breath = Math.sin(time * (1.6 + smoothSpeakingMix * 1.9)) * (0.018 + smoothSpeakingMix * 0.014);
-                    const targetScale = curMuted
-                        ? 0.86
-                        : 0.94 + smoothLevel * (0.2 - smoothThinkingMix * 0.06) + breath;
-                    smoothScaleFactor += (targetScale - smoothScaleFactor) * levelLerp;
+                const breath = Math.sin(time * (1.6 + smoothSpeakingMix * 1.9)) * (0.018 + smoothSpeakingMix * 0.014);
+                const targetScale = curMuted
+                    ? 0.86
+                    : 0.94 + smoothLevel * (0.2 - smoothThinkingMix * 0.06) + breath;
+                smoothScaleFactor += (targetScale - smoothScaleFactor) * levelLerp;
 
-                    const safeBaseR = Number.isFinite(baseR) ? Math.max(24, baseR) : 120;
-                    const sphereR = Math.max(18, safeBaseR * Math.max(0.35, smoothScaleFactor));
+                const safeBaseR = Number.isFinite(baseR) ? Math.max(24, baseR) : 120;
+                const sphereR = Math.max(18, safeBaseR * Math.max(0.35, smoothScaleFactor));
 
-                    // Pure Gemini Live Soft Volumetric Mist Aura strictly under the dust sphere
-                    const heartbeatPulse = 0.5 + 0.5 * Math.sin(time * (1.9 + smoothSpeakingMix * 1.5));
-                    const auroraSpeed = 0.55 + smoothSpeakingMix * 0.6 + smoothThinkingMix * 0.95;
-                    const auroraOrbitR = sphereR * (0.22 + smoothLevel * 0.08);
-                    const mutedScale = 1 - smoothMutedMix * 0.68;
-                    const thirdColor = smoothSpeakingMix > 0.45 ? "236, 72, 153" : "6, 182, 212";
-                    const auroraLobes = [
-                        { ang: time * auroraSpeed, rgb: "59, 130, 246", alpha: (0.24 + smoothLevel * 0.12) * mutedScale, scale: 1.32 },
-                        { ang: time * auroraSpeed + (Math.PI * 2) / 3, rgb: "139, 92, 246", alpha: (0.21 + smoothLevel * 0.12) * mutedScale, scale: 1.28 },
-                        { ang: time * auroraSpeed + (Math.PI * 4) / 3, rgb: thirdColor, alpha: (0.2 + smoothLevel * 0.12) * mutedScale, scale: 1.26 },
-                    ];
+                // Pure Gemini Live Soft Volumetric Mist Aura via pre-baked sprites (zero GC / locked 120 FPS)
+                const heartbeatPulse = 0.5 + 0.5 * Math.sin(time * (1.9 + smoothSpeakingMix * 1.5));
+                const auroraSpeed = 0.55 + smoothSpeakingMix * 0.6 + smoothThinkingMix * 0.95;
+                const auroraOrbitR = sphereR * (0.22 + smoothLevel * 0.08);
+                const mutedScale = 1 - smoothMutedMix * 0.68;
+                const thirdSprite = smoothSpeakingMix > 0.45 ? mistRoseSprite : mistCyanSprite;
+                const baseAngle = time * auroraSpeed;
 
-                    for (const lobe of auroraLobes) {
-                        const lx = cx + Math.cos(lobe.ang) * auroraOrbitR;
-                        const ly = cy + Math.sin(lobe.ang * 1.12) * (auroraOrbitR * 0.85);
-                        const lobeR = Math.max(12, sphereR * lobe.scale);
-                        const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, lobeR);
-                        lg.addColorStop(0, `rgba(${lobe.rgb}, ${lobe.alpha.toFixed(2)})`);
-                        lg.addColorStop(0.55, `rgba(${lobe.rgb}, ${(lobe.alpha * 0.32).toFixed(2)})`);
-                        lg.addColorStop(1, "rgba(253, 250, 240, 0)");
-                        ctx.fillStyle = lg;
-                        ctx.beginPath();
-                        ctx.arc(lx, ly, lobeR, 0, Math.PI * 2);
-                        ctx.fill();
-                    }
+                if (mistBlueSprite) {
+                    const lx = cx + Math.cos(baseAngle) * auroraOrbitR;
+                    const ly = cy + Math.sin(baseAngle * 1.12) * (auroraOrbitR * 0.85);
+                    const r = Math.max(12, sphereR * 1.32);
+                    ctx.globalAlpha = (0.24 + smoothLevel * 0.12) * mutedScale;
+                    ctx.drawImage(mistBlueSprite, lx - r, ly - r, r * 2, r * 2);
+                }
+                if (mistVioletSprite) {
+                    const ang = baseAngle + 2.0943951;
+                    const lx = cx + Math.cos(ang) * auroraOrbitR;
+                    const ly = cy + Math.sin(ang * 1.12) * (auroraOrbitR * 0.85);
+                    const r = Math.max(12, sphereR * 1.28);
+                    ctx.globalAlpha = (0.21 + smoothLevel * 0.12) * mutedScale;
+                    ctx.drawImage(mistVioletSprite, lx - r, ly - r, r * 2, r * 2);
+                }
+                if (thirdSprite) {
+                    const ang = baseAngle + 4.1887902;
+                    const lx = cx + Math.cos(ang) * auroraOrbitR;
+                    const ly = cy + Math.sin(ang * 1.12) * (auroraOrbitR * 0.85);
+                    const r = Math.max(12, sphereR * 1.26);
+                    ctx.globalAlpha = (0.20 + smoothLevel * 0.12) * mutedScale;
+                    ctx.drawImage(thirdSprite, lx - r, ly - r, r * 2, r * 2);
+                }
 
-                    // Soft luminous center core under the dust
+                if (mistCoreSprite) {
                     const nucleusR = Math.max(6, sphereR * (0.62 + smoothLevel * 0.12 + heartbeatPulse * 0.04));
-                    const nucleusGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, nucleusR);
-                    nucleusGrad.addColorStop(0, `rgba(255, 255, 255, ${((0.82 + smoothLevel * 0.12) * (1 - smoothMutedMix * 0.55)).toFixed(2)})`);
-                    nucleusGrad.addColorStop(0.55, `rgba(219, 234, 254, ${((0.32 + smoothLevel * 0.14) * (1 - smoothMutedMix * 0.65)).toFixed(2)})`);
-                    nucleusGrad.addColorStop(1, "rgba(253, 250, 240, 0)");
-                    ctx.fillStyle = nucleusGrad;
-                    ctx.beginPath();
-                    ctx.arc(cx, cy, nucleusR, 0, Math.PI * 2);
-                    ctx.fill();
+                    ctx.globalAlpha = (0.82 + smoothLevel * 0.12) * (1 - smoothMutedMix * 0.55);
+                    ctx.drawImage(mistCoreSprite, cx - nucleusR, cy - nucleusR, nucleusR * 2, nucleusR * 2);
+                }
 
-                    ctx.globalCompositeOperation = "source-over";
+                ctx.globalCompositeOperation = "source-over";
 
                     const cosY = Math.cos(rotY);
                     const sinY = Math.sin(rotY);
@@ -748,7 +881,6 @@ function IndicaFullStageOrbCanvas({
                     }
 
                     ctx.restore();
-                }
             }
 
             animationFrameRef.current = requestAnimationFrame(animateFrame);
@@ -1019,8 +1151,6 @@ export function IndicaLiveAssistant({
     const [detectedMoodCue, setDetectedMoodCue] = useState("");
     const [cameraWellnessSignal, setCameraWellnessSignal] = useState({ level: "calm", fatigueScore: 0, cue: "" });
     const [ambientCompanionEnabled, setAmbientCompanionEnabled] = useState(true);
-    const [ambientCueReady, setAmbientCueReady] = useState(false);
-    const [ambientTargetSecs, setAmbientTargetSecs] = useState(45);
     const [indicaHeart, setIndicaHeart] = useState(() => normalizeHeartState());
     const [pcCompanionConnected, setPcCompanionConnected] = useState(false);
     const [activeMediaPlayer, setActiveMediaPlayer] = useState(null);
@@ -1040,7 +1170,6 @@ export function IndicaLiveAssistant({
     const prevWellnessLumaRef = useRef(null);
     const callStartedAtRef = useRef(Date.now());
     const ambientEnabledRef = useRef(true);
-    const ambientCueTimerRef = useRef(null);
     const vocalMetricsRef = useRef({ samples: [], speechStartAt: 0 });
 
     useEffect(() => {
@@ -1808,14 +1937,15 @@ export function IndicaLiveAssistant({
 
     const executeBrowserAction = useCallback(async (action) => {
         if (!action || typeof action !== "object" || !action.url) return;
-        const primaryUrl = String(action.url).trim();
-        if (!/^https?:\/\/|^spotify:/i.test(primaryUrl)) return;
+        const primaryUrl = safeEncodeExternalUrl(action.url);
+        if (!primaryUrl || !/^https?:\/\/|^spotify:/i.test(primaryUrl)) return;
 
         let launchedVia = "";
-        const companionTargetUrl =
+        const rawCompanion =
             action.type === "spotify_play" && action.deepLinkUrl
                 ? action.deepLinkUrl
                 : primaryUrl;
+        const companionTargetUrl = safeEncodeExternalUrl(rawCompanion) || primaryUrl;
 
         // Level 2: Try Windows PC Companion only if connected or recently armed (avoids console ERR_CONNECTION_REFUSED spam)
         if (pcCompanionConnectedRef.current || companionWatchArmedRef.current) {
@@ -1825,7 +1955,8 @@ export function IndicaLiveAssistant({
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         type: action.type,
-                        url: companionTargetUrl,
+                        url: primaryUrl,
+                        ...(companionTargetUrl !== primaryUrl ? { deepLinkUrl: companionTargetUrl, preferDesktopApp: true } : {}),
                         fallbackUrl: primaryUrl,
                         siteName: action.siteName,
                         title: action.title || action.siteName,
@@ -1837,6 +1968,21 @@ export function IndicaLiveAssistant({
                     if (compData?.ok) {
                         setPcCompanionConnected(true);
                         launchedVia = "pc-companion";
+                    }
+                } else if (compRes.status === 400 && companionTargetUrl !== primaryUrl && /^https?:\/\//i.test(primaryUrl)) {
+                    // Retry cleanly with standard https:// URL if older local companion process rejects deep-link URI
+                    const retryRes = await fetch("http://127.0.0.1:4765/execute", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ url: primaryUrl }),
+                        signal: AbortSignal.timeout(1400),
+                    });
+                    if (retryRes.ok) {
+                        const retryData = await retryRes.json().catch(() => ({}));
+                        if (retryData?.ok) {
+                            setPcCompanionConnected(true);
+                            launchedVia = "pc-companion";
+                        }
                     }
                 }
             } catch {
@@ -2114,11 +2260,6 @@ export function IndicaLiveAssistant({
             clearTimeout(idleFollowupTimerRef.current);
             idleFollowupTimerRef.current = null;
         }
-        if (ambientCueTimerRef.current) {
-            clearTimeout(ambientCueTimerRef.current);
-            ambientCueTimerRef.current = null;
-        }
-        setAmbientCueReady(false);
     }, []);
 
     const finishSpeakingAndListen = useCallback(async () => {
@@ -2717,6 +2858,7 @@ export function IndicaLiveAssistant({
             const turnUsedScreenShare = Boolean(data.usedScreenShare);
             const turnRecalledSessions = Number(data.recalledSessionsCount || 0);
             const turnSyncedCount = Number(data.linkedMilestonesCount || 0) + Number(data.recentCommitsCount || 0);
+            const turnSelfLearned = typeof data.selfLearned === "string" ? data.selfLearned.trim() : "";
             const turnEmotion = typeof data.detectedEmotion === "string" && data.detectedEmotion !== "neutral" ? data.detectedEmotion : "";
             const turnEmotionCue = typeof data.emotionCue === "string" ? data.emotionCue : "";
             const nextHeart = data.heartState ? normalizeHeartState(data.heartState) : null;
@@ -2788,6 +2930,7 @@ export function IndicaLiveAssistant({
                                     usedScreenShare: turnUsedScreenShare,
                                     recalledSessionsCount: turnRecalledSessions,
                                     syncedContextCount: turnSyncedCount,
+                                    selfLearned: turnSelfLearned,
                                     detectedEmotion: turnEmotion,
                                     emotionCue: turnEmotionCue,
                                 }
@@ -2837,6 +2980,7 @@ export function IndicaLiveAssistant({
                     ...(turnUsedScreenShare ? { usedScreenShare: true } : {}),
                     ...(turnRecalledSessions > 0 ? { recalledSessionsCount: turnRecalledSessions } : {}),
                     ...(turnSyncedCount > 0 ? { syncedContextCount: turnSyncedCount } : {}),
+                    ...(turnSelfLearned ? { selfLearned: turnSelfLearned } : {}),
                     ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
                     ...(turnBrowserAction ? { browserAction: turnBrowserAction } : {}),
                 },
@@ -3005,7 +3149,12 @@ export function IndicaLiveAssistant({
         }
         if (pcmProcessorRef.current) {
             try {
-                pcmProcessorRef.current.onaudioprocess = null;
+                if ("port" in pcmProcessorRef.current && pcmProcessorRef.current.port) {
+                    pcmProcessorRef.current.port.onmessage = null;
+                }
+                if ("onaudioprocess" in pcmProcessorRef.current) {
+                    pcmProcessorRef.current.onaudioprocess = null;
+                }
                 pcmProcessorRef.current.disconnect();
             } catch {
                 // ignore
@@ -3094,12 +3243,13 @@ export function IndicaLiveAssistant({
             const analyser = analyserRef.current;
             const timeDomain = analyser ? new Uint8Array(analyser.fftSize) : null;
             const ctx = audioContextRef.current;
+            const hasAudioWorklet = Boolean(ctx?.audioWorklet && typeof window !== "undefined" && typeof window.AudioWorkletNode === "function");
             const canUseDirectPcmWav = Boolean(
                 analyserConnected &&
                 ctx &&
                 ctx.state === "running" &&
                 micCompressorRef.current &&
-                typeof ctx.createScriptProcessor === "function"
+                (hasAudioWorklet || typeof ctx.createScriptProcessor === "function")
             );
 
             let hasDetectedSpeech = false;
@@ -3107,10 +3257,7 @@ export function IndicaLiveAssistant({
             pcmChunksRef.current = [];
 
             if (canUseDirectPcmWav) {
-                // Primary desktop/unlocked-audio path: deterministic 16kHz PCM .wav ring-buffer.
-                // Uses adaptive energy + minimum speech-frame verification + smart end-of-turn timing
-                // so quick commands trigger fast (~740ms) while longer explanations wait cleanly (~1150ms)
-                // until the user finishes speaking their full thought.
+                // Primary desktop/unlocked-audio path: deterministic 16kHz PCM .wav ring-buffer via off-thread AudioWorkletNode.
                 const preRollPcm = [];
                 let noiseFloor = 0.0075;
                 let speechFrameCount = 0;
@@ -3119,15 +3266,10 @@ export function IndicaLiveAssistant({
                 const captureStartTs = Date.now();
                 let flushedTurn = false;
 
-                const processor = ctx.createScriptProcessor(4096, 1, 1);
-                const muteGain = ctx.createGain();
-                muteGain.gain.value = 0;
-
-                processor.onaudioprocess = (ev) => {
+                const handlePcmFrame = (input) => {
                     if (flushedTurn || token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current) {
                         return;
                     }
-                    const input = ev.inputBuffer.getChannelData(0);
                     const frame = new Float32Array(input.length);
                     let sumSq = 0;
                     for (let i = 0; i < input.length; i++) {
@@ -3147,7 +3289,6 @@ export function IndicaLiveAssistant({
                         if (!hasDetectedSpeech) {
                             preRollPcm.push(frame);
                             while (preRollPcm.length > 14) preRollPcm.shift();
-                            // Require 2 active frames (~170ms) or a clear vocal onset so accidental single-frame taps don't cut in
                             if (speechFrameCount >= 2 || rms > threshold * 1.5) {
                                 hasDetectedSpeech = true;
                                 firstSpeechTs = Date.now();
@@ -3175,8 +3316,6 @@ export function IndicaLiveAssistant({
                             const silentFor = Date.now() - lastSpeechTs;
                             const spokenSpan = firstSpeechTs ? (lastSpeechTs - firstSpeechTs) : 0;
                             const captureElapsed = Date.now() - captureStartTs;
-                            // Short crisp utterances finalize in ~740ms; multi-clause sentences wait ~1150ms
-                            // so Indica finishes hearing the user's whole thought without cutting them off.
                             const smartSilenceLimit = spokenSpan >= 1800 ? 1150 : 740;
                             if (silentFor > smartSilenceLimit || captureElapsed > 16000) {
                                 flushedTurn = true;
@@ -3191,11 +3330,37 @@ export function IndicaLiveAssistant({
                     }
                 };
 
-                micCompressorRef.current.connect(processor);
-                processor.connect(muteGain);
-                muteGain.connect(ctx.destination);
-                pcmProcessorRef.current = processor;
-                pcmMuteGainRef.current = muteGain;
+                const muteGain = ctx.createGain();
+                muteGain.gain.value = 0;
+
+                let workletReady = false;
+                if (hasAudioWorklet) {
+                    workletReady = await ensurePcmWorkletLoaded(ctx);
+                }
+
+                if (token !== sessionTokenRef.current || isMutedRef.current || isProcessingTurnRef.current) {
+                    return;
+                }
+
+                if (workletReady) {
+                    const workletNode = new AudioWorkletNode(ctx, "indica-pcm-capture");
+                    workletNode.port.onmessage = (ev) => {
+                        if (ev.data && ev.data.length) handlePcmFrame(ev.data);
+                    };
+                    micCompressorRef.current.connect(workletNode);
+                    workletNode.connect(muteGain);
+                    muteGain.connect(ctx.destination);
+                    pcmProcessorRef.current = workletNode;
+                    pcmMuteGainRef.current = muteGain;
+                } else if (typeof ctx.createScriptProcessor === "function") {
+                    const processor = ctx.createScriptProcessor(4096, 1, 1);
+                    processor.onaudioprocess = (ev) => handlePcmFrame(ev.inputBuffer.getChannelData(0));
+                    micCompressorRef.current.connect(processor);
+                    processor.connect(muteGain);
+                    muteGain.connect(ctx.destination);
+                    pcmProcessorRef.current = processor;
+                    pcmMuteGainRef.current = muteGain;
+                }
                 setState("listening");
                 return;
             }
@@ -3661,6 +3826,10 @@ export function IndicaLiveAssistant({
                         detectedLanguageRef.current = data.language;
                         setDetectedLangCode(data.language);
                     }
+                    if (Array.isArray(data.memoryUpdates) && data.memoryUpdates.length > 0) {
+                        saveBrainMemoryNotes?.(data.memoryUpdates);
+                    }
+                    const turnSelfLearned = typeof data.selfLearned === "string" ? data.selfLearned.trim() : "";
                     if (data.agent) {
                         setActiveAgent(data.agent);
                     }
@@ -3689,6 +3858,7 @@ export function IndicaLiveAssistant({
                             isProactive: true,
                             ...(data.usedVision ? { usedVision: true } : {}),
                             ...(data.usedScreenShare ? { usedScreenShare: true } : {}),
+                            ...(turnSelfLearned ? { selfLearned: turnSelfLearned } : {}),
                             ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
                         },
                     ];
@@ -3709,7 +3879,7 @@ export function IndicaLiveAssistant({
             setState("listening");
             startListeningRef.current?.();
         }
-    }, [captureCameraFrame, captureScreenFrame, stopVadCapture, userMemory]);
+    }, [captureCameraFrame, captureScreenFrame, saveBrainMemoryNotes, stopVadCapture, userMemory]);
 
     const toggleAmbientCompanion = useCallback(() => {
         setAmbientCompanionEnabled((prev) => {
@@ -3720,13 +3890,6 @@ export function IndicaLiveAssistant({
             } catch {
                 // ignore
             }
-            if (!next) {
-                if (ambientCueTimerRef.current) {
-                    clearTimeout(ambientCueTimerRef.current);
-                    ambientCueTimerRef.current = null;
-                }
-                setAmbientCueReady(false);
-            }
             return next;
         });
     }, []);
@@ -3735,10 +3898,10 @@ export function IndicaLiveAssistant({
         resetIdleTimer();
         if (!isOpen || isClosing || isMutedRef.current || isEndingCallRef.current) return;
 
-        // Wellness-Adaptive Proactive Silence Check-ins:
+        // Wellness-Adaptive Proactive Silence Check-ins (runs silently in background — zero intrusive banner):
         // - Calm / normal: 45s on 1st quiet check-in, 55s on 2nd
         // - Strained (camera fatigue 52-71): 48s on 1st, 62s on 2nd
-        // - Fatigued (camera fatigue >= 72): gentler 52s / 70s spacing so it never feels rushed
+        // - Fatigued (camera fatigue >= 72): gentler 52s / 70s spacing
         const attemptNum = idlePromptCountRef.current;
         const fatigueScore = Number(cameraWellnessRef.current?.fatigueScore) || 0;
         const wellnessLevel = cameraWellnessRef.current?.level || "calm";
@@ -3750,26 +3913,9 @@ export function IndicaLiveAssistant({
             ? (isFatigued ? 70 : isStrained ? 62 : 55)
             : 60;
         const delayMs = targetSecs * 1000;
-        setAmbientTargetSecs(targetSecs);
-
-        if (ambientEnabledRef.current && attemptNum < 2 && isAuthenticatedRef.current) {
-            ambientCueTimerRef.current = setTimeout(() => {
-                ambientCueTimerRef.current = null;
-                if (
-                    ambientEnabledRef.current &&
-                    !isMutedRef.current &&
-                    !isEndingCallRef.current &&
-                    !isProcessingTurnRef.current &&
-                    stateRef.current === "listening"
-                ) {
-                    setAmbientCueReady(true);
-                }
-            }, Math.max(12000, delayMs - 15000));
-        }
 
         idleFollowupTimerRef.current = setTimeout(() => {
             idleFollowupTimerRef.current = null;
-            setAmbientCueReady(false);
             if (isMutedRef.current || isEndingCallRef.current || isProcessingTurnRef.current || stateRef.current !== "listening") return;
 
             if (ambientEnabledRef.current && attemptNum < 2 && isAuthenticatedRef.current) {
@@ -4603,6 +4749,12 @@ export function IndicaLiveAssistant({
                                                                     <span>Context Sync</span>
                                                                 </span>
                                                             )}
+                                                            {turn.role === "assistant" && turn.selfLearned && (
+                                                                <span className="indica-turn-meta-tag is-learned" title={turn.selfLearned}>
+                                                                    <Activity size={10} />
+                                                                    <span>Self-Learned</span>
+                                                                </span>
+                                                            )}
                                                             {turn.role === "assistant" && turn.detectedEmotion && (
                                                                 <span className="indica-turn-meta-tag is-mood" title={turn.emotionCue || turn.detectedEmotion}>
                                                                     <Heart size={10} />
@@ -4801,40 +4953,6 @@ export function IndicaLiveAssistant({
 
             {/* BOTTOM FLOATING CONTROLS DOCK */}
             <footer className="indica-live-aesthetic-footer">
-                {ambientCueReady && ambientCompanionEnabled && state === "listening" && !isMuted && isAuthenticated && (
-                    <div className="indica-ambient-trigger-pill" role="status">
-                        <span className="indica-ambient-pulse-dot" />
-                        <span className="indica-ambient-trigger-text">
-                            {cameraWellnessSignal?.level === "fatigued" || cameraWellnessSignal?.level === "strained"
-                                ? `Resting quietly · Wellness check at ${ambientTargetSecs}s`
-                                : `Quiet for a bit · Checking in at ${ambientTargetSecs}s`}
-                            {cameraStatus === "active" || screenShareStatus === "active"
-                                ? ` (${[cameraStatus === "active" ? "Cam" : "", screenShareStatus === "active" ? "Screen" : ""].filter(Boolean).join(" + ")})`
-                                : ""}
-                        </span>
-                        <button
-                            type="button"
-                            className="indica-ambient-action-btn"
-                            onClick={() => {
-                                resetIdleTimer();
-                                idlePromptCountRef.current = Math.min(2, idlePromptCountRef.current + 1);
-                                void triggerProactiveSilenceCheckIn(idlePromptCountRef.current);
-                            }}
-                        >
-                            Chat now
-                        </button>
-                        <button
-                            type="button"
-                            className="indica-ambient-dismiss-btn"
-                            onClick={() => setAmbientCueReady(false)}
-                            aria-label="Snooze ambient check-in indicator"
-                            title="Hide reminder"
-                        >
-                            <X size={12} />
-                        </button>
-                    </div>
-                )}
-
                 {pastedScreenFrame && (
                     <div className="indica-pasted-shot-chip" role="status">
                         <img src={pastedScreenFrame.dataUrl} alt="Pasted screenshot" />

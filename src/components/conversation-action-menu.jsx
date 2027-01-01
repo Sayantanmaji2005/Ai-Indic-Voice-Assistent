@@ -60,7 +60,15 @@ export function ConversationActionMenu({
         if (!isOpen || !anchorRect || typeof window === "undefined") return;
         const rect = menuRef.current?.getBoundingClientRect();
         const next = computeClampedMenuCoords(anchorRect, rect?.width, rect?.height);
-        setCoords(next);
+        setCoords((prev) =>
+            prev &&
+            prev.top === next.top &&
+            prev.left === next.left &&
+            prev.width === next.width &&
+            prev.maxHeight === next.maxHeight
+                ? prev
+                : next
+        );
     }, [isOpen, anchorRect]);
 
     useLayoutEffect(() => {

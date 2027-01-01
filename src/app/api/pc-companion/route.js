@@ -18,18 +18,21 @@ function isAllowedOrigin(origin) {
   return false;
 }
 
-function isSafeTargetUrl(raw) {
-  if (!raw || typeof raw !== "string" || raw.length > 1000) return false;
-  const trimmed = raw.trim();
-  if (/[\r\n\s\0"'\x60|;<>^$]/.test(trimmed)) return false;
-  if (/^spotify:(?:track|album|playlist|artist|search):[A-Za-z0-9%._+!*'()~-]+$/i.test(trimmed) || trimmed === "spotify:") {
-    return true;
+function sanitizeSafeTargetUrl(raw) {
+  if (!raw || typeof raw !== "string" || raw.length > 1000) return "";
+  const normalized = raw.trim().replace(/\s+/g, "%20");
+  if (/[\r\n\0"'\x60|;<>^$]/.test(normalized)) return "";
+  if (/^spotify:(?:track|album|playlist|artist|search):[A-Za-z0-9%._+!*'()~:-]+$/i.test(normalized) || normalized === "spotify:") {
+    return normalized;
   }
   try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "spotify:";
+    const parsed = new URL(normalized);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "spotify:") {
+      return normalized;
+    }
+    return "";
   } catch {
-    return false;
+    return "";
   }
 }
 
@@ -68,8 +71,8 @@ const server = http.createServer((req, res) => {
     req.on("end", async () => {
       try {
         const body = JSON.parse(rawBody || "{}");
-        const primary = body.preferDesktopApp && isSafeTargetUrl(body.deepLinkUrl) ? body.deepLinkUrl : body.url;
-        const target = isSafeTargetUrl(primary) ? primary : (isSafeTargetUrl(body.fallbackUrl) ? body.fallbackUrl : "");
+        const primary = body.preferDesktopApp ? sanitizeSafeTargetUrl(body.deepLinkUrl) : "";
+        const target = primary || sanitizeSafeTargetUrl(body.url) || sanitizeSafeTargetUrl(body.fallbackUrl);
         if (!target) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: "Unsafe URL" }));
