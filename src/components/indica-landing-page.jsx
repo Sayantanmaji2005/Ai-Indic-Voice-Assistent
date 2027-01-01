@@ -26,6 +26,8 @@ import {
   Monitor,
   Menu,
   X,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
@@ -233,6 +235,8 @@ function HeroAcousticHorizonCanvas() {
 
     let prevTime = performance.now();
     let rotY = -0.35;
+    let mouseOrbitX = 0;
+    let mouseOrbitY = 0;
     const startTime = performance.now();
 
     const drawFrame = (now) => {
@@ -242,10 +246,16 @@ function HeroAcousticHorizonCanvas() {
       ctx.clearRect(0, 0, width, height);
 
       const isDesktop = width > 768;
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      const scrollFactor = prefersReducedMotion ? 0 : Math.max(0, Math.min(1, scrollY / Math.max(360, height * 0.85)));
 
-      // Smoothly ramp cursor interaction intensity in/out
+      // Smoothly ramp cursor interaction intensity & 3D orbit angle
       const targetPtrStrength = pointer.active ? 1 : 0;
       pointer.strength += (targetPtrStrength - pointer.strength) * (1 - Math.exp(-dt * 10));
+      const targetOrbitY = pointer.active ? ((pointer.x / Math.max(1, width)) - 0.5) * 0.42 : 0;
+      const targetOrbitX = pointer.active ? ((pointer.y / Math.max(1, height)) - 0.5) * -0.32 : 0;
+      mouseOrbitY += (targetOrbitY - mouseOrbitY) * (1 - Math.exp(-dt * 6));
+      mouseOrbitX += (targetOrbitX - mouseOrbitX) * (1 - Math.exp(-dt * 6));
 
       // 1. Soft atmospheric Google / ChatGPT light mesh gradients (cleanly right-aligned so letters never clip)
       const baseR = isDesktop
@@ -253,9 +263,9 @@ function HeroAcousticHorizonCanvas() {
         : Math.max(62, Math.min(82, width * 0.185));
 
       const cx = isDesktop
-        ? Math.min(width - baseR - 36, Math.max(width * 0.785, width * 0.72 + baseR * 0.35)) + Math.sin(t * 0.26) * 5
+        ? Math.min(width - baseR - 36, Math.max(width * 0.785, width * 0.72 + baseR * 0.35)) + Math.sin(t * 0.26) * 5 + mouseOrbitY * 14
         : width * 0.5 + Math.sin(t * 0.26) * 4;
-      const cy = height * (isDesktop ? 0.47 : 0.705) + Math.cos(t * 0.22) * 5;
+      const cy = height * (isDesktop ? 0.47 : 0.705) + Math.cos(t * 0.22) * 5 - scrollFactor * 26 - mouseOrbitX * 12;
 
       const glowRadius = Math.max(width, height) * (isDesktop ? 0.38 : 0.48);
       const bloom1 = ctx.createRadialGradient(cx, cy, glowRadius * 0.06, cx, cy, glowRadius);
@@ -275,15 +285,15 @@ function HeroAcousticHorizonCanvas() {
       ctx.fillStyle = bloom2;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. SMOOTH FLUID RHYTHM (No heartbeat — silky harmonic breathing + outward-and-back flow)
+      // 2. SMOOTH FLUID RHYTHM + 3D Scroll Expansion Warp & Pointer Orbit
       const rhythm = 0.5 + 0.5 * Math.sin(t * 1.75);
       const subWave = 0.5 + 0.5 * Math.cos(t * 3.1 + 0.5);
-      const sphereR = baseR * (0.93 + rhythm * 0.11 + subWave * 0.03);
+      const sphereR = baseR * (0.93 + rhythm * 0.11 + subWave * 0.03 + scrollFactor * 0.22);
 
-      rotY += dt * 0.34;
-      const rotX = 0.24 + Math.sin(t * 0.48) * 0.16;
-      const cosY = Math.cos(rotY);
-      const sinY = Math.sin(rotY);
+      rotY += dt * (0.34 + scrollFactor * 1.15);
+      const rotX = 0.24 + Math.sin(t * 0.48) * 0.16 + mouseOrbitX + scrollFactor * 0.32;
+      const cosY = Math.cos(rotY + mouseOrbitY);
+      const sinY = Math.sin(rotY + mouseOrbitY);
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
       const fov = sphereR * 3.2;
@@ -1022,6 +1032,31 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   const [installFeedback, setInstallFeedback] = useState("");
   const [showBrowserInstallGuide, setShowBrowserInstallGuide] = useState(false);
   const [liveStatus, setLiveStatus] = useState({ model: "Connecting...", latencyMs: null, healthy: true, detail: "Checking active AI engine" });
+  const [landingTheme, setLandingTheme] = useState("light");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const savedTheme = localStorage.getItem("indica_landing_theme_v1");
+      if (savedTheme === "dark" || savedTheme === "light") {
+        setLandingTheme(savedTheme);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleLandingTheme = () => {
+    setLandingTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("indica_landing_theme_v1", next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const containerRef = useRef(null);
   const currentPrompt = SAMPLE_PROMPTS[selectedPromptIdx];
@@ -1191,13 +1226,21 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
       }
     });
 
-    // Coalesced 120 FPS live scroll scrub driving `--scroll-p` (-1..1) across active viewport elements
+    // Coalesced 120 FPS live scroll scrub driving `--scroll-p` (-1..1) & `--hero-scroll` (0..1)
     let rafId = 0;
+    const heroEl = containerRef.current?.querySelector?.(".editorial-hero-section");
     const updateLiveScrollProgress = () => {
       rafId = 0;
       const vh = window.innerHeight || 800;
       const centerVp = vh * 0.5;
       const normRange = vh * 0.65;
+
+      if (heroEl) {
+        const scrollTop = window.scrollY || window.pageYOffset || 0;
+        const heroP = Math.max(0, Math.min(1, scrollTop / Math.max(320, vh * 0.72)));
+        heroEl.style.setProperty("--hero-scroll", heroP.toFixed(3));
+        containerRef.current?.style.setProperty("--nav-scroll-blur", heroP.toFixed(3));
+      }
 
       for (const el of liveElements) {
         const rect = el.getBoundingClientRect();
@@ -1223,13 +1266,103 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
 
     updateLiveScrollProgress();
     window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleScroll, { passive: true });
+    window.addEventListener("resize", resizeAndScrollHandler, { passive: true });
+
+    // Pointer-driven 3D Tilt + Moving Specular Glare on Interactive Landing Cards
+    const supportsHover = window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
+    const tiltCards = supportsHover
+      ? Array.from(document.querySelectorAll(".editorial-worker-card, .editorial-pastel-card, .editorial-solution-card, .editorial-studio-card"))
+      : [];
+    const tiltCleanups = [];
+
+    for (const card of tiltCards) {
+      let cardRaf = 0;
+      let latestEvt = null;
+      const applyCardTilt = () => {
+        cardRaf = 0;
+        if (!latestEvt) return;
+        const rect = card.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const rx = Math.max(-1, Math.min(1, ((latestEvt.clientX - rect.left) / rect.width - 0.5) * 2));
+        const ry = Math.max(-1, Math.min(1, ((latestEvt.clientY - rect.top) / rect.height - 0.5) * 2));
+        const glareX = Math.max(0, Math.min(100, ((latestEvt.clientX - rect.left) / rect.width) * 100));
+        const glareY = Math.max(0, Math.min(100, ((latestEvt.clientY - rect.top) / rect.height) * 100));
+        card.style.setProperty("--mx", rx.toFixed(3));
+        card.style.setProperty("--my", ry.toFixed(3));
+        card.style.setProperty("--glare-x", `${glareX.toFixed(1)}%`);
+        card.style.setProperty("--glare-y", `${glareY.toFixed(1)}%`);
+        card.style.setProperty("--tilt-active", "1");
+      };
+      const onCardMove = (evt) => {
+        latestEvt = evt;
+        if (!cardRaf) cardRaf = requestAnimationFrame(applyCardTilt);
+      };
+      const onCardLeave = () => {
+        if (cardRaf) {
+          cancelAnimationFrame(cardRaf);
+          cardRaf = 0;
+        }
+        latestEvt = null;
+        card.style.setProperty("--mx", "0");
+        card.style.setProperty("--my", "0");
+        card.style.setProperty("--tilt-active", "0");
+      };
+      card.addEventListener("pointermove", onCardMove, { passive: true });
+      card.addEventListener("pointerleave", onCardLeave, { passive: true });
+      tiltCleanups.push(() => {
+        if (cardRaf) cancelAnimationFrame(cardRaf);
+        card.removeEventListener("pointermove", onCardMove);
+        card.removeEventListener("pointerleave", onCardLeave);
+      });
+    }
+
+    // Dynamic cursor rim-light tracking on the liquid-glass capsule navbar
+    const navBarEl = containerRef.current?.querySelector?.(".floating-capsule-nav");
+    if (navBarEl && supportsHover) {
+      let navRaf = 0;
+      let navEvt = null;
+      const updateNavRimLight = () => {
+        navRaf = 0;
+        if (!navEvt) return;
+        const r = navBarEl.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const xPct = Math.max(0, Math.min(100, ((navEvt.clientX - r.left) / r.width) * 100));
+        const yPct = Math.max(0, Math.min(100, ((navEvt.clientY - r.top) / r.height) * 100));
+        navBarEl.style.setProperty("--nav-glow-x", `${xPct.toFixed(1)}%`);
+        navBarEl.style.setProperty("--nav-glow-y", `${yPct.toFixed(1)}%`);
+        navBarEl.style.setProperty("--nav-glow-on", "1");
+      };
+      const onNavMove = (e) => {
+        navEvt = e;
+        if (!navRaf) navRaf = requestAnimationFrame(updateNavRimLight);
+      };
+      const onNavLeave = () => {
+        if (navRaf) {
+          cancelAnimationFrame(navRaf);
+          navRaf = 0;
+        }
+        navEvt = null;
+        navBarEl.style.setProperty("--nav-glow-on", "0");
+      };
+      navBarEl.addEventListener("pointermove", onNavMove, { passive: true });
+      navBarEl.addEventListener("pointerleave", onNavLeave, { passive: true });
+      tiltCleanups.push(() => {
+        if (navRaf) cancelAnimationFrame(navRaf);
+        navBarEl.removeEventListener("pointermove", onNavMove);
+        navBarEl.removeEventListener("pointerleave", onNavLeave);
+      });
+    }
+
+    function resizeAndScrollHandler() {
+      handleScroll();
+    }
 
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleScroll);
+      window.removeEventListener("resize", resizeAndScrollHandler);
       if (rafId) cancelAnimationFrame(rafId);
+      for (const cleanup of tiltCleanups) cleanup();
     };
   }, []);
 
@@ -1275,7 +1408,7 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
   };
 
   return (
-    <div className="editorial-page" ref={containerRef}>
+    <div className={`editorial-page ${landingTheme === "dark" ? "is-theme-dark" : ""}`} data-theme={landingTheme} ref={containerRef}>
       {/* SVG Gooey Filter for Navbar Hover Liquid Buttons */}
       <svg className="t-gooey-svg" xmlns="http://www.w3.org/2000/svg" version="1.1" aria-hidden="true">
         <defs>
@@ -1336,8 +1469,19 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
             ))}
           </nav>
 
-          {/* Right Actions: Live Model & Latency Badge + Filled Liquid CTA + Mobile Menu Button */}
+          {/* Right Actions: Theme Switch + Live Model & Latency Badge + Filled Liquid CTA + Mobile Menu Button */}
           <div className="capsule-nav-actions">
+            <button
+              type="button"
+              className="capsule-theme-toggle-btn"
+              onClick={toggleLandingTheme}
+              aria-label={landingTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              title={landingTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              <span className="capsule-theme-icon-wrap" aria-hidden="true">
+                {landingTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+              </span>
+            </button>
             <div className={`capsule-badge-chip is-live-status ${liveStatus.healthy ? "is-online" : "is-offline"}`} title={liveStatus.detail}>
               <span className="capsule-live-dot" aria-hidden="true" />
               <span>{liveStatus.model}</span>
@@ -1471,7 +1615,12 @@ export function IndicaLandingPage({ onLaunchApp, onLaunchLiveAssistant }) {
         <div className="editorial-container">
           <div className="editorial-metrics-grid">
             {METRICS_LIST.map((metric, i) => (
-              <div key={i} className={`editorial-metric-col scroll-reveal scroll-delay-${i + 1}`}>
+              <div
+                key={i}
+                className={`editorial-metric-col scroll-reveal sr-metric-3d scroll-delay-${i + 1}`}
+                data-live-scroll
+                style={{ "--metric-dir": i === 0 ? -1 : i === 1 ? -0.35 : i === 2 ? 0.35 : 1 }}
+              >
                 <div className="editorial-metric-val">{metric.value}</div>
                 <div className="editorial-metric-label">{metric.label}</div>
                 <div className="editorial-metric-sub">{metric.hint}</div>

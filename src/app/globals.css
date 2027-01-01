@@ -1622,12 +1622,21 @@ a {
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transform: translate3d(0, 0, 0);
+  transition:
+    background-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .chatgpt-context-item:hover {
   background: #f4f4f5;
   color: #09090b;
+  transform: translate3d(2px, 0, 0);
+}
+
+.chatgpt-context-item:active {
+  transform: translate3d(1px, 0, 0) scale(0.985);
 }
 
 .chatgpt-context-divider {
@@ -14685,8 +14694,19 @@ a {
   }
 
   .indica-live-floating-dock {
-    padding: 6px 14px;
-    gap: 12px;
+    max-width: calc(100vw - 16px);
+    padding: 6px clamp(8px, 3vw, 14px);
+    gap: clamp(6px, 2.2vw, 12px);
+  }
+
+  .indica-live-dock-btn {
+    width: clamp(36px, 9.5vw, 42px);
+    height: clamp(36px, 9.5vw, 42px);
+  }
+
+  .indica-live-dock-btn.mic-action {
+    width: clamp(42px, 11vw, 48px);
+    height: clamp(42px, 11vw, 48px);
   }
 
   .indica-live-media-dock {
@@ -15190,10 +15210,16 @@ input {
   --ed-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 }
 
-/* Base Editorial Page Wrapper */
+/* Base Editorial Page Wrapper + Smooth Light/Dark Theme Crossfade Transitions */
 .editorial-page {
-  background-color: var(--ed-paper);
-  color: var(--ed-obsidian);
+  --ed-surface: var(--ed-paper);
+  --ed-surface-alt: var(--ed-bone);
+  --ed-card-bg: #ffffff;
+  --ed-ink: var(--ed-obsidian);
+  --ed-muted-ink: #5a5f66;
+  --ed-border-hairline: rgba(10, 14, 18, 0.10);
+  background-color: var(--ed-surface);
+  color: var(--ed-ink);
   font-family: var(--ed-serif);
   line-height: 1.4;
   letter-spacing: -0.02em;
@@ -15202,6 +15228,123 @@ input {
   width: 100%;
   min-height: 100vh;
   -webkit-overflow-scrolling: touch;
+  transition:
+    background-color 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.editorial-page section,
+.editorial-page header,
+.editorial-page footer,
+.editorial-page .editorial-worker-card,
+.editorial-page .editorial-lang-card,
+.editorial-page .editorial-solution-card,
+.editorial-page .editorial-trust-card,
+.editorial-page .editorial-studio-card,
+.editorial-page .editorial-comparison-table-wrap,
+.editorial-page .desktop-app-ledger {
+  transition:
+    background-color 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.42s ease,
+    box-shadow 0.42s ease;
+}
+
+.editorial-page[data-theme="dark"] {
+  --ed-paper: #0a0e12;
+  --ed-obsidian: #f4f3ee;
+  --ed-bone: #11171c;
+  --ed-sandstone: #161d23;
+  --ed-stone: rgba(255, 255, 255, 0.12);
+  --ed-iron: rgba(255, 255, 255, 0.14);
+  --ed-smoke: #b6bdc4;
+  --ed-surface: #0a0e12;
+  --ed-surface-alt: #11171c;
+  --ed-card-bg: #131a20;
+  --ed-ink: #f4f3ee;
+  --ed-muted-ink: #a7b0b8;
+  --ed-border-hairline: rgba(255, 255, 255, 0.11);
+}
+
+.editorial-page[data-theme="dark"] .editorial-hero-section {
+  color: #f4f3ee;
+  background-color: #0a0e12;
+  background-image:
+    radial-gradient(ellipse 68% 54% at 80% 22%, rgba(211, 91, 55, 0.16) 0%, rgba(139, 92, 246, 0.08) 44%, transparent 72%),
+    radial-gradient(ellipse 64% 58% at 16% 66%, rgba(6, 182, 212, 0.14) 0%, rgba(11, 37, 42, 0.22) 46%, transparent 74%),
+    linear-gradient(180deg, #0a0e12 0%, #0e1419 58%, #11171c 100%);
+}
+
+.editorial-page[data-theme="dark"] .editorial-worker-card,
+.editorial-page[data-theme="dark"] .editorial-lang-card,
+.editorial-page[data-theme="dark"] .editorial-solution-card,
+.editorial-page[data-theme="dark"] .editorial-trust-card,
+.editorial-page[data-theme="dark"] .editorial-studio-card,
+.editorial-page[data-theme="dark"] .editorial-comparison-table-wrap,
+.editorial-page[data-theme="dark"] .desktop-app-ledger {
+  background-color: #131a20;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f4f3ee;
+}
+
+.editorial-page[data-theme="dark"] .editorial-workers-section,
+.editorial-page[data-theme="dark"] .editorial-languages-section,
+.editorial-page[data-theme="dark"] .editorial-pastels-section,
+.editorial-page[data-theme="dark"] .editorial-solutions-section,
+.editorial-page[data-theme="dark"] .editorial-comparison-section,
+.editorial-page[data-theme="dark"] .editorial-trust-section,
+.editorial-page[data-theme="dark"] .editorial-faq-section,
+.editorial-page[data-theme="dark"] .desktop-app-section,
+.editorial-page[data-theme="dark"] .editorial-metrics-band {
+  background-color: #0d1217;
+  color: #f4f3ee;
+}
+
+.editorial-page[data-theme="dark"] .editorial-pastel-card {
+  color: #0a0e12;
+}
+
+.editorial-page[data-theme="dark"] .hero-acoustic-pillar {
+  background: linear-gradient(
+    to top,
+    rgba(244, 243, 238, 0.42) 0%,
+    rgba(244, 243, 238, 0.24) 55%,
+    rgba(244, 243, 238, 0.04) 100%
+  );
+}
+
+.editorial-page[data-theme="dark"] .floating-capsule-nav {
+  background: rgba(16, 22, 28, calc(0.68 + var(--nav-scroll-blur, 0) * 0.14));
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f4f3ee;
+}
+
+.editorial-page[data-theme="dark"] .floating-capsule-nav .wordmark-main,
+.editorial-page[data-theme="dark"] .capsule-nav-link,
+.editorial-page[data-theme="dark"] .capsule-mobile-menu-btn {
+  color: #f4f3ee !important;
+}
+
+.editorial-page[data-theme="dark"] .capsule-badge-chip.is-live-status {
+  background: rgba(15, 118, 110, 0.22);
+  border-color: rgba(45, 212, 191, 0.35);
+  color: #e2e8f0;
+}
+
+.editorial-page[data-theme="dark"] .capsule-live-latency {
+  color: #5eead4;
+}
+
+.editorial-page[data-theme="dark"] .capsule-cta-btn,
+.editorial-page[data-theme="dark"] .editorial-pill-btn-black {
+  background: #f4f3ee;
+  color: #0a0e12;
+  border-color: #f4f3ee;
+}
+
+.editorial-page[data-theme="dark"] .editorial-pill-btn-outline-black {
+  color: #f4f3ee;
+  border-color: rgba(244, 243, 238, 0.45);
 }
 
 /* Keep the document as the sticky scroll container for the pinned journey section. */
@@ -15210,7 +15353,7 @@ input {
 }
 
 .editorial-container {
-  max-width: 1240px;
+  max-width: min(1320px, 92vw);
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -15218,7 +15361,7 @@ input {
 /* Typography Utility Hierarchy */
 .editorial-display-xl {
   font-family: var(--ed-serif);
-  font-size: clamp(34px, 7.5vw, 110px);
+  font-size: clamp(34px, 7.2vw, 108px);
   line-height: 0.96;
   letter-spacing: -0.045em;
   font-weight: 700;
@@ -15227,17 +15370,17 @@ input {
 .editorial-display {
   font-family: var(--ed-serif);
   font-size: clamp(38px, 6vw, 74px);
-  line-height: 1.0;
-  letter-spacing: -0.045em;
+  line-height: 1.02;
+  letter-spacing: -0.042em;
   font-weight: 700;
 }
 
 .editorial-heading-lg {
   font-family: var(--ed-serif);
-  font-size: clamp(30px, 4.5vw, 56px);
+  font-size: clamp(30px, 4.4vw, 54px);
   line-height: 1.08;
-  letter-spacing: -0.04em;
-  font-weight: 600;
+  letter-spacing: -0.038em;
+  font-weight: 650;
   text-wrap: balance;
 }
 
@@ -15325,14 +15468,15 @@ input {
 
 .floating-capsule-nav {
   pointer-events: auto;
+  position: relative;
   width: 100%;
   max-width: 1560px; /* Fully spacious wide command bar */
   height: 66px;
   border-radius: 9999px;
-  /* Ultra-luxurious Liquid Glass Effect */
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(36px) saturate(200%) contrast(104%);
-  -webkit-backdrop-filter: blur(36px) saturate(200%) contrast(104%);
+  /* Dynamic Liquid Glass Backdrop Blur reacting to scroll depth */
+  background: rgba(255, 255, 255, calc(0.66 + var(--nav-scroll-blur, 0) * 0.20));
+  backdrop-filter: blur(calc(26px + var(--nav-scroll-blur, 0) * 16px)) saturate(200%) contrast(104%);
+  -webkit-backdrop-filter: blur(calc(26px + var(--nav-scroll-blur, 0) * 16px)) saturate(200%) contrast(104%);
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow: 
     0 24px 54px -10px rgba(11, 37, 42, 0.16),
@@ -15348,7 +15492,55 @@ input {
   transform: translateZ(0);
   will-change: transform, box-shadow;
   backface-visibility: hidden;
-  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.35s ease, box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Responsive Cursor Border Rim Lighting across Capsule Nav */
+.floating-capsule-nav::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  opacity: var(--nav-glow-on, 0);
+  background: radial-gradient(
+    240px circle at var(--nav-glow-x, 50%) var(--nav-glow-y, 50%),
+    rgba(6, 182, 212, 0.65) 0%,
+    rgba(139, 92, 246, 0.45) 45%,
+    rgba(255, 255, 255, 0) 75%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 0.28s ease;
+}
+
+.capsule-theme-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(11, 37, 42, 0.14);
+  background: rgba(255, 255, 255, 0.72);
+  color: #0b252a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+.capsule-theme-toggle-btn:hover {
+  transform: scale(1.06) rotate(12deg);
+  background: #ffffff;
+}
+
+.editorial-page[data-theme="dark"] .capsule-theme-toggle-btn {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fef3c7;
 }
 
 .floating-capsule-nav:hover {
@@ -17435,6 +17627,13 @@ body:has(.simple-landing-wrapper) {
 .editorial-hero-content {
   position: relative;
   z-index: 3;
+  transform-origin: center top;
+  transform: perspective(1200px)
+    rotateX(calc(var(--hero-scroll, 0) * -8deg))
+    translate3d(0, calc(var(--hero-scroll, 0) * -36px), calc(var(--hero-scroll, 0) * -48px))
+    scale(calc(1 - var(--hero-scroll, 0) * 0.045));
+  opacity: calc(1 - var(--hero-scroll, 0) * 0.52);
+  will-change: transform, opacity;
 }
 
 .hero-title-aurora-glow {
@@ -17709,32 +17908,92 @@ body:has(.simple-landing-wrapper) {
 .scroll-delay-5 { transition-delay: 0.35s; }
 .scroll-delay-6 { transition-delay: 0.42s; }
 
-/* 1. Live Scroll Header Parallax Drift */
+/* 1. Live Scroll Header Parallax & 3D Pitch */
 .editorial-section-header.scroll-reveal {
-  transform: translate3d(0, 26px, 0) scale(0.985);
+  transform: perspective(1100px) rotateX(8deg) translate3d(0, 26px, 0) scale(0.98);
 }
 .editorial-section-header.scroll-reveal.revealed {
-  transform: translate3d(0, calc(var(--scroll-p, 0) * -10px), 0) scale(1);
+  transform: perspective(1100px) rotateX(calc(var(--scroll-p, 0) * -5deg)) translate3d(0, calc(var(--scroll-p, 0) * -10px), 0) scale(1);
 }
 
-/* 2. Digital Workers: Fan-Out Card Spread & Counter-Parallax Portraits */
+/* 2. Digital Workers: 3D Fan-Out Scroll Tilt & Counter-Parallax Portraits */
+.editorial-workers-grid,
+.editorial-grid-4,
+.editorial-lang-grid,
+.editorial-solutions-grid,
+.editorial-trust-grid {
+  perspective: 1200px;
+}
+
 .sr-fan.scroll-reveal {
-  transform: translate3d(calc(var(--fan-dir, 0) * 26px), 46px, 0) rotate(calc(var(--fan-dir, 0) * 2.2deg)) scale(0.94);
+  transform: perspective(1100px) rotateX(10deg) translate3d(calc(var(--fan-dir, 0) * 26px), 46px, -24px) rotate(calc(var(--fan-dir, 0) * 2.2deg)) scale(0.94);
 }
 .sr-fan.scroll-reveal.revealed {
-  transform: translate3d(0, calc(var(--scroll-p, 0) * var(--fan-depth, -8px)), 0) rotate(0deg) scale(1);
+  transform: perspective(1100px)
+    rotateX(calc(var(--scroll-p, 0) * 6deg))
+    rotateY(calc(var(--scroll-p, 0) * var(--fan-dir, 0) * -7.5deg))
+    translate3d(0, calc(var(--scroll-p, 0) * var(--fan-depth, -9px)), 0)
+    scale(1);
 }
 .editorial-worker-card {
+  position: relative;
+  transform-style: preserve-3d;
   transition:
-    transform 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
     opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.25s ease,
     box-shadow 0.35s ease;
 }
+.editorial-worker-card::after,
+.editorial-pastel-card::after,
+.editorial-solution-card::after,
+.editorial-studio-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: calc(var(--tilt-active, 0) * 0.85);
+  background: radial-gradient(
+    280px circle at var(--glare-x, 50%) var(--glare-y, 50%),
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0) 74%
+  );
+  transition: opacity 0.28s ease;
+  z-index: 4;
+}
+.editorial-worker-card,
+.editorial-pastel-card,
+.editorial-solution-card,
+.editorial-studio-card {
+  position: relative;
+  transform-style: preserve-3d;
+}
 .editorial-worker-card:hover {
-  transform: translate3d(0, -8px, 0) !important;
+  transform: perspective(1050px)
+    rotateX(calc(var(--my, 0) * -6.5deg))
+    rotateY(calc(var(--mx, 0) * 7.5deg))
+    translate3d(0, -10px, 18px) !important;
   border-color: #000000;
-  box-shadow: 0 22px 44px -15px rgba(0, 0, 0, 0.14) !important;
+  box-shadow: 0 26px 52px -15px rgba(0, 0, 0, 0.18) !important;
+}
+.editorial-pastel-card:hover,
+.editorial-solution-card:hover {
+  transform: perspective(1050px)
+    rotateX(calc(var(--my, 0) * -5.5deg))
+    rotateY(calc(var(--mx, 0) * 6.5deg))
+    translate3d(0, -7px, 14px) !important;
+  box-shadow: 0 22px 42px -14px rgba(10, 14, 18, 0.15) !important;
+}
+.editorial-studio-card:hover {
+  transform: perspective(1200px)
+    rotateX(calc(var(--my, 0) * -2.8deg))
+    rotateY(calc(var(--mx, 0) * 3.2deg))
+    translate3d(0, calc(var(--scroll-p, 0) * -12px), 12px) !important;
+}
+.editorial-worker-badge {
+  transform: translateZ(20px);
 }
 .editorial-worker-img {
   transform: translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1.06);
@@ -17744,49 +18003,57 @@ body:has(.simple-landing-wrapper) {
   transform: translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1.11);
 }
 
-/* 3. Scheduled Languages Matrix: Diagonal Kinetic Wave + Glyph Pop */
+/* 3. Scheduled Languages Matrix: 3D Layered Native Script Elevation + Hover Tilt */
+.sr-wave {
+  transform-style: preserve-3d;
+}
 .sr-wave.scroll-reveal {
-  transform: translate3d(calc(var(--wave-x, -18px)), 34px, 0) scale(0.91);
+  transform: perspective(900px) rotateX(12deg) translate3d(calc(var(--wave-x, -18px)), 34px, -16px) scale(0.91);
   transition-delay: var(--wave-delay, 0s);
 }
 .sr-wave.scroll-reveal.revealed {
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: perspective(900px) rotateX(calc(var(--scroll-p, 0) * 5.5deg)) translate3d(0, calc(var(--scroll-p, 0) * -4px), 0) scale(1);
+}
+.sr-wave:hover {
+  transform: perspective(900px) rotateX(3deg) rotateY(-3deg) translate3d(0, -6px, 12px) !important;
 }
 .sr-wave .lang-native-script {
   transition: transform 0.55s cubic-bezier(0.22, 1.28, 0.36, 1);
-  transform: translate3d(0, calc(var(--scroll-p, 0) * -5px), 0);
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -5px), 16px);
 }
 .sr-wave:hover .lang-native-script {
-  transform: translate3d(0, -4px, 0) scale(1.04);
+  transform: translate3d(0, -5px, 28px) scale(1.06);
 }
 
-/* 4. Capabilities Bento: Opposing Spring Split Doors */
+/* 4. Capabilities Bento: Opposing 3D Split Book-Fold Doors */
 .sr-door-left.scroll-reveal {
-  transform: translate3d(-44px, 22px, 0) rotate(-1.2deg) scale(0.96);
+  transform: perspective(1150px) rotateY(-12deg) rotateX(8deg) translate3d(-44px, 22px, -20px) scale(0.96);
   transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 .sr-door-right.scroll-reveal {
-  transform: translate3d(44px, 22px, 0) rotate(1.2deg) scale(0.96);
+  transform: perspective(1150px) rotateY(12deg) rotateX(8deg) translate3d(44px, 22px, -20px) scale(0.96);
   transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
 }
-.sr-door-left.scroll-reveal.revealed,
+.sr-door-left.scroll-reveal.revealed {
+  transform: perspective(1150px) rotateY(calc(var(--scroll-p, 0) * -4.5deg)) rotateX(calc(var(--scroll-p, 0) * 4.5deg)) translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) scale(1);
+}
 .sr-door-right.scroll-reveal.revealed {
-  transform: translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) rotate(0deg) scale(1);
+  transform: perspective(1150px) rotateY(calc(var(--scroll-p, 0) * 4.5deg)) rotateX(calc(var(--scroll-p, 0) * 4.5deg)) translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) scale(1);
 }
 
-/* 5. Enterprise Solutions: 3D Perspective Flip-Rise Cascade */
+/* 5. Enterprise Solutions: Continuous 3D Perspective Tilt Cascade */
 .sr-tilt-rise.scroll-reveal {
-  transform: perspective(920px) rotateX(14deg) translate3d(0, 42px, 0) scale(0.95);
+  transform: perspective(960px) rotateX(15deg) translate3d(0, 42px, -20px) scale(0.95);
   transform-origin: center bottom;
 }
 .sr-tilt-rise.scroll-reveal.revealed {
-  transform: perspective(920px) rotateX(0deg) translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) scale(1);
+  transform: perspective(960px) rotateX(calc(var(--scroll-p, 0) * 7deg)) translate3d(0, calc(var(--scroll-p, 0) * -7px), 0) scale(1);
 }
 
 /* 6. Deep Teal Narrative Band: Editorial Curtain Reveal + Live Marquee Glide */
 .sr-curtain.scroll-reveal {
   clip-path: inset(0 0 100% 0);
-  transform: translate3d(0, 24px, 0);
+  transform: perspective(1000px) rotateX(6deg) translate3d(0, 24px, 0);
   transition:
     opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
@@ -17794,7 +18061,7 @@ body:has(.simple-landing-wrapper) {
 }
 .sr-curtain.scroll-reveal.revealed {
   clip-path: inset(0 0 0% 0);
-  transform: translate3d(0, calc(var(--scroll-p, 0) * -10px), 0);
+  transform: perspective(1000px) rotateX(calc(var(--scroll-p, 0) * -4deg)) translate3d(0, calc(var(--scroll-p, 0) * -10px), 0);
 }
 .sr-zoom-pop.scroll-reveal {
   transform: translate3d(0, 22px, 0) scale(0.86);
@@ -17804,14 +18071,14 @@ body:has(.simple-landing-wrapper) {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
-/* 7. Benchmark Comparison Table: Shell Wipe + Row-by-Row Domino Cascade */
+/* 7. Benchmark Comparison Table: 3D Slab Wipe + Row-by-Row Domino Cascade */
 .sr-table-wipe.scroll-reveal {
   clip-path: inset(0 0 28% 0 round 20px);
-  transform: translate3d(0, 28px, 0) scale(0.975);
+  transform: perspective(1200px) rotateX(8deg) translate3d(0, 28px, -18px) scale(0.975);
 }
 .sr-table-wipe.scroll-reveal.revealed {
   clip-path: inset(0 0 0% 0 round 20px);
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: perspective(1200px) rotateX(calc(var(--scroll-p, 0) * 4.5deg)) translate3d(0, calc(var(--scroll-p, 0) * -8px), 0) scale(1);
 }
 .sr-table-wipe .comparison-table tbody tr {
   opacity: 0;
@@ -17827,12 +18094,12 @@ body:has(.simple-landing-wrapper) {
   transform: translate3d(0, 0, 0);
 }
 
-/* 8. Acoustic Studio Console: Floating Levitation */
+/* 8. Acoustic Studio Console: Floating 3D Levitation */
 .sr-console-lift.scroll-reveal {
-  transform: perspective(1000px) rotateX(6deg) translate3d(0, 44px, 0) scale(0.93);
+  transform: perspective(1100px) rotateX(9deg) translate3d(0, 44px, -22px) scale(0.93);
 }
 .sr-console-lift.scroll-reveal.revealed {
-  transform: perspective(1000px) rotateX(0deg) translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1);
+  transform: perspective(1100px) rotateX(calc(var(--scroll-p, 0) * 5.5deg)) translate3d(0, calc(var(--scroll-p, 0) * -12px), 0) scale(1);
 }
 .sr-console-lift .editorial-prompt-pill {
   opacity: 0;
@@ -17849,12 +18116,12 @@ body:has(.simple-landing-wrapper) {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
-/* 9. Data Sovereignty Trust Pillars: Alternating Offset + Icon Spin Settle */
+/* 9. Data Sovereignty Trust Pillars: Alternating 3D Offset + Icon Spin Settle */
 .sr-trust-pillar.scroll-reveal {
-  transform: translate3d(0, calc(28px + var(--pillar-offset, 12px)), 0) scale(0.95);
+  transform: perspective(1000px) rotateX(10deg) translate3d(0, calc(28px + var(--pillar-offset, 12px)), -14px) scale(0.95);
 }
 .sr-trust-pillar.scroll-reveal.revealed {
-  transform: translate3d(0, calc(var(--scroll-p, 0) * var(--pillar-parallax, -6px)), 0) scale(1);
+  transform: perspective(1000px) rotateX(calc(var(--scroll-p, 0) * 5deg)) translate3d(0, calc(var(--scroll-p, 0) * var(--pillar-parallax, -6px)), 0) scale(1);
 }
 .sr-trust-pillar .trust-icon-box {
   transform: rotate(-14deg) scale(0.82);
@@ -17865,10 +18132,10 @@ body:has(.simple-landing-wrapper) {
   transform: rotate(0deg) scale(1);
 }
 
-/* 10. Developer API Code Terminal: Curtain Unfurl */
+/* 10. Developer API Code Terminal: 3D Curtain Unfurl */
 .sr-terminal-unfurl.scroll-reveal {
   clip-path: inset(10% 4% 10% 4% round 20px);
-  transform: translate3d(0, 36px, 0) scale(0.95);
+  transform: perspective(1150px) rotateX(9deg) translate3d(0, 36px, -20px) scale(0.95);
   transition:
     opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.88s cubic-bezier(0.16, 1, 0.3, 1),
@@ -17876,7 +18143,14 @@ body:has(.simple-landing-wrapper) {
 }
 .sr-terminal-unfurl.scroll-reveal.revealed {
   clip-path: inset(0% 0% 0% 0% round 20px);
-  transform: translate3d(0, calc(var(--scroll-p, 0) * -9px), 0) scale(1);
+  transform: perspective(1150px) rotateX(calc(var(--scroll-p, 0) * 5deg)) translate3d(0, calc(var(--scroll-p, 0) * -9px), 0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editorial-hero-content {
+    transform: none !important;
+    opacity: 1 !important;
+  }
 }
 
 /* 11. FAQ Accordion: Alternating Left-Right Drawer Glides */
@@ -17891,12 +18165,32 @@ body:has(.simple-landing-wrapper) {
   transform: translate3d(0, 0, 0);
 }
 
-/* 12. Rounded Footer Card: Folio Rise + Column Stagger */
+/* 0. Isometric 3D Metrics Band Cascade */
+.editorial-metrics-grid {
+  perspective: 1150px;
+}
+.sr-metric-3d.scroll-reveal {
+  transform: perspective(1000px) rotateX(16deg) rotateY(calc(var(--metric-dir, 0) * -8deg)) translate3d(0, 32px, -24px) scale(0.94);
+  transform-style: preserve-3d;
+}
+.sr-metric-3d.scroll-reveal.revealed {
+  transform: perspective(1000px) rotateX(calc(var(--scroll-p, 0) * 5deg)) rotateY(calc(var(--scroll-p, 0) * var(--metric-dir, 0) * -4deg)) translate3d(0, calc(var(--scroll-p, 0) * -6px), 0) scale(1);
+}
+.sr-metric-3d .editorial-metric-val {
+  transform: translateZ(16px);
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sr-metric-3d:hover .editorial-metric-val {
+  transform: translate3d(0, -2px, 28px) scale(1.04);
+}
+
+/* 12. Rounded Footer Card: 3D Hinged Magazine Folio Unfold + Column Stagger */
 .sr-footer-folio.scroll-reveal {
-  transform: translate3d(0, 38px, 0) scale(0.975);
+  transform-origin: center bottom;
+  transform: perspective(1300px) rotateX(8deg) translate3d(0, 42px, -20px) scale(0.975);
 }
 .sr-footer-folio.scroll-reveal.revealed {
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: perspective(1300px) rotateX(0deg) translate3d(0, 0, 0) scale(1);
 }
 .sr-footer-folio .editorial-footer-grid > div {
   opacity: 0;
@@ -18967,7 +19261,36 @@ body:has(.simple-landing-wrapper) {
   margin: 0;
 }
 
-/* Responsive Breakpoints for New Sections */
+/* Responsive Breakpoints for Laptops, External Monitors & Tablet Screens */
+@media (min-width: 1440px) {
+  .editorial-container {
+    max-width: 1360px;
+  }
+}
+
+@media (min-width: 1025px) and (max-width: 1200px) {
+  .editorial-workers-grid,
+  .editorial-pipeline-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+  }
+  .editorial-lang-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.editorial-workers-section,
+.editorial-languages-section,
+.editorial-pastels-section,
+.editorial-solutions-section,
+.editorial-comparison-section,
+.editorial-trust-section,
+.editorial-developer-section,
+.editorial-architecture-section {
+  padding-top: clamp(64px, 7vw, 96px);
+  padding-bottom: clamp(64px, 7vw, 96px);
+}
+
 @media (max-width: 1024px) {
   .editorial-pipeline-grid {
     grid-template-columns: repeat(2, 1fr);
