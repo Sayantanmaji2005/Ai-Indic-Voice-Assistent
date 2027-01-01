@@ -398,9 +398,132 @@ export function buildYouTubeEmbedUrl(videoId, { autoplay = true } = {}) {
   return `https://www.youtube.com/embed/${cleanId}?${params.toString()}`;
 }
 
-export function detectBrowserActionIntent(rawText = "") {
+const WIDGET_CLOSE_VERB_RX = /\b(?:close|band|bandh|bnd|off|shut|hide|remove|dismiss|gayab|hata|hatao|bhagao|khatam|stop|clear|chhod|chhodo|nikal|nikalo)\b|(?:बंद|गायब|हटाओ|रोको|खत्म|छोड़ो|হটাও|বন্ধ|গায়েব|সরাও|থামাও)/i;
+const WIDGET_PAUSE_VERB_RX = /\b(?:pause|rok\s+do|roko|tham|thama|thamao)\b|(?:पॉज|रोको|থামাও)/i;
+const WIDGET_RESUME_VERB_RX = /\b(?:resume|unpause|continue|phir\s+se\s+chalao|dobara\s+chalao|play\s+again)\b|(?:फिर\s+से\s+चलाओ|आगे\s+बढ़ाओ)/i;
+const WIDGET_MUTE_VERB_RX = /\b(?:mute|awaaz\s+band|awaz\s+band|sound\s+off|volume\s+off)\b|(?:म्यूट|आवाज़\s+बंद)/i;
+const WIDGET_UNMUTE_VERB_RX = /\b(?:unmute|awaaz\s+chalu|awaz\s+khol|sound\s+on|volume\s+on)\b|(?:अनम्यूट|आवाज़\s+चालू)/i;
+const WIDGET_NEXT_VERB_RX = /\b(?:next\s+(?:song|track|video)|agla\s+(?:gaana|gana|song|video)|dusra\s+(?:gaana|gana|song|video)|change\s+(?:song|track|video)|skip\s+(?:song|track|video))\b|(?:अगला\s+(?:गाना|वीडियो)|दूसरा\s+(?:गाना|वीडियो))/i;
+const WIDGET_MIN_VERB_RX = /\b(?:minimize|minimise|chhota\s+kar|chota\s+kar|collapse|shrink)\b|(?:छोटा\s+करो|मिनिमाइज)/i;
+const WIDGET_MAX_VERB_RX = /\b(?:expand|maximize|maximise|bada\s+kar|bda\s+kar|full\s*size)\b|(?:बड़ा\s+करो)/i;
+
+const WIDGET_TARGET_MEDIA_RX = /\b(?:youtube|yt|spotify|jiosaavn|gaana|player|video|music|gaana|gana|song|media|widget|widgets|embed|iframe)\b|(?:यूट्यूब|स्पॉटिफाई|प्लेयर|गाना|वीडियो|म्यूजिक|विजेट|ইউটিউব|স্পটিফাই|প্লেয়ার|গান|ভিডিও)/i;
+const WIDGET_TARGET_CAMERA_RX = /\b(?:camera|cam|webcam|front\s+cam|back\s+cam|video\s+cam)\b|(?:कैमरा|ক্যামেরা)/i;
+const WIDGET_TARGET_SCREEN_RX = /\b(?:screen\s*share|screenshare|screen)\b|(?:स्क्रीन|স্ক্রিন)/i;
+const WIDGET_TARGET_POPUP_RX = /\b(?:popup|popups|pop-up|card|cards)\b|(?:पॉपअप|कार्ड)/i;
+const WIDGET_TARGET_SPLIT_RX = /\b(?:chat\s*box|transcript|side\s*panel|center\s+view|split)\b|(?:चैट\s*बॉक्स|ट्रांसक्रिप्ट)/i;
+const WIDGET_TARGET_ALL_RX = /\b(?:all\s+widgets|sab\s+widget|sabhi\s+widget|sara\s+widget|sab\s+band|everything|sobkichu)\b|(?:सब\s+(?:विजेट|बंद)|सभी\s+विजेट|সব\s+(?:বন্ধ|কিছু))/i;
+const STILL_OPEN_COMPLAINT_RX = /\b(?:abhi\s+tak|still|not\s+closed|nahi\s+hua|nhi\s+hua|gayab\s+nahi|band\s+nahi|close\s+it|band\s+karo|band\s+kar\s+do|hata\s+do|hatao)\b|(?:अभी\s+तक|नहीं\s+हुआ|गायब\s+नहीं|बंद\s+नहीं|बंद\s+कर\s+दो)/i;
+
+export function detectWidgetControlIntent(rawText = "", widgetContext = {}) {
   const clean = String(rawText || "").trim();
   if (!clean) return null;
+
+  // Never hijack meta questions or full call hangup phrases unless a widget/media noun is named
+  if (/\b(?:what\s+does|meaning\s+of|how\s+to\s+close)\b/i.test(clean)) return null;
+  const hasExplicitCallWord = /\b(?:call|phone\s+call|live\s+call)\b|(?:कॉल|কল)/i.test(clean);
+
+  const hasClose = WIDGET_CLOSE_VERB_RX.test(clean);
+  const hasPause = WIDGET_PAUSE_VERB_RX.test(clean);
+  const hasResume = WIDGET_RESUME_VERB_RX.test(clean);
+  const hasMute = WIDGET_MUTE_VERB_RX.test(clean);
+  const hasUnmute = WIDGET_UNMUTE_VERB_RX.test(clean);
+  const hasNext = WIDGET_NEXT_VERB_RX.test(clean);
+  const hasMin = WIDGET_MIN_VERB_RX.test(clean);
+  const hasMax = WIDGET_MAX_VERB_RX.test(clean);
+
+  if (!(hasClose || hasPause || hasResume || hasMute || hasUnmute || hasNext || hasMin || hasMax)) {
+    return null;
+  }
+
+  let target = "";
+  if (WIDGET_TARGET_ALL_RX.test(clean)) {
+    target = "all";
+  } else if (WIDGET_TARGET_CAMERA_RX.test(clean)) {
+    target = "camera";
+  } else if (WIDGET_TARGET_SCREEN_RX.test(clean)) {
+    target = "screen";
+  } else if (WIDGET_TARGET_POPUP_RX.test(clean)) {
+    target = "popups";
+  } else if (WIDGET_TARGET_SPLIT_RX.test(clean)) {
+    target = "split_stage";
+  } else if (WIDGET_TARGET_MEDIA_RX.test(clean)) {
+    target = "media";
+  }
+
+  if (hasExplicitCallWord && !target) {
+    return null;
+  }
+
+  const hasAnyActiveWidget = Boolean(
+    widgetContext?.hasActiveMedia ||
+      widgetContext?.hasPopups ||
+      widgetContext?.hasScreen ||
+      widgetContext?.hasSplitStage ||
+      widgetContext?.hasCamera
+  );
+
+  if (!target) {
+    // Allow unmute/mute of user's own mic vs active media widget safely: only map generic pause/resume/next/close when an overlay widget is active OR user explicitly complains ("abhi tak band nahi hua")
+    const isFollowUpClose = hasClose && STILL_OPEN_COMPLAINT_RX.test(clean);
+    if (!hasAnyActiveWidget && !isFollowUpClose) {
+      return null;
+    }
+    if (widgetContext?.hasActiveMedia || isFollowUpClose) {
+      target = "media";
+    } else if (widgetContext?.hasPopups) {
+      target = "popups";
+    } else if (widgetContext?.hasScreen) {
+      target = "screen";
+    } else if (widgetContext?.hasSplitStage) {
+      target = "split_stage";
+    } else {
+      return null;
+    }
+  }
+
+  // Decide action priority (mute/unmute before close since "awaaz band" ends in "band")
+  let action = "close";
+  if (hasUnmute && target === "media") action = "unmute";
+  else if (hasMute && target === "media") action = "mute";
+  else if (hasNext) {
+    action = "next";
+    target = "media";
+  } else if (hasMin) action = "minimize";
+  else if (hasMax) action = "expand";
+  else if (hasResume && !hasClose) action = "resume";
+  else if (hasPause && !hasClose) action = "pause";
+  else action = "close";
+
+  const targetLabels = {
+    media: widgetContext?.mediaSiteName || "Media Player",
+    camera: "Camera Vision",
+    screen: "Screen Share",
+    popups: "Topic Popups",
+    split_stage: "Chat Panel",
+    all: "All Floating Widgets",
+  };
+
+  return {
+    type: "control_widget",
+    action,
+    target,
+    siteKey: target,
+    siteName: targetLabels[target] || "Widget",
+    title: `${action.charAt(0).toUpperCase() + action.slice(1)} ${targetLabels[target] || "Widget"}`,
+  };
+}
+
+export function detectBrowserActionIntent(rawText = "", widgetContext = {}) {
+  const clean = String(rawText || "").trim();
+  if (!clean) return null;
+
+  // Always check widget/player close & playback controls BEFORE open/play so
+  // "youtube band kar do" or "abhi tak band nahi hua" closes instead of playing songs named "Stop"/"Close"!
+  const controlAction = detectWidgetControlIntent(clean, widgetContext);
+  if (controlAction) {
+    return controlAction;
+  }
 
   const hasOpen = OPEN_VERB_RX.test(clean);
   const hasPlay = PLAY_VERB_RX.test(clean);
@@ -485,6 +608,50 @@ export function normalizeBrainBrowserAction(rawAction) {
   const target = String(rawAction.target || rawAction.site || "").trim();
   const query = String(rawAction.query || "").trim().slice(0, 140);
   if (!rawType && !target) return null;
+
+  if (rawType === "control_widget" || rawType === "close_widget" || rawType === "widget_control") {
+    const rawOp = String(rawAction.action || (rawType === "close_widget" ? "close" : "") || "close")
+      .toLowerCase()
+      .trim();
+    const validOps = new Set(["close", "pause", "resume", "mute", "unmute", "next", "minimize", "expand"]);
+    const op = validOps.has(rawOp) ? rawOp : "close";
+
+    let normTarget = String(rawAction.target || rawAction.widget || "media").toLowerCase().trim();
+    if (/youtube|yt|spotify|music|player|video|media|widget/.test(normTarget) && !/camera|screen|popup|split|all/.test(normTarget)) {
+      normTarget = "media";
+    } else if (/camera|cam/.test(normTarget)) {
+      normTarget = "camera";
+    } else if (/screen/.test(normTarget)) {
+      normTarget = "screen";
+    } else if (/popup|card/.test(normTarget)) {
+      normTarget = "popups";
+    } else if (/split|chat|transcript/.test(normTarget)) {
+      normTarget = "split_stage";
+    } else if (/all|everything|sab/.test(normTarget)) {
+      normTarget = "all";
+    } else if (!["media", "camera", "screen", "popups", "split_stage", "all"].includes(normTarget)) {
+      normTarget = "media";
+    }
+
+    return {
+      type: "control_widget",
+      action: op,
+      target: normTarget,
+      siteKey: normTarget,
+      siteName:
+        normTarget === "camera"
+          ? "Camera Vision"
+          : normTarget === "screen"
+          ? "Screen Share"
+          : normTarget === "popups"
+          ? "Topic Popups"
+          : normTarget === "split_stage"
+          ? "Chat Panel"
+          : normTarget === "all"
+          ? "All Widgets"
+          : "Media Player",
+    };
+  }
 
   const siteMatch = findSiteEntry(target) || findSiteEntry(rawType);
   if (
@@ -848,6 +1015,9 @@ async function resolveSocialOrWebUrlViaNetwork(action) {
 
 export async function resolveMediaActionDetails(action) {
   if (!action) return null;
+  if (action.type === "control_widget") {
+    return { ...action };
+  }
   const resolved = { ...action };
 
   if (action.type === "youtube_play") {

@@ -498,6 +498,7 @@ export function buildLiveBrainSystemPrompt({
     cameraWellnessSignal = null,
     linkedContext = null,
     detectedBrowserAction = null,
+    activeWidgets = null,
     heartState = null,
     proactiveSilenceCheckIn = false,
     proactiveAttempt = 1,
@@ -638,12 +639,30 @@ ${vocalSummary ? `- Vocal acoustic signal from mic: ${vocalSummary}${vocalToneSi
 - Set "is_new_topic": false ONLY if this turn is a direct follow-up on "${activeMainTopic}" or a brief acknowledgment/farewell.`
         : "";
 
+    const activeWidgetList = [];
+    if (activeWidgets?.hasActiveMedia) {
+        activeWidgetList.push(`Media Player (${activeWidgets.mediaSiteName || "YouTube"}: "${activeWidgets.mediaTitle || "Playing"}") -> target="media"`);
+    }
+    if (activeWidgets?.hasCamera) activeWidgetList.push(`Live Camera Vision -> target="camera"`);
+    if (activeWidgets?.hasScreen) activeWidgetList.push(`Live Screen Share -> target="screen"`);
+    if (activeWidgets?.hasPopups) activeWidgetList.push(`Floating Topic Popups -> target="popups"`);
+    if (activeWidgets?.hasSplitStage) activeWidgetList.push(`Split Chat Panel -> target="split_stage"`);
+
+    const activeWidgetsSummary = activeWidgetList.length > 0
+        ? `\nCURRENTLY OPEN FLOATING WIDGETS ON SCREEN:\n${activeWidgetList.map((w) => `- ${w}`).join("\n")}`
+        : "";
+
     const browserActionDirective = detectedBrowserAction
-        ? `\nBROWSER / MEDIA ACTION BEING EXECUTED RIGHT NOW:
+        ? detectedBrowserAction.type === "control_widget"
+            ? `\nWIDGET CONTROL ACTION EXECUTING RIGHT NOW:
+- Command: "${detectedBrowserAction.action}" on widget target "${detectedBrowserAction.target}" (${detectedBrowserAction.siteName}).
+- Keep "reply" short, warm, and crisp (1 sentence confirming it is done right now — e.g. closed/paused/muted/hidden).`
+            : `\nBROWSER / MEDIA ACTION BEING EXECUTED RIGHT NOW:
 - Action: "${detectedBrowserAction.type}" on "${detectedBrowserAction.siteName}"${detectedBrowserAction.query ? ` (query: "${detectedBrowserAction.query}")` : ""}.
 - Keep "reply" short, upbeat, and natural (1-2 sentences confirming you're opening/playing it right now while staying on the call with them!).`
-        : `\nBROWSER, SOCIAL MEDIA & MEDIA LAUNCH CAPABILITY:
-- If the user asks you to open ANY website, social media platform, app, or profile/page (e.g., Instagram, Facebook, X/Twitter, Threads, Reddit, LinkedIn, Snapchat, Pinterest, Quora, Twitch, WhatsApp, Telegram, Discord, YouTube, YouTube Music, Spotify, JioSaavn, Wikipedia, GitHub, Gmail, Google Drive, Maps, Amazon, Flipkart, Netflix, Hotstar, ChatGPT, Perplexity, or any ".com"/".in"/".org" site) OR play music/video on YouTube, YouTube Music, or Spotify, include "browser_action": { "type": "open_site" | "youtube_play" | "spotify_play", "target": "<site or domain>", "query": "<optional song, person, topic, or search query>" } in your JSON.`;
+        : `\nBROWSER, SOCIAL MEDIA & WIDGET CONTROL CAPABILITY:${activeWidgetsSummary}
+- OPEN / PLAY: If the user asks you to open ANY website, social media platform, app, or profile/page OR play music/video on YouTube/YouTube Music/Spotify, set "browser_action": { "type": "open_site" | "youtube_play" | "spotify_play", "target": "<site or domain>", "query": "<optional song, person, topic, or search query>" }.
+- CLOSE / CONTROL OPEN WIDGETS: Whenever the user asks to close, hide, remove, stop, pause, resume, mute, unmute, skip/next, minimize, or expand an open widget (YouTube player, Spotify player, Camera, Screen Share, Popups, Chat Panel, or "all widgets"), NEVER search or play a song on YouTube! Set "browser_action": { "type": "control_widget", "action": "close" | "pause" | "resume" | "mute" | "unmute" | "next" | "minimize" | "expand", "target": "media" | "camera" | "screen" | "popups" | "split_stage" | "all" } in your JSON.`;
 
     const livingHeartBlock = heartState
         ? `\nINDICA'S PURE LIVING HEART (WHAT YOUR OWN HEART GENUINELY FEELS RIGHT NOW):

@@ -564,6 +564,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         proactiveSilenceCheckIn = false,
         proactiveAttempt = 1,
         sideActivityObserved = false,
+        activeWidgets = null,
     } = body;
 
     const isProactiveSilence = Boolean(proactiveSilenceCheckIn);
@@ -670,7 +671,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     const hasCameraVision = Boolean(cameraImage);
     const hasScreenShare = Boolean(screenImage);
     const hasAnyVisual = hasCameraVision || hasScreenShare;
-    const detectedAction = isProactiveSilence ? null : detectBrowserActionIntent(cleanMsg);
+    const detectedAction = isProactiveSilence ? null : detectBrowserActionIntent(cleanMsg, activeWidgets || {});
     const isSideConversation = !isProactiveSilence && !detectedAction && Array.isArray(history) && history.length > 0 && detectSideConversationSignals(cleanMsg);
     const isCasual = isProactiveSilence ? false : (CASUAL_OR_IDENTITY_QUERY.test(cleanMsg) || isSideConversation);
     const isLinkRequest = !isProactiveSilence && !detectedAction && !isSideConversation && (LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg));
@@ -687,7 +688,9 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         recordStep(
             "action",
             "running",
-            detectedAction.type === "youtube_play"
+            detectedAction.type === "control_widget"
+                ? `${detectedAction.action === "close" ? "Closing" : "Updating"} ${detectedAction.siteName || "widget"}...`
+                : detectedAction.type === "youtube_play"
                 ? `Preparing YouTube: ${detectedAction.query || "Music"}`
                 : detectedAction.type === "spotify_play"
                 ? `Preparing Spotify: ${detectedAction.query || "Music"}`
@@ -874,6 +877,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         cameraWellnessSignal,
         linkedContext,
         detectedBrowserAction: detectedAction,
+        activeWidgets,
     });
 
     const brainUserTurnMsg = isProactiveSilence
@@ -1052,6 +1056,19 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     if (!replyText) {
         if (endCall) {
             replyText = getFarewellFallback(resolvedLang);
+        } else if (resolvedBrowserAction?.type === "control_widget") {
+            const closedOrStopped = resolvedBrowserAction.action === "close";
+            replyText = resolvedLang === "bn"
+                ? (closedOrStopped ? "হয়ে গেছে, বন্ধ করে দিয়েছি!" : "করে দিয়েছি!")
+                : resolvedLang === "hi"
+                ? (closedOrStopped ? "लो, बंद कर दिया!" : "कर दिया!")
+                : (closedOrStopped ? "Done, closed it right away." : "Done!");
+        } else if (!isFirstTurn) {
+            replyText = resolvedLang === "bn"
+                ? "হ্যাঁ, বলো না... শুনছি।"
+                : resolvedLang === "hi"
+                ? "हाँ बोलो, मैं सुन रही हूँ।"
+                : "I'm right here, tell me.";
         } else {
             replyText = agent.greeting;
         }

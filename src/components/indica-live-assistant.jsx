@@ -43,6 +43,20 @@ function buildClientSafeYouTubeEmbedUrl(rawEmbedUrl = "") {
     }
 }
 
+function dispatchYouTubeIframeCommand(iframeEl, activePlayer, func, args = []) {
+    const win = iframeEl?.contentWindow;
+    if (!win || !activePlayer?.embedActive || !isYouTubeEmbedUrl(activePlayer?.embedUrl)) return false;
+    try {
+        win.postMessage(
+            JSON.stringify({ event: "command", func, args }),
+            "https://www.youtube.com"
+        );
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 const PCM_WORKLET_CODE = `
 class IndicaPcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -1385,6 +1399,8 @@ export function IndicaLiveAssistant({
     const [isSplitStageActive, setIsSplitStageActive] = useState(Boolean(initialSnap?.isSplitStageActive));
     const [mainStageTopic, setMainStageTopic] = useState(initialSnap?.mainStageTopic || "");
     const [topicPopups, setTopicPopups] = useState([]);
+    const topicPopupsRef = useRef([]);
+    topicPopupsRef.current = topicPopups;
     const isSplitStageRef = useRef(Boolean(initialSnap?.isSplitStageActive));
     const mainStageTopicRef = useRef(initialSnap?.mainStageTopic || "");
     const popupZCounterRef = useRef(1);
@@ -2016,8 +2032,93 @@ export function IndicaLiveAssistant({
         return () => window.removeEventListener("focus", onFocus);
     }, [isOpen, isClosing, checkPcCompanionHealth]);
 
+    const handleMediaNextTrackRef = useRef(null);
+
     const executeBrowserAction = useCallback(async (action) => {
-        if (!action || typeof action !== "object" || !action.url) return;
+        if (!action || typeof action !== "object") return;
+
+        if (action.type === "control_widget") {
+            const op = String(action.action || "close").toLowerCase().trim();
+            const target = String(action.target || "media").toLowerCase().trim();
+            const currentMedia = activeMediaPlayerRef.current;
+
+            if (target === "media" || target === "all") {
+                if (op === "close") {
+                    dispatchYouTubeIframeCommand(mediaIframeRef.current, currentMedia, "stopVideo");
+                    dispatchYouTubeIframeCommand(mediaIframeRef.current, currentMedia, "pauseVideo");
+                    youtubePausedForSpeechRef.current = false;
+                    setMediaPaused(false);
+                    setMediaMuted(false);
+                    activeMediaPlayerRef.current = null;
+                    setActiveMediaPlayer(null);
+                    setMediaPlayerPos(null);
+                } else if (op === "pause") {
+                    youtubePausedForSpeechRef.current = false;
+                    dispatchYouTubeIframeCommand(mediaIframeRef.current, currentMedia, "pauseVideo");
+                    setMediaPaused(true);
+                } else if (op === "resume") {
+                    youtubePausedForSpeechRef.current = false;
+                    dispatchYouTubeIframeCommand(mediaIframeRef.current, currentMedia, "playVideo");
+                    setMediaPaused(false);
+                } else if (op === "mute") {
+                    dispatchYouTubeIframeCommand(mediaIframeRef.current, currentMedia, "mute");
+                    setMediaMuted(true);
+                } else if (op === "unmute") {
+                    dispatchYouTubeIframeCommand(mediaIframeRef.current, currentMedia, "unMute");
+                    setMediaMuted(false);
+                } else if (op === "next") {
+                    void handleMediaNextTrackRef.current?.();
+                } else if (op === "minimize") {
+                    setActiveMediaPlayer((prev) => (prev ? { ...prev, isMinimized: true } : prev));
+                } else if (op === "expand") {
+                    setActiveMediaPlayer((prev) => (prev ? { ...prev, isMinimized: false } : prev));
+                }
+            }
+
+            if (target === "camera" || target === "all") {
+                if (op === "close") {
+                    setCameraEnabled(false);
+                    cameraEnabledRef.current = false;
+                    stopCameraStream();
+                    setCameraStatus("idle");
+                    setCameraPos(null);
+                } else if (op === "expand") {
+                    setCameraExpanded(true);
+                } else if (op === "minimize") {
+                    setCameraExpanded(false);
+                }
+            }
+
+            if (target === "screen" || target === "all") {
+                if (op === "close") {
+                    stopScreenShare();
+                    setPastedScreenFrame(null);
+                    setScreenPos(null);
+                } else if (op === "expand") {
+                    setScreenExpanded(true);
+                } else if (op === "minimize") {
+                    setScreenExpanded(false);
+                }
+            }
+
+            if (target === "popups" || target === "all") {
+                if (op === "close") {
+                    dismissAllOpenPopups();
+                }
+            }
+
+            if (target === "split_stage" || target === "all") {
+                if (op === "close") {
+                    isSplitStageRef.current = false;
+                    setIsSplitStageActive(false);
+                    mainStageTopicRef.current = "";
+                    setMainStageTopic("");
+                }
+            }
+            return;
+        }
+
+        if (!action.url) return;
         const primaryUrl = safeEncodeExternalUrl(action.url);
         if (!primaryUrl || !/^https?:\/\/|^spotify:/i.test(primaryUrl)) return;
 
@@ -2108,21 +2209,10 @@ export function IndicaLiveAssistant({
             popupBlocked: !launchedVia && !safeEmbedUrl,
             isMinimized: false,
         });
-    }, []);
+    }, [stopCameraStream, stopScreenShare, dismissAllOpenPopups]);
 
     const sendYouTubeIframeCommand = useCallback((func, args = []) => {
-        const current = activeMediaPlayerRef.current;
-        const win = mediaIframeRef.current?.contentWindow;
-        if (!win || !current?.embedActive || !isYouTubeEmbedUrl(current?.embedUrl)) return false;
-        try {
-            win.postMessage(
-                JSON.stringify({ event: "command", func, args }),
-                "https://www.youtube.com"
-            );
-            return true;
-        } catch {
-            return false;
-        }
+        return dispatchYouTubeIframeCommand(mediaIframeRef.current, activeMediaPlayerRef.current, func, args);
     }, []);
 
     const handleMediaPlayPause = useCallback(() => {
@@ -2186,6 +2276,7 @@ export function IndicaLiveAssistant({
                 : prev
         );
     }, []);
+    handleMediaNextTrackRef.current = handleMediaNextTrack;
 
     // Real-time vocal acoustic sampling (RMS energy + zero-crossing pitch brightness) during listening
     useEffect(() => {
@@ -3072,6 +3163,15 @@ export function IndicaLiveAssistant({
                     heartState: indicaHeartRef.current,
                     localHour: new Date().getHours(),
                     stream: true,
+                    activeWidgets: {
+                        hasActiveMedia: Boolean(activeMediaPlayerRef.current),
+                        mediaTitle: activeMediaPlayerRef.current?.title || "",
+                        mediaSiteName: activeMediaPlayerRef.current?.siteName || "",
+                        hasCamera: Boolean(cameraStreamRef.current),
+                        hasScreen: Boolean(screenStreamRef.current || pastedScreenFrameRef.current),
+                        hasPopups: Array.isArray(topicPopupsRef.current) && topicPopupsRef.current.length > 0,
+                        hasSplitStage: Boolean(isSplitStageRef.current),
+                    },
                     ...(cameraFrame ? { cameraFrame, cameraFacingMode: cameraFacingRef.current } : {}),
                     ...(screenFrame ? { screenFrame } : {}),
                 }),
@@ -3209,7 +3309,7 @@ export function IndicaLiveAssistant({
                     // ignore
                 }
             }
-            const turnBrowserAction = data.browserAction && data.browserAction.url ? data.browserAction : null;
+            const turnBrowserAction = data.browserAction && (data.browserAction.url || data.browserAction.type === "control_widget") ? data.browserAction : null;
             if (turnEmotion) {
                 setDetectedMood(turnEmotion);
                 setDetectedMoodCue(turnEmotionCue);
