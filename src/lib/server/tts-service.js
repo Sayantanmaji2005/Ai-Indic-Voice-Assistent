@@ -260,79 +260,122 @@ function formatEdgeHz(num = 0) {
     return `${clamped >= 0 ? "+" : ""}${clamped}Hz`;
 }
 
-function buildRhythmicEdgeSsml(voice, cleanText, emotionProsody = {}) {
-    const voiceLangMatch = /\b[a-z]{2,}-[A-Z]{2}\b/.exec(String(voice || ""));
-    const locale = voiceLangMatch ? voiceLangMatch[0] : "hi-IN";
+function buildMpeg2SilenceChunk(durationMs = 180) {
+    // Valid MPEG-2 Layer III 24kHz 96kbps Mono silent frames (24ms / 288 bytes each)
+    const FRAME_SIZE = 288;
+    const FRAME_MS = 24;
+    const count = Math.max(1, Math.min(20, Math.round(Number(durationMs || 180) / FRAME_MS)));
+    const buf = new Uint8Array(count * FRAME_SIZE);
+    for (let i = 0; i < count; i++) {
+        const off = i * FRAME_SIZE;
+        buf[off] = 0xff;
+        buf[off + 1] = 0xf3;
+        buf[off + 2] = 0xa4;
+        buf[off + 3] = 0xc4;
+    }
+    return buf;
+}
+
+function buildDynamicVocalClauses(cleanText, emotionProsody = {}) {
     const baseRate = parseEdgePercent(emotionProsody.edgeRate || "+0%");
     const basePitch = parseEdgeHz(emotionProsody.edgePitch || "+0Hz");
-    const sentenceBreakMs = Number(emotionProsody.baseBreakMs) || 195;
+    const sentenceBreakMs = Number(emotionProsody.baseBreakMs) || 190;
+    const raw = String(cleanText || "").trim();
+    if (!raw) return [];
 
-    // Split cleanly into natural spoken sentences keeping punctuation
-    const segments = String(cleanText || "")
+    // Split on sentences first, then gently split longer sentences on commas / ellipsis / semicolons
+    // so even a single-sentence reply gets lively clause-by-clause prosody and natural pauses!
+    const sentences = raw
         .match(/[^.!?।…]+(?:[.!?।…]+["”]?|$)/g)
         ?.map((s) => s.trim())
-        .filter(Boolean) || [String(cleanText || "").trim()];
+        .filter(Boolean) || [raw];
 
-    const escapeXml = (s) => String(s || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&apos;");
+    const clauses = [];
+    for (let sIdx = 0; sIdx < sentences.length; sIdx++) {
+        const sent = sentences[sIdx];
+        const parts = sent
+            .split(/(?<=[,;…])\s+|(?<=\.\.\.)\s+/)
+            .map((p) => p.trim())
+            .filter(Boolean);
 
-    const injectClauseBreaks = (segText) => {
-        // Turn thoughtful ellipses & natural commas inside a sentence into real SSML micro-delays
-        const escaped = escapeXml(segText);
-        const softMs = Math.max(120, Math.round(sentenceBreakMs * 0.72));
-        const breathMs = Math.min(280, Math.round(sentenceBreakMs * 1.2));
-        return escaped
-            .replace(/\s*(?:\.\.\.|…)\s+/g, ` <break time="${breathMs}ms"/> `)
-            .replace(/,\s+(?=\S)/g, `, <break time="${softMs}ms"/> `);
-    };
-
-    const blocks = [];
-    segments.forEach((seg, idx) => {
-        const isQuestion = /\?$/.test(seg);
-        const isExclaim = /!$/.test(seg);
-        const isSoftEllipsis = /\.\.\.$|…$/.test(seg);
-        const wordCount = seg.split(/\s+/).filter(Boolean).length;
-        const isShortHook = wordCount <= 5 && idx === 0;
-
-        let rateOffset = idx % 2 === 0 ? 1 : -1;
-        let pitchDelta = 0;
-        let volume = "+0%";
-
-        if (isExclaim || isShortHook) {
-            rateOffset = 3;
-            pitchDelta = 2;
-            volume = "+3%";
-        } else if (isQuestion) {
-            rateOffset = 1;
-            pitchDelta = 2;
-        } else if (isSoftEllipsis || (segments.length > 1 && idx === segments.length - 1)) {
-            rateOffset = -3;
-            pitchDelta = -1;
-            volume = "-2%";
+        // Merge ultra-tiny 1-word pieces cleanly unless it's a clear interjection followed by comma
+        const merged = [];
+        for (const p of parts) {
+            const words = p.split(/\s+/).filter(Boolean).length;
+            if (merged.length > 0 && words <= 1 && !/[,!?।…]$/.test(merged[merged.length - 1])) {
+                merged[merged.length - 1] = `${merged[merged.length - 1]} ${p}`;
+            } else {
+                merged.push(p);
+            }
         }
 
-        const segRate = formatEdgePercent(baseRate + rateOffset);
-        const segPitch = formatEdgeHz(basePitch + pitchDelta);
-        blocks.push(
-            `<prosody pitch="${segPitch}" rate="${segRate}" volume="${volume}">${injectClauseBreaks(seg)}</prosody>`
-        );
-
-        if (idx < segments.length - 1) {
-            const gapMs = isSoftEllipsis ? Math.min(280, sentenceBreakMs + 50) : sentenceBreakMs;
-            blocks.push(`<break time="${gapMs}ms"/>`);
+        // Cap total Edge requests to at most 4 fluid clauses per turn to keep TTFB instant
+        while (merged.length > 3) {
+            const tail = merged.pop();
+            merged[merged.length - 1] = `${merged[merged.length - 1]} ${tail}`;
         }
-    });
 
-    const hasExplicitPauseOrMulti = segments.length > 1 || /[,;…]|\.\.\./.test(String(cleanText || "")) || basePitch !== 0;
-    return {
-        isMulti: hasExplicitPauseOrMulti && blocks.length > 0,
-        xmlSafeSingle: escapeXml(cleanText),
-        ssml: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${locale}"><voice name="${voice}">${blocks.join(" ")}</voice></speak>`,
-    };
+        merged.forEach((clauseText, cIdx) => {
+            const isLastInSentence = cIdx === merged.length - 1;
+            const isFirstOverall = sIdx === 0 && cIdx === 0;
+            const isLastOverall = sIdx === sentences.length - 1 && isLastInSentence;
+            const isQuestion = /\?$/.test(clauseText);
+            const isExclaim = /!$/.test(clauseText);
+            const isEllipsis = /\.\.\.$|…$/.test(clauseText);
+            const wordCount = clauseText.split(/\s+/).filter(Boolean).length;
+
+            let pitchDelta = 0;
+            let rateOffset = 0;
+            let volume = "+0%";
+
+            if (isExclaim || (isFirstOverall && wordCount <= 5)) {
+                pitchDelta = 3;
+                rateOffset = 4;
+                volume = "+3%";
+            } else if (isQuestion) {
+                pitchDelta = 2;
+                rateOffset = 2;
+                volume = "+1%";
+            } else if (isEllipsis) {
+                pitchDelta = -1;
+                rateOffset = -4;
+                volume = "-2%";
+            } else if (isLastOverall && clauses.length > 0) {
+                pitchDelta = -2;
+                rateOffset = -3;
+                volume = "-2%";
+            } else {
+                pitchDelta = cIdx % 2 === 0 ? 1 : -1;
+                rateOffset = cIdx % 2 === 0 ? 1 : -1;
+            }
+
+            const breakAfterMs = isLastOverall
+                ? 0
+                : isEllipsis
+                ? Math.min(260, sentenceBreakMs + 50)
+                : isLastInSentence
+                ? sentenceBreakMs
+                : Math.max(120, Math.round(sentenceBreakMs * 0.68));
+
+            clauses.push({
+                text: clauseText,
+                pitch: formatEdgeHz(basePitch + pitchDelta),
+                rate: formatEdgePercent(baseRate + rateOffset),
+                volume,
+                breakAfterMs,
+            });
+        });
+    }
+
+    // Merge if clauses exceed 4 cleanly so multi-sentence replies stay fast
+    while (clauses.length > 4) {
+        const last = clauses.pop();
+        const prev = clauses[clauses.length - 1];
+        prev.text = `${prev.text} ${last.text}`;
+        prev.breakAfterMs = last.breakAfterMs;
+    }
+
+    return clauses;
 }
 
 export class ServerTtsService {
@@ -557,78 +600,87 @@ export class ServerTtsService {
      * Provides authentic pronunciation, sweet cadence, and natural Indian vocal inflection
      * (Tanishaa for Bengali, Swara for Hindi, Neerja for Indian English, etc.).
      */
+    static async synthesizeEdgeClauseBuffer(voice, clauseText, { pitch, rate, volume }) {
+        const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
+        const safeText = String(clauseText || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .trim();
+        if (!safeText) return null;
+
+        let tts = null;
+        try {
+            tts = new MsEdgeTTS();
+            await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+            const { audioStream } = tts.toStream(safeText, { pitch, rate, volume });
+            const chunks = [];
+            return await new Promise((resolve) => {
+                const closeSafely = () => {
+                    try {
+                        tts?.close?.();
+                    } catch {
+                        // ignore
+                    }
+                };
+                const timeout = setTimeout(() => {
+                    try {
+                        audioStream.destroy();
+                    } catch {
+                        // ignore
+                    }
+                    closeSafely();
+                    resolve(null);
+                }, 11000);
+                audioStream.on("data", (chunk) => chunks.push(chunk));
+                audioStream.on("end", () => {
+                    clearTimeout(timeout);
+                    closeSafely();
+                    if (!chunks.length) return resolve(null);
+                    resolve(Buffer.concat(chunks));
+                });
+                audioStream.on("error", () => {
+                    clearTimeout(timeout);
+                    closeSafely();
+                    resolve(null);
+                });
+            });
+        } catch {
+            try {
+                tts?.close?.();
+            } catch {
+                // ignore
+            }
+            return null;
+        }
+    }
+
     static async synthesizeEdgeNeural(text, langCode, emotion = "", voiceTelemetry = null) {
         const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
             ? NATIVE_INDIC_NEURAL_VOICES[langCode]
             : NATIVE_INDIC_NEURAL_VOICES.hi;
         if (!voice) return null;
 
-        const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
         const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
-        const built = buildRhythmicEdgeSsml(voice, text, emotionProsody);
+        const clauses = buildDynamicVocalClauses(text, emotionProsody);
+        if (!clauses.length) return null;
 
-        const runEdgeRequest = async (useMultiProsody) => {
-            let tts = null;
-            try {
-                tts = new MsEdgeTTS();
-                await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-                const { audioStream } = useMultiProsody
-                    ? tts.rawToStream(built.ssml)
-                    : tts.toStream(built.xmlSafeSingle, {
-                        pitch: emotionProsody.edgePitch,
-                        rate: emotionProsody.edgeRate,
-                        volume: "+0%",
-                    });
-
-                const chunks = [];
-                return await new Promise((resolve) => {
-                    const closeSafely = () => {
-                        try {
-                            tts?.close?.();
-                        } catch {
-                            // ignore
-                        }
-                    };
-                    const timeout = setTimeout(() => {
-                        audioStream.destroy();
-                        closeSafely();
-                        resolve(null);
-                    }, 12000);
-                    audioStream.on("data", (chunk) => chunks.push(chunk));
-                    audioStream.on("end", () => {
-                        clearTimeout(timeout);
-                        closeSafely();
-                        if (!chunks.length) return resolve(null);
-                        const buf = Buffer.concat(chunks);
-                        resolve(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
-                    });
-                    audioStream.on("error", (err) => {
-                        clearTimeout(timeout);
-                        closeSafely();
-                        console.warn("Edge neural stream error:", err?.message || err);
-                        resolve(null);
-                    });
-                });
-            } catch (err) {
-                try {
-                    tts?.close?.();
-                } catch {
-                    // ignore
+        const buffers = await Promise.all(
+            clauses.map((c) => this.synthesizeEdgeClauseBuffer(voice, c.text, c))
+        );
+        const parts = [];
+        clauses.forEach((c, idx) => {
+            const buf = buffers[idx];
+            if (buf && buf.length > 0) {
+                parts.push(buf);
+                if (c.breakAfterMs > 0 && idx < clauses.length - 1) {
+                    parts.push(Buffer.from(buildMpeg2SilenceChunk(c.breakAfterMs)));
                 }
-                console.warn("Edge neural synthesis init error:", err?.message || err);
-                return null;
             }
-        };
-
-        if (Date.now() >= edgeMultiProsodyCooldownUntil && built.isMulti && built.ssml) {
-            const multiBuf = await runEdgeRequest(true);
-            if (multiBuf && multiBuf.byteLength > 0) {
-                return multiBuf;
-            }
-            edgeMultiProsodyCooldownUntil = Date.now() + EDGE_SSML_COOLDOWN_MS;
-        }
-
-        return runEdgeRequest(false);
+        });
+        if (!parts.length) return null;
+        const combined = Buffer.concat(parts);
+        return combined.buffer.slice(combined.byteOffset, combined.byteOffset + combined.byteLength);
     }
 
     /**
@@ -712,8 +764,9 @@ export class ServerTtsService {
     }
 
     /**
-     * Progressive streaming variant of Edge Neural TTS — resolves immediately on the very first MP3 frame
-     * and yields remaining audio frames live without waiting for full synthesis completion.
+     * Progressive multi-clause streaming Edge Neural TTS:
+     * Launches expressive per-clause requests concurrently (each with distinct pitch/rate contours)
+     * and yields Clause 1 frames immediately on arrival, inserting calibrated silent MPEG-2 breathing frames between clauses.
      */
     static async synthesizeEdgeNeuralStream(text, langCode, emotion = "", voiceTelemetry = null) {
         const voice = Object.prototype.hasOwnProperty.call(NATIVE_INDIC_NEURAL_VOICES, langCode)
@@ -721,138 +774,55 @@ export class ServerTtsService {
             : NATIVE_INDIC_NEURAL_VOICES.hi;
         if (!voice) return null;
 
-        const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
         const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
-        const built = buildRhythmicEdgeSsml(voice, text, emotionProsody);
+        const clauses = buildDynamicVocalClauses(text, emotionProsody);
+        if (!clauses.length) return null;
 
-        const openStream = (useMultiProsody) =>
-            new Promise(async (resolve) => {
-                let tts = null;
-                let settled = false;
-                let timeoutId = null;
-                let controllerRef = null;
-                let streamEnded = false;
+        // Start all clause syntheses concurrently so total wait ≈ slowest single short clause,
+        // while streaming Clause 1 ASAP as soon as it finishes.
+        const clausePromises = clauses.map((c) =>
+            this.synthesizeEdgeClauseBuffer(voice, c.text, c)
+        );
 
-                const finishFail = () => {
-                    if (timeoutId) clearTimeout(timeoutId);
+        const firstBuf = await clausePromises[0];
+        if (!firstBuf || firstBuf.length === 0) {
+            return null;
+        }
+
+        let cancelled = false;
+        const webStream = new ReadableStream({
+            async start(controller) {
+                try {
+                    controller.enqueue(new Uint8Array(firstBuf));
+                    if (clauses[0].breakAfterMs > 0 && clauses.length > 1 && !cancelled) {
+                        controller.enqueue(buildMpeg2SilenceChunk(clauses[0].breakAfterMs));
+                    }
+                    for (let i = 1; i < clausePromises.length; i++) {
+                        if (cancelled) break;
+                        const buf = await clausePromises[i];
+                        if (cancelled) break;
+                        if (buf && buf.length > 0) {
+                            controller.enqueue(new Uint8Array(buf));
+                            if (clauses[i].breakAfterMs > 0 && i < clauses.length - 1) {
+                                controller.enqueue(buildMpeg2SilenceChunk(clauses[i].breakAfterMs));
+                            }
+                        }
+                    }
+                    if (!cancelled) controller.close();
+                } catch {
                     try {
-                        tts?.close?.();
+                        controller.close();
                     } catch {
                         // ignore
                     }
-                    if (!settled) {
-                        settled = true;
-                        resolve(null);
-                    } else if (!streamEnded) {
-                        streamEnded = true;
-                        try {
-                            controllerRef?.close();
-                        } catch {
-                            // ignore
-                        }
-                    }
-                };
-
-                try {
-                    tts = new MsEdgeTTS();
-                    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-                    const { audioStream } = useMultiProsody
-                        ? tts.rawToStream(built.ssml)
-                        : tts.toStream(built.xmlSafeSingle, {
-                            pitch: emotionProsody.edgePitch,
-                            rate: emotionProsody.edgeRate,
-                            volume: "+0%",
-                        });
-
-                    timeoutId = setTimeout(() => {
-                        try {
-                            audioStream.destroy();
-                        } catch {
-                            // ignore
-                        }
-                        finishFail();
-                    }, 12000);
-
-                    const initialChunks = [];
-                    const webStream = new ReadableStream({
-                        start(controller) {
-                            controllerRef = controller;
-                            while (initialChunks.length > 0) {
-                                controller.enqueue(initialChunks.shift());
-                            }
-                            if (streamEnded) {
-                                try {
-                                    controller.close();
-                                } catch {
-                                    // ignore
-                                }
-                            }
-                        },
-                        cancel() {
-                            streamEnded = true;
-                            if (timeoutId) clearTimeout(timeoutId);
-                            try {
-                                audioStream.destroy();
-                                tts?.close?.();
-                            } catch {
-                                // ignore
-                            }
-                        },
-                    });
-
-                    audioStream.on("data", (chunk) => {
-                        if (!chunk || !chunk.length) return;
-                        const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
-                        if (!settled) {
-                            settled = true;
-                            initialChunks.push(bytes);
-                            resolve({ stream: webStream, provider: useMultiProsody ? "edge-ssml-stream" : "edge-stream" });
-                        } else if (!streamEnded && controllerRef) {
-                            try {
-                                controllerRef.enqueue(bytes);
-                            } catch {
-                                // ignore closed controller
-                            }
-                        }
-                    });
-
-                    audioStream.on("end", () => {
-                        if (timeoutId) clearTimeout(timeoutId);
-                        try {
-                            tts?.close?.();
-                        } catch {
-                            // ignore
-                        }
-                        streamEnded = true;
-                        if (!settled) {
-                            settled = true;
-                            resolve(null);
-                        } else if (controllerRef) {
-                            try {
-                                controllerRef.close();
-                            } catch {
-                                // ignore
-                            }
-                        }
-                    });
-
-                    audioStream.on("error", (err) => {
-                        console.warn("Edge neural stream error:", err?.message || err);
-                        finishFail();
-                    });
-                } catch (err) {
-                    console.warn("Edge neural stream init error:", err?.message || err);
-                    finishFail();
                 }
-            });
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
 
-        if (Date.now() >= edgeMultiProsodyCooldownUntil && built.isMulti && built.ssml) {
-            const ssmlStream = await openStream(true);
-            if (ssmlStream) return ssmlStream;
-            edgeMultiProsodyCooldownUntil = Date.now() + EDGE_SSML_COOLDOWN_MS;
-        }
-
-        return openStream(false);
+        return { stream: webStream, provider: "edge-dynamic-stream" };
     }
 
     /**

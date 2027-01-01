@@ -2649,6 +2649,7 @@ export function IndicaLiveAssistant({
                     currentAudioRef.current = audio;
                     let fallbackStarted = false;
                     let lastAudioProgressAt = Date.now();
+                    let blobFallbackChunks = null;
 
                     const clearAudioProgressTimer = () => {
                         if (audioProgressTimerRef.current) {
@@ -2676,7 +2677,21 @@ export function IndicaLiveAssistant({
                         URL.revokeObjectURL(audioUrl);
                         currentAudioRef.current = null;
                         ttsAnalyserRef.current = null;
+
+                        // If MSE errored while holding neural audio chunks, play the neural MP3 Blob first
+                        // before ever falling back to generic browser SpeechSynthesis!
+                        if (Array.isArray(blobFallbackChunks) && blobFallbackChunks.length > 0) {
+                            const fullBlobUrl = URL.createObjectURL(new Blob(blobFallbackChunks, { type: "audio/mpeg" }));
+                            const { audio: backupAudio, fallbackFromAudio: backupFallback } = startNativeAudioElement(fullBlobUrl);
+                            void backupAudio.play().catch(backupFallback);
+                            return;
+                        }
+
                         fallbackBrowserSpeech(text, lang);
+                    };
+
+                    const setFallbackChunks = (chunks) => {
+                        blobFallbackChunks = chunks;
                     };
 
                     const scheduleAudioSafetyTimeout = () => {
@@ -2721,7 +2736,7 @@ export function IndicaLiveAssistant({
                         }
                     }, 2000);
 
-                    return { audio, fallbackFromAudio };
+                    return { audio, fallbackFromAudio, setFallbackChunks };
                 };
 
                 const canStreamMse =
@@ -2750,7 +2765,8 @@ export function IndicaLiveAssistant({
                             }
                         };
 
-                        const { audio, fallbackFromAudio } = startNativeAudioElement(mseUrl, abortReader);
+                        const { audio, fallbackFromAudio, setFallbackChunks } = startNativeAudioElement(mseUrl, abortReader);
+                        setFallbackChunks(rawBackupChunks);
 
                         mediaSource.addEventListener("sourceopen", async () => {
                             if (abortedByStop || currentAudioRef.current !== audio) return;
@@ -2758,6 +2774,17 @@ export function IndicaLiveAssistant({
                             try {
                                 sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg");
                             } catch {
+                                // Consume stream fully before blob fallback
+                                try {
+                                    reader = ttsRes.body.getReader();
+                                    while (!abortedByStop) {
+                                        const { value, done } = await reader.read();
+                                        if (done) break;
+                                        if (value?.byteLength) rawBackupChunks.push(value);
+                                    }
+                                } catch {
+                                    // ignore
+                                }
                                 fallbackFromAudio();
                                 return;
                             }
@@ -2771,11 +2798,7 @@ export function IndicaLiveAssistant({
                                     try {
                                         sourceBuffer.appendBuffer(nextChunk);
                                     } catch {
-                                        if (!playStarted && rawBackupChunks.length > 0) {
-                                            const blobUrl = URL.createObjectURL(new Blob(rawBackupChunks, { type: "audio/mpeg" }));
-                                            audio.src = blobUrl;
-                                            void audio.play().catch(fallbackFromAudio);
-                                        }
+                                        fallbackFromAudio();
                                     }
                                 } else if (streamFinished && mediaSource.readyState === "open") {
                                     try {
@@ -2790,6 +2813,7 @@ export function IndicaLiveAssistant({
                                 if (abortedByStop || currentAudioRef.current !== audio) return;
                                 if (!playStarted) {
                                     playStarted = true;
+                                    setFallbackChunks(null);
                                     void audio.play().catch(fallbackFromAudio);
                                 }
                                 flushNext();
