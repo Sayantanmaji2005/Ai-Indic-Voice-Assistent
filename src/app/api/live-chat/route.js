@@ -558,9 +558,12 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         vocalToneSignal = null,
         heartState = null,
         localHour = null,
+        proactiveSilenceCheckIn = false,
+        proactiveAttempt = 1,
     } = body;
 
-    if (!rawInput || !String(rawInput).trim()) {
+    const isProactiveSilence = Boolean(proactiveSilenceCheckIn);
+    if (!isProactiveSilence && (!rawInput || !String(rawInput).trim())) {
         return {
             status: 400,
             payload: { success: false, message: "No input message provided" },
@@ -568,13 +571,23 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     }
 
     // 1. Acoustic Transcript Normalization + Weighted Multi-Signal Language Detection
-    const cleanMsg = cleanVoiceTranscript(String(rawInput)) || String(rawInput).trim();
-    const langSignal = analyzeLanguageSignals(cleanMsg, language, lastDetectedLanguage || "en");
+    const cleanMsg = isProactiveSilence
+        ? ""
+        : (cleanVoiceTranscript(String(rawInput)) || String(rawInput).trim());
+    const langSignal = isProactiveSilence
+        ? { language: (language && language !== "auto") ? language : (lastDetectedLanguage || "hi") }
+        : analyzeLanguageSignals(cleanMsg, language, lastDetectedLanguage || "en");
     const detectedLang = langSignal.language;
     let resolvedLang = (language && language !== "auto") ? language : detectedLang;
     let agent = getVoiceAgentForLanguage(resolvedLang);
 
     if (!authenticatedUser) {
+        if (isProactiveSilence) {
+            return {
+                status: 200,
+                payload: { success: false, ignored: true, authenticated: false, reply: "" },
+            };
+        }
         if (!isGuestFriendlyChat(cleanMsg)) {
             return {
                 status: 200,
@@ -653,15 +666,15 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     const hasCameraVision = Boolean(cameraImage);
     const hasScreenShare = Boolean(screenImage);
     const hasAnyVisual = hasCameraVision || hasScreenShare;
-    const detectedAction = detectBrowserActionIntent(cleanMsg);
-    const isCasual = CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
-    const isLinkRequest = !detectedAction && (LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg));
-    const wantsPics = !detectedAction && VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
-    const wantsDetails = !detectedAction && DETAIL_BROWSE_INDICATORS.test(cleanMsg);
-    const isCameraSpecificQuestion = CAMERA_VISION_QUERY_INDICATORS.test(cleanMsg);
-    const isDetailOrVisualRequest = !detectedAction && !isCasual && (wantsPics || wantsDetails || isLinkRequest);
-    const wantsGeneratedArt = !detectedAction && !isCasual && AI_IMAGE_GEN_INDICATORS.test(cleanMsg) && !isCameraSpecificQuestion && !hasScreenShare && !/\b(?:real\s+photo|real\s+pic|google|search|browse|wikipedia)\b/i.test(cleanMsg);
-    const isFactualQuery = !detectedAction && !isCasual && !wantsGeneratedArt && (isLinkRequest || wantsPics || wantsDetails || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
+    const detectedAction = isProactiveSilence ? null : detectBrowserActionIntent(cleanMsg);
+    const isCasual = isProactiveSilence ? false : CASUAL_OR_IDENTITY_QUERY.test(cleanMsg);
+    const isLinkRequest = !isProactiveSilence && !detectedAction && (LINK_REQUEST_INDICATORS.test(cleanMsg) || HALDIA_INSTITUTE_QUERY.test(cleanMsg));
+    const wantsPics = !isProactiveSilence && !detectedAction && VISUAL_PIC_REQUEST_INDICATORS.test(cleanMsg);
+    const wantsDetails = !isProactiveSilence && !detectedAction && DETAIL_BROWSE_INDICATORS.test(cleanMsg);
+    const isCameraSpecificQuestion = !isProactiveSilence && CAMERA_VISION_QUERY_INDICATORS.test(cleanMsg);
+    const isDetailOrVisualRequest = !isProactiveSilence && !detectedAction && !isCasual && (wantsPics || wantsDetails || isLinkRequest);
+    const wantsGeneratedArt = !isProactiveSilence && !detectedAction && !isCasual && AI_IMAGE_GEN_INDICATORS.test(cleanMsg) && !isCameraSpecificQuestion && !hasScreenShare && !/\b(?:real\s+photo|real\s+pic|google|search|browse|wikipedia)\b/i.test(cleanMsg);
+    const isFactualQuery = !isProactiveSilence && !detectedAction && !isCasual && !wantsGeneratedArt && (isLinkRequest || wantsPics || wantsDetails || REALTIME_SEARCH_INDICATORS.test(cleanMsg));
 
     let resolvedBrowserAction = null;
     let actionResolutionPromise = null;
@@ -787,19 +800,21 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         persistentNotes,
     } = buildWorkingMemoryContext(history, memoryNotes);
 
-    const deterministicMemories = extractPersonalMemoryUpdates(cleanMsg);
+    const deterministicMemories = isProactiveSilence ? [] : extractPersonalMemoryUpdates(cleanMsg);
     const enrichedNotes = mergeMemoryNotes(persistentNotes, deterministicMemories, 120);
     const birthdayContext = getBirthdayContext(enrichedNotes);
 
-    const hasMemoryOrCorrectionIntent = detectCorrectionOrMemoryIntent(cleanMsg);
-    const hasEndCallIntent = detectEndCallIntent(cleanMsg);
+    const hasMemoryOrCorrectionIntent = isProactiveSilence
+        ? { isCorrection: false, isRememberRequest: false }
+        : detectCorrectionOrMemoryIntent(cleanMsg);
+    const hasEndCallIntent = isProactiveSilence ? false : detectEndCallIntent(cleanMsg);
     const preTurnHeart = computePreTurnHeart({
         prevHeart: heartState,
         userText: cleanMsg,
         vocalToneSignal,
         localHour,
         hasBirthdayToday: birthdayContext?.isBirthdayToday,
-        isFirstTurn,
+        isFirstTurn: isFirstTurn && !isProactiveSilence,
         cleanName,
         persistentNotes: enrichedNotes,
     });
@@ -810,7 +825,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         fullUserName,
         cleanName,
         userEmail,
-        isFirstTurn,
+        isFirstTurn: isFirstTurn && !isProactiveSilence,
         persistentNotes: enrichedNotes,
         earlierSummaryLines,
         sourceContext: extraContext,
@@ -819,6 +834,8 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         hasEndCallIntent,
         birthdayContext,
         heartState: preTurnHeart,
+        proactiveSilenceCheckIn: isProactiveSilence,
+        proactiveAttempt: Number(proactiveAttempt) || 1,
         hasCameraVision,
         cameraFacingMode,
         hasScreenShare,
@@ -829,6 +846,10 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         detectedBrowserAction: detectedAction,
     });
 
+    const brainUserTurnMsg = isProactiveSilence
+        ? `[User has stayed quiet on the live call (check-in #${Number(proactiveAttempt) || 1}). Observe the attached camera/screen/mood and gently start a natural, warm, sweet conversation about what you see or how they seem right now.]`
+        : cleanMsg;
+
     let systemPrompt = buildPromptWithContext(sourceContext);
     let rawBrainOutput = "";
 
@@ -837,8 +858,8 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         const [artResult, brainResult] = await Promise.all([
             generateLiveArtwork(cleanMsg),
             hasAnyVisual
-                ? callVisionBrain({ systemPrompt, recentTurns, cleanMsg, cameraImage, screenImage, maxTokens: 640 })
-                : callTextBrain({ systemPrompt, recentTurns, cleanMsg, maxTokens: 560 }),
+                ? callVisionBrain({ systemPrompt, recentTurns, cleanMsg: brainUserTurnMsg, cameraImage, screenImage, maxTokens: 640 })
+                : callTextBrain({ systemPrompt, recentTurns, cleanMsg: brainUserTurnMsg, maxTokens: 560 }),
         ]);
         generatedImage = artResult;
         rawBrainOutput = brainResult;
@@ -851,7 +872,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         rawBrainOutput = await callVisionBrain({
             systemPrompt,
             recentTurns,
-            cleanMsg,
+            cleanMsg: brainUserTurnMsg,
             cameraImage,
             screenImage,
             maxTokens: (isDetailOrVisualRequest || hasScreenShare) ? 900 : 560,
@@ -875,7 +896,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
         rawBrainOutput = await callTextBrain({
             systemPrompt,
             recentTurns,
-            cleanMsg,
+            cleanMsg: brainUserTurnMsg,
             maxTokens: isDetailOrVisualRequest ? 920 : 640,
         });
     }
@@ -903,6 +924,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
 
     // 5. Two-Stage Vision/Dynamic Background Browse:
     const shouldFollowupBrowse =
+        !isProactiveSilence &&
         !resolvedBrowserAction &&
         !wantsGeneratedArt &&
         !isCasual &&
@@ -989,10 +1011,10 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
     }
 
     let replyText = parsedBrain.reply;
-    const rewrittenUser = parsedBrain.rewrittenUser || cleanMsg;
-    const memoryUpdates = mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 12);
-    const correctionApplied = parsedBrain.correctionApplied || "";
-    const endCall = Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
+    const rewrittenUser = isProactiveSilence ? "" : (parsedBrain.rewrittenUser || cleanMsg);
+    const memoryUpdates = isProactiveSilence ? [] : mergeMemoryNotes(deterministicMemories, parsedBrain.memoryUpdates || [], 12);
+    const correctionApplied = isProactiveSilence ? "" : (parsedBrain.correctionApplied || "");
+    const endCall = isProactiveSilence ? false : Boolean(hasEndCallIntent || parsedBrain.shouldEndCall);
 
     if (!replyText) {
         if (endCall) {
@@ -1045,6 +1067,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             detectedEmotion: parsedBrain.detectedEmotion || "neutral",
             emotionCue: parsedBrain.emotionCue || "",
             heartState: finalHeartState,
+            isProactive: isProactiveSilence,
             browserAction: resolvedBrowserAction,
             generatedImage,
             language: resolvedLang,

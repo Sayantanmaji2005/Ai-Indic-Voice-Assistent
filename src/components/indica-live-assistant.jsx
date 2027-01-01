@@ -279,50 +279,59 @@ async function playCallHangupSound() {
     }
 }
 
-// Precompute 2,600 ultra-fine 3D dust particles sculpted into a cohesive Gemini volumetric sphere
+// Precompute 1,800 fine-tuned 3D dust particles with cached spatial hue phases for locked high-FPS rendering
 const ORB_PARTICLES = (() => {
     const pts = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    const twoPi = Math.PI * 2;
 
-    // Outer crystalline dust shell (2,200 fine micro-grains)
-    const shellCount = 2200;
+    // Outer crystalline dust shell (1,500 fine micro-grains)
+    const shellCount = 1500;
     for (let i = 0; i < shellCount; i++) {
         const y = 1 - (i / (shellCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = goldenAngle * i;
         const x = Math.cos(theta) * r;
         const z = Math.sin(theta) * r;
+        const lat = Math.asin(y);
+        const lon = ((theta % twoPi) + twoPi) % twoPi;
         const microJitter = 0.985 + ((i * 37) % 30) * 0.001;
+        const hueMix = (i % 13) / 12;
+        const hueBase = (((lat / Math.PI) + 0.5) * 0.52 + (lon / twoPi) * 0.48 + hueMix * 0.14) % 1;
         pts.push({
             x: x * microJitter,
             y: y * microJitter,
             z: z * microJitter,
-            lat: Math.asin(y),
-            lon: theta % (Math.PI * 2),
-            size: i % 17 === 0 ? 2.1 : i % 5 === 0 ? 1.55 : 1.15,
-            phase: (i * 0.37) % (Math.PI * 2),
+            lat,
+            lon,
+            size: i % 17 === 0 ? 2.15 : i % 5 === 0 ? 1.6 : 1.2,
+            phase: (i * 0.37) % twoPi,
             isInner: false,
-            hueMix: (i % 13) / 12,
+            hueBase,
         });
     }
 
-    // Tight inner volumetric stardust core (400 delicate grains — zero scatter outside sphere)
-    const innerCount = 400;
+    // Tight inner volumetric stardust core (300 delicate grains — zero scatter outside sphere)
+    const innerCount = 300;
     for (let j = 0; j < innerCount; j++) {
         const y = 1 - (j / (innerCount - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = goldenAngle * (j + 521);
+        const lat = Math.asin(Math.max(-1, Math.min(1, y)));
+        const lon = ((theta % twoPi) + twoPi) % twoPi;
         const depthScale = 0.72 + ((j * 29) % 100) * 0.0024;
+        const hueMix = (j % 7) / 6;
+        const hueBase = (((lat / Math.PI) + 0.5) * 0.52 + (lon / twoPi) * 0.48 + hueMix * 0.14) % 1;
         pts.push({
             x: Math.cos(theta) * r * depthScale,
             y: y * depthScale,
             z: Math.sin(theta) * r * depthScale,
-            lat: Math.asin(Math.max(-1, Math.min(1, y))),
-            lon: theta % (Math.PI * 2),
-            size: 1.0 + ((j % 4) * 0.22),
-            phase: (j * 0.73) % (Math.PI * 2),
+            lat,
+            lon,
+            size: 1.05 + ((j % 4) * 0.22),
+            phase: (j * 0.73) % twoPi,
             isInner: true,
-            hueMix: (j % 7) / 6,
+            hueBase,
         });
     }
     return pts;
@@ -357,9 +366,27 @@ function IndicaFullStageOrbCanvas({
     anchorRef,
 }) {
     const canvasRef = useRef(null);
-    const cachedLayoutRef = useRef({ w: 1200, h: 800, cx: 600, cy: 205, baseR: 112 });
+    const cachedLayoutRef = useRef({ w: 1200, h: 800, cx: 600, cy: 205, baseR: 112, dpr: 1 });
     const smoothPosRef = useRef(null);
     const animationFrameRef = useRef(null);
+    // Sync reactive props into a ref so rapid state changes never restart the RAF loop or drop frames
+    const liveVisualStateRef = useRef({ state, isMuted, isUserSpeaking });
+
+    useEffect(() => {
+        liveVisualStateRef.current = { state, isMuted, isUserSpeaking };
+    }, [state, isMuted, isUserSpeaking]);
+
+    const syncAnchorBounds = useCallback(() => {
+        const layout = cachedLayoutRef.current;
+        if (anchorRef?.current) {
+            const rect = anchorRef.current.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                layout.cx = rect.left + rect.width / 2;
+                layout.cy = rect.top + rect.height / 2;
+                layout.baseR = Math.min(rect.width, rect.height) * 0.62;
+            }
+        }
+    }, [anchorRef]);
 
     useEffect(() => {
         const updateLayoutMetrics = () => {
@@ -378,21 +405,14 @@ function IndicaFullStageOrbCanvas({
             let baseR = Math.min(w, h) * (w <= 640 ? 0.28 : 0.21);
             baseR = Math.max(115, Math.min(185, baseR));
 
-            if (anchorRef?.current) {
-                const rect = anchorRef.current.getBoundingClientRect();
-                if (rect.width > 0 && rect.height > 0) {
-                    cx = rect.left + rect.width / 2;
-                    cy = rect.top + rect.height / 2;
-                    baseR = Math.min(rect.width, rect.height) * 0.62;
-                }
-            }
-
             cachedLayoutRef.current = { w, h, cx, cy, baseR, dpr };
+            syncAnchorBounds();
         };
 
         updateLayoutMetrics();
         const rafSync = requestAnimationFrame(updateLayoutMetrics);
         window.addEventListener("resize", updateLayoutMetrics, { passive: true });
+        window.addEventListener("transitionend", syncAnchorBounds, { passive: true });
         let ro = null;
         if (typeof ResizeObserver !== "undefined" && anchorRef?.current) {
             ro = new ResizeObserver(() => updateLayoutMetrics());
@@ -401,14 +421,22 @@ function IndicaFullStageOrbCanvas({
         return () => {
             cancelAnimationFrame(rafSync);
             window.removeEventListener("resize", updateLayoutMetrics);
+            window.removeEventListener("transitionend", syncAnchorBounds);
             if (ro) ro.disconnect();
         };
-    }, [anchorRef]);
+    }, [anchorRef, syncAnchorBounds]);
 
     useEffect(() => {
         let isRunning = true;
         let prevTime = performance.now();
+        let lastBoundsSyncAt = 0;
         let smoothLevel = 0.08;
+        let smoothSpinSpeed = 0.44;
+        let smoothWaveSpeed = 1.15;
+        let smoothScaleFactor = 0.94;
+        let smoothSpeakingMix = 0;
+        let smoothThinkingMix = 0;
+        let smoothMutedMix = 0;
         let rotY = 0;
         let rotX = 0.22;
         const micFreqData = new Uint8Array(64);
@@ -442,21 +470,23 @@ function IndicaFullStageOrbCanvas({
             const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(rawDt, 0.05)) : 0.016;
             prevTime = now;
 
+            const { state: curState, isMuted: curMuted, isUserSpeaking: curSpeaking } = liveVisualStateRef.current;
+
             let targetLevel = 0.08;
-            if (isMuted || state === "idle") {
+            if (curMuted || curState === "idle") {
                 targetLevel = 0.04;
-            } else if (state === "listening") {
+            } else if (curState === "listening") {
                 const liveMicLevel = readAnalyserLevel(analyserRef?.current, micFreqData);
                 if (liveMicLevel > 0.015) {
                     targetLevel = Math.max(0.16, Math.min(1.0, liveMicLevel * 3.1));
-                } else if (isUserSpeaking) {
+                } else if (curSpeaking) {
                     const t = now * 0.0045;
                     targetLevel = 0.56 + 0.32 * Math.sin(t) + 0.1 * Math.cos(t * 2.3);
                 } else {
                     const t = now * 0.0018;
                     targetLevel = 0.14 + 0.07 * Math.sin(t);
                 }
-            } else if (state === "speaking") {
+            } else if (curState === "speaking") {
                 const liveTtsLevel = readAnalyserLevel(ttsAnalyserRef?.current, ttsFreqData);
                 if (liveTtsLevel > 0.015) {
                     targetLevel = Math.max(0.26, Math.min(1.0, liveTtsLevel * 2.8));
@@ -467,35 +497,48 @@ function IndicaFullStageOrbCanvas({
                     const cadence = 0.54 + 0.24 * Math.sin(t) + 0.14 * Math.sin(t * 2.35) + 0.08 * Math.cos(t * 3.7);
                     targetLevel = Math.max(0.24, Math.min(1.0, cadence + wordBoost));
                 }
-            } else if (state === "thinking") {
+            } else if (curState === "thinking") {
                 const t = now * 0.0038;
                 targetLevel = 0.38 + 0.2 * Math.sin(t);
             }
 
-            const lerpFactor = 1 - Math.exp(-dt * 15);
-            smoothLevel += (targetLevel - smoothLevel) * lerpFactor;
+            // Velocity dampening & silky exponential state smoothing (eliminates rapid state-change jitter)
+            const levelLerp = 1 - Math.exp(-dt * 14);
+            const stateDamp = 1 - Math.exp(-dt * 7.5);
+            smoothLevel += (targetLevel - smoothLevel) * levelLerp;
+
+            const isSpeakingState = curState === "speaking" && !curMuted;
+            const isThinkingState = curState === "thinking" && !curMuted;
+            const isActiveVoice = curSpeaking && curState === "listening" && !curMuted;
+
+            smoothSpeakingMix += ((isSpeakingState ? 1 : 0) - smoothSpeakingMix) * stateDamp;
+            smoothThinkingMix += ((isThinkingState ? 1 : 0) - smoothThinkingMix) * stateDamp;
+            smoothMutedMix += ((curMuted ? 1 : 0) - smoothMutedMix) * stateDamp;
+
+            const targetSpinSpeed = isThinkingState ? 1.45 : isSpeakingState ? 0.9 : curMuted ? 0.14 : 0.42;
+            const targetWaveSpeed = isThinkingState ? 3.1 : isSpeakingState ? 2.5 : 1.15;
+            smoothSpinSpeed += (targetSpinSpeed - smoothSpinSpeed) * stateDamp;
+            smoothWaveSpeed += (targetWaveSpeed - smoothWaveSpeed) * stateDamp;
 
             const time = now * 0.0024;
             const canvas = canvasRef.current;
             if (canvas) {
                 const ctx = canvas.getContext("2d", { alpha: true });
                 if (ctx) {
-                    const layout = cachedLayoutRef.current;
-                    let targetCx = layout.cx;
-                    let targetCy = layout.cy;
-                    let targetBaseR = layout.baseR;
-                    if (anchorRef?.current) {
-                        const rect = anchorRef.current.getBoundingClientRect();
-                        if (rect.width > 0 && rect.height > 0) {
-                            targetCx = rect.left + rect.width / 2;
-                            targetCy = rect.top + rect.height / 2;
-                            targetBaseR = Math.min(rect.width, rect.height) * 0.62;
-                        }
+                    // Throttled bounds sync avoids per-frame DOM layout reflow during React updates
+                    if (now - lastBoundsSyncAt > 180) {
+                        lastBoundsSyncAt = now;
+                        syncAnchorBounds();
                     }
+                    const layout = cachedLayoutRef.current;
+                    const targetCx = layout.cx;
+                    const targetCy = layout.cy;
+                    const targetBaseR = layout.baseR;
+
                     if (!smoothPosRef.current) {
                         smoothPosRef.current = { cx: targetCx, cy: targetCy, baseR: Math.max(24, targetBaseR || 120) };
                     } else {
-                        const posLerp = 1 - Math.exp(-dt * 12);
+                        const posLerp = 1 - Math.exp(-dt * 11);
                         smoothPosRef.current.cx += (targetCx - smoothPosRef.current.cx) * posLerp;
                         smoothPosRef.current.cy += (targetCy - smoothPosRef.current.cy) * posLerp;
                         smoothPosRef.current.baseR += (Math.max(24, targetBaseR || 120) - smoothPosRef.current.baseR) * posLerp;
@@ -506,31 +549,28 @@ function IndicaFullStageOrbCanvas({
                     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                     ctx.clearRect(0, 0, w, h);
 
-                    const spinSpeed = state === "thinking" ? 1.55 : state === "speaking" ? 0.92 : isMuted ? 0.14 : 0.44;
-                    rotY += dt * spinSpeed;
+                    rotY += dt * smoothSpinSpeed;
                     rotX = 0.26 + Math.sin(time * 0.45) * 0.16;
 
-                    const breath = Math.sin(time * (state === "speaking" ? 3.6 : 1.6)) * (state === "speaking" ? 0.032 : 0.018);
-                    const dynamicScale = isMuted
+                    const breath = Math.sin(time * (1.6 + smoothSpeakingMix * 1.9)) * (0.018 + smoothSpeakingMix * 0.014);
+                    const targetScale = curMuted
                         ? 0.86
-                        : state === "thinking"
-                        ? 0.94 + smoothLevel * 0.14 + breath
-                        : 0.94 + smoothLevel * 0.2 + breath;
+                        : 0.94 + smoothLevel * (0.2 - smoothThinkingMix * 0.06) + breath;
+                    smoothScaleFactor += (targetScale - smoothScaleFactor) * levelLerp;
+
                     const safeBaseR = Number.isFinite(baseR) ? Math.max(24, baseR) : 120;
-                    const sphereR = Math.max(18, safeBaseR * Math.max(0.35, dynamicScale));
+                    const sphereR = Math.max(18, safeBaseR * Math.max(0.35, smoothScaleFactor));
 
-                    // Pure Gemini Live Soft Volumetric Mist Aura strictly under the dust sphere (zero hard borders or lines)
-                    const isSpeakingState = state === "speaking" && !isMuted;
-                    const isThinkingState = state === "thinking" && !isMuted;
-                    const isActiveVoice = isUserSpeaking && state === "listening" && !isMuted;
-                    const heartbeatPulse = 0.5 + 0.5 * Math.sin(time * (isSpeakingState ? 3.4 : 1.9));
-
-                    const auroraSpeed = isThinkingState ? 1.5 : isSpeakingState ? 1.15 : 0.55;
+                    // Pure Gemini Live Soft Volumetric Mist Aura strictly under the dust sphere
+                    const heartbeatPulse = 0.5 + 0.5 * Math.sin(time * (1.9 + smoothSpeakingMix * 1.5));
+                    const auroraSpeed = 0.55 + smoothSpeakingMix * 0.6 + smoothThinkingMix * 0.95;
                     const auroraOrbitR = sphereR * (0.22 + smoothLevel * 0.08);
+                    const mutedScale = 1 - smoothMutedMix * 0.68;
+                    const thirdColor = smoothSpeakingMix > 0.45 ? "236, 72, 153" : "6, 182, 212";
                     const auroraLobes = [
-                        { ang: time * auroraSpeed, rgb: "59, 130, 246", alpha: isMuted ? 0.06 : 0.24 + smoothLevel * 0.12, scale: 1.32 },
-                        { ang: time * auroraSpeed + (Math.PI * 2) / 3, rgb: "139, 92, 246", alpha: isMuted ? 0.05 : 0.21 + smoothLevel * 0.12, scale: 1.28 },
-                        { ang: time * auroraSpeed + (Math.PI * 4) / 3, rgb: isSpeakingState ? "236, 72, 153" : "6, 182, 212", alpha: isMuted ? 0.05 : 0.2 + smoothLevel * 0.12, scale: 1.26 },
+                        { ang: time * auroraSpeed, rgb: "59, 130, 246", alpha: (0.24 + smoothLevel * 0.12) * mutedScale, scale: 1.32 },
+                        { ang: time * auroraSpeed + (Math.PI * 2) / 3, rgb: "139, 92, 246", alpha: (0.21 + smoothLevel * 0.12) * mutedScale, scale: 1.28 },
+                        { ang: time * auroraSpeed + (Math.PI * 4) / 3, rgb: thirdColor, alpha: (0.2 + smoothLevel * 0.12) * mutedScale, scale: 1.26 },
                     ];
 
                     for (const lobe of auroraLobes) {
@@ -550,8 +590,8 @@ function IndicaFullStageOrbCanvas({
                     // Soft luminous center core under the dust
                     const nucleusR = Math.max(6, sphereR * (0.62 + smoothLevel * 0.12 + heartbeatPulse * 0.04));
                     const nucleusGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, nucleusR);
-                    nucleusGrad.addColorStop(0, `rgba(255, 255, 255, ${(isMuted ? 0.32 : 0.82 + smoothLevel * 0.12).toFixed(2)})`);
-                    nucleusGrad.addColorStop(0.55, `rgba(219, 234, 254, ${(isMuted ? 0.1 : 0.32 + smoothLevel * 0.14).toFixed(2)})`);
+                    nucleusGrad.addColorStop(0, `rgba(255, 255, 255, ${((0.82 + smoothLevel * 0.12) * (1 - smoothMutedMix * 0.55)).toFixed(2)})`);
+                    nucleusGrad.addColorStop(0.55, `rgba(219, 234, 254, ${((0.32 + smoothLevel * 0.14) * (1 - smoothMutedMix * 0.65)).toFixed(2)})`);
                     nucleusGrad.addColorStop(1, "rgba(253, 250, 240, 0)");
                     ctx.fillStyle = nucleusGrad;
                     ctx.beginPath();
@@ -565,11 +605,13 @@ function IndicaFullStageOrbCanvas({
                     const cosX = Math.cos(rotX);
                     const sinX = Math.sin(rotX);
                     const fov = sphereR * 3.2;
-                    const waveSpeed = state === "thinking" ? 3.2 : state === "speaking" ? 2.6 : 1.15;
+                    const waveSpeed = smoothWaveSpeed;
+                    const hueTimeOffset = time * 0.09;
+                    const particleStep = w <= 640 ? 2 : 1;
 
-                    // Pure Gemini Fine-Dust Particle Sphere (2,600 crisp micro-dust grains, zero strings/ropes/rings)
+                    // Pure Gemini Fine-Dust Particle Sphere (fast cached sprites + velocity-damped waves)
                     if (deepCobaltSprite && sapphireSprite && cyanSprite && violetSprite && roseSprite) {
-                        for (let i = 0; i < ORB_PARTICLES.length; i++) {
+                        for (let i = 0; i < ORB_PARTICLES.length; i += particleStep) {
                             const p = ORB_PARTICLES[i];
                             const harmonic1 = Math.sin(p.lat * 3.6 + p.lon * 2.2 - time * waveSpeed + p.phase * 0.3);
                             const harmonic2 = Math.cos(p.lon * 3.0 - p.lat * 2.4 + time * (waveSpeed * 0.78));
@@ -593,24 +635,23 @@ function IndicaFullStageOrbCanvas({
                             const sy = cy + ry2 * sphereR * persp;
 
                             const depthNorm = Math.max(0, Math.min(1, (rz2 + 1.0) * 0.5));
-                            // Fresnel rim concentrates brightness along the sphere's crisp spherical boundary
-                            const fresnelRim = Math.pow(Math.max(0, 1 - Math.abs(rz2)), 1.7) * 0.42;
+                            const absZ = Math.max(0, 1 - Math.abs(rz2));
+                            const fresnelRim = absZ * absZ * 0.42;
                             const crestBoost = Math.max(0, crest) * (0.24 + smoothLevel * 0.36);
-                            let alpha = Math.max(0.08, Math.min(0.95, (0.14 + depthNorm * 0.52 + fresnelRim + crestBoost) * (isMuted ? 0.34 : 1)));
+                            let alpha = Math.max(0.08, Math.min(0.95, (0.14 + depthNorm * 0.52 + fresnelRim + crestBoost) * (1 - smoothMutedMix * 0.66)));
                             if (p.isInner) {
                                 alpha *= 0.52;
                             }
 
                             const drawSz = Math.max(1.1, p.size * persp * (0.85 + Math.max(0, crest) * 0.28 + smoothLevel * 0.16));
 
-                            // Smooth continuous Gemini spectrum flowing gracefully across spherical angles
-                            const angleHue = ((Math.atan2(ry2, rx1) / (Math.PI * 2)) + 1 + time * 0.09 + p.hueMix * 0.16) % 1;
+                            const angleHue = (p.hueBase + hueTimeOffset) % 1;
                             let sprite = sapphireSprite;
                             if (angleHue < 0.26) sprite = isActiveVoice ? cyanSprite : deepCobaltSprite;
                             else if (angleHue < 0.52) sprite = sapphireSprite;
                             else if (angleHue < 0.72) sprite = cyanSprite;
                             else if (angleHue < 0.9) sprite = violetSprite;
-                            else sprite = isSpeakingState ? roseSprite : violetSprite;
+                            else sprite = smoothSpeakingMix > 0.45 ? roseSprite : violetSprite;
 
                             ctx.globalAlpha = alpha;
                             ctx.drawImage(sprite, sx - drawSz * 0.5, sy - drawSz * 0.5, drawSz, drawSz);
@@ -630,7 +671,7 @@ function IndicaFullStageOrbCanvas({
             isRunning = false;
             if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
         };
-    }, [state, isMuted, isUserSpeaking, analyserRef, ttsAnalyserRef, ttsWordPulseRef]);
+    }, [analyserRef, ttsAnalyserRef, ttsWordPulseRef, syncAnchorBounds]);
 
     return <canvas ref={canvasRef} className="indica-neural-orb-canvas" />;
 }
@@ -2174,13 +2215,14 @@ export function IndicaLiveAssistant({
             userSpokeRef.current = false;
             setCurrentUserText("");
             const ackLang = detectedLanguageRef.current || selectedLanguageRef.current;
-            const ack = ackLang === "hi" ? "हम्म, जी?" : ackLang === "bn" ? "হুম, বলুন?" : "Hmm? I'm listening.";
+            const ack = ackLang === "hi" ? "हाँ बोलो, सुन रही हूँ?" : ackLang === "bn" ? "হ্যাঁ বলো, শুনছি তো?" : "Hmm? I'm listening.";
             setCurrentAiText(ack);
             setState("speaking");
             await playAiSpokenResponse(ack, ackLang === "auto" ? "en" : ackLang);
             return;
         }
 
+        idlePromptCountRef.current = 0;
         resetIdleTimer();
         if (silenceTimerRef.current) {
             clearTimeout(silenceTimerRef.current);
@@ -3309,19 +3351,160 @@ export function IndicaLiveAssistant({
     processUserSpokenTurnRef.current = processUserSpokenTurn;
     const playAiSpokenResponseRef = useRef(playAiSpokenResponse);
     playAiSpokenResponseRef.current = playAiSpokenResponse;
+    const triggerProactiveSilenceCheckIn = useCallback(async (attempt = 1) => {
+        if (
+            isMutedRef.current ||
+            isEndingCallRef.current ||
+            isProcessingTurnRef.current ||
+            !isAuthenticatedRef.current ||
+            stateRef.current !== "listening"
+        ) {
+            return;
+        }
+
+        const tokenSnapshot = sessionTokenRef.current;
+        isProcessingTurnRef.current = true;
+        stopVadCapture();
+        if (recognitionRef.current) {
+            try {
+                recognitionRef.current.onresult = null;
+                recognitionRef.current.onend = null;
+                recognitionRef.current.onerror = null;
+                recognitionRef.current.abort();
+            } catch {
+                // ignore
+            }
+            recognitionRef.current = null;
+        }
+
+        try {
+            const activeMem = userMemoryRef.current || userMemory;
+            const cameraFrame = captureCameraFrame();
+            const liveScreenShot = captureScreenFrame();
+            const screenFrame = liveScreenShot || pastedScreenFrameRef.current?.dataUrl || "";
+            const prevHistory = conversationHistoryRef.current || [];
+            const cleanApiHistory = prevHistory.slice(-14).map((h) => ({
+                role: h.role === "assistant" ? "assistant" : "user",
+                content: String(h.content || ""),
+            }));
+
+            const clientTimezone = typeof Intl !== "undefined"
+                ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"
+                : "Asia/Kolkata";
+            const clientTime = new Date().toLocaleString("en-IN", {
+                dateStyle: "full",
+                timeStyle: "short",
+            });
+
+            const res = await fetch("/api/live-chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    proactiveSilenceCheckIn: true,
+                    proactiveAttempt: attempt,
+                    history: cleanApiHistory,
+                    language: selectedLanguageRef.current,
+                    lastDetectedLanguage: detectedLanguageRef.current || selectedLanguageRef.current,
+                    memoryNotes: activeMem?.brainNotes || [],
+                    clientTime,
+                    clientTimezone,
+                    heartState: indicaHeartRef.current,
+                    localHour: new Date().getHours(),
+                    ...(cameraFrame ? { cameraFrame, cameraFacingMode: cameraFacingRef.current } : {}),
+                    ...(screenFrame ? { screenFrame } : {}),
+                }),
+                signal: AbortSignal.timeout(16000),
+            });
+
+            if (tokenSnapshot !== sessionTokenRef.current || isMutedRef.current || isEndingCallRef.current) {
+                isProcessingTurnRef.current = false;
+                return;
+            }
+
+            if (res.ok) {
+                const data = await res.json().catch(() => null);
+                const reply = data?.success && data?.reply ? String(data.reply).trim() : "";
+                if (reply) {
+                    const replyLang = data.language || detectedLanguageRef.current || selectedLanguageRef.current;
+                    if (data.language) {
+                        detectedLanguageRef.current = data.language;
+                        setDetectedLangCode(data.language);
+                    }
+                    if (data.agent) {
+                        setActiveAgent(data.agent);
+                    }
+                    const nextHeart = data.heartState ? normalizeHeartState(data.heartState) : null;
+                    if (nextHeart) {
+                        setIndicaHeart(nextHeart);
+                        indicaHeartRef.current = nextHeart;
+                        try {
+                            localStorage.setItem("indica_heart_state_v1", JSON.stringify(nextHeart));
+                        } catch {
+                            // ignore
+                        }
+                    }
+                    const turnEmotion = typeof data.detectedEmotion === "string" && data.detectedEmotion !== "neutral" ? data.detectedEmotion : "";
+                    const turnEmotionCue = typeof data.emotionCue === "string" ? data.emotionCue : "";
+                    if (turnEmotion) {
+                        setDetectedMood(turnEmotion);
+                        setDetectedMoodCue(turnEmotionCue);
+                    }
+                    setCurrentAiText(reply);
+                    const nextHistory = [
+                        ...prevHistory,
+                        {
+                            role: "assistant",
+                            content: reply,
+                            isProactive: true,
+                            ...(data.usedVision ? { usedVision: true } : {}),
+                            ...(data.usedScreenShare ? { usedScreenShare: true } : {}),
+                            ...(turnEmotion ? { detectedEmotion: turnEmotion, emotionCue: turnEmotionCue } : {}),
+                        },
+                    ];
+                    conversationHistoryRef.current = nextHistory;
+                    setConversationHistory(nextHistory);
+                    setState("speaking");
+                    const voiceMood = mapHeartToVoiceMood(nextHeart || indicaHeartRef.current, turnEmotion);
+                    await playAiSpokenResponseRef.current?.(reply, replyLang === "auto" ? "en" : replyLang, voiceMood);
+                    return;
+                }
+            }
+        } catch (err) {
+            console.warn("Proactive check-in notice:", err?.message || err);
+        }
+
+        isProcessingTurnRef.current = false;
+        if (!isMutedRef.current && !isEndingCallRef.current) {
+            setState("listening");
+            startListeningRef.current?.();
+        }
+    }, [captureCameraFrame, captureScreenFrame, stopVadCapture, userMemory]);
+
     const scheduleIdleHangup = useCallback(() => {
         resetIdleTimer();
         if (!isOpen || isClosing || isMutedRef.current || isEndingCallRef.current) return;
+
+        // Proactive human check-in timings:
+        // - 1st gentle camera/screen look & check-in after 18s of quiet
+        // - 2nd gentle check-in after 42s if still quiet
+        // - Beyond 2 check-ins, stay peacefully in silent companion mode with 60s mic refresh
+        const attemptNum = idlePromptCountRef.current;
+        const delayMs = attemptNum === 0 ? 18 * 1000 : attemptNum === 1 ? 42 * 1000 : 60 * 1000;
+
         idleFollowupTimerRef.current = setTimeout(() => {
             idleFollowupTimerRef.current = null;
             if (isMutedRef.current || isEndingCallRef.current || isProcessingTurnRef.current || stateRef.current !== "listening") return;
 
-            // Keep long pauses from ending the live call. Refresh the browser's
-            // speech session / Whisper capture so the next user turn is still heard.
+            if (attemptNum < 2 && isAuthenticatedRef.current) {
+                idlePromptCountRef.current = attemptNum + 1;
+                void triggerProactiveSilenceCheckIn(attemptNum + 1);
+                return;
+            }
+
             startListeningRef.current?.();
             idleHangupHandlerRef.current?.();
-        }, 60 * 1000);
-    }, [isOpen, isClosing, resetIdleTimer]);
+        }, delayMs);
+    }, [isOpen, isClosing, resetIdleTimer, triggerProactiveSilenceCheckIn]);
     idleHangupHandlerRef.current = scheduleIdleHangup;
 
     // Mount Lifecycle (with optional trailing command from "Hey Indica <question>")
@@ -3329,6 +3512,7 @@ export function IndicaLiveAssistant({
         let timer = null;
         if (isOpen && !isClosing) {
             initialPromptHandledRef.current = false;
+            idlePromptCountRef.current = 0;
             isSplitStageRef.current = false;
             setIsSplitStageActive(false);
             mainStageTopicRef.current = "";
