@@ -819,31 +819,65 @@ function sanitizeStructuredText(text = "") {
         .trim();
 }
 
+function extractJsonStringField(raw = "", fieldName = "") {
+    if (!raw || !fieldName) return "";
+    // Match strict JSON string value with escaped characters
+    const strictRx = new RegExp(`"${fieldName}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, "s");
+    const m = raw.match(strictRx);
+    if (m?.[1] !== undefined) {
+        try {
+            return JSON.parse(`"${m[1]}"`);
+        } catch {
+            return m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+        }
+    }
+    // Recover truncated JSON field if model hit max_tokens right before closing quote
+    const partialRx = new RegExp(`"${fieldName}"\\s*:\\s*"([^"]*)$`, "s");
+    const pm = raw.match(partialRx);
+    return pm?.[1] ? pm[1].replace(/\\n/g, "\n").trim() : "";
+}
+
+function extractJsonBooleanField(raw = "", fieldName = "", defaultVal = false) {
+    const rx = new RegExp(`"${fieldName}"\\s*:\\s*(true|false)`, "i");
+    const m = raw.match(rx);
+    return m ? m[1].toLowerCase() === "true" : defaultVal;
+}
+
+function looksLikeRawBrainJson(str = "") {
+    const trimmed = String(str || "").trim();
+    if (!trimmed) return false;
+    return /^\{[\s\S]*"(?:reply|rewritten_?user|detected_?language|heart_?feeling|memory_?updates)"\s*:/.test(trimmed);
+}
+
 /**
- * Safely parses Indica Brain's JSON output with automatic fallback if a fallback model emits raw prose.
+ * Safely parses Indica Brain's JSON output with multi-pass repair and regex extraction
+ * so raw JSON metadata NEVER leaks into visible chat bubbles or TTS speech.
  */
 export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", originalMessage = "") {
     const cleanedOriginal = cleanVoiceTranscript(originalMessage) || String(originalMessage || "").trim();
-    const fallbackResult = (replyStr) => ({
-        rewrittenUser: cleanedOriginal,
-        detectedLanguage: fallbackLang,
-        reply: sanitizeSpokenText(replyStr),
-        detailedSummary: "",
-        visualTitle: "",
-        needsBrowse: false,
-        browseQuery: "",
-        isNewTopic: false,
-        detectedEmotion: "neutral",
-        emotionCue: "",
-        heartFeeling: "",
-        heartThought: "",
-        browserAction: null,
-        selfLearned: "",
-        talkedToSomeoneElse: false,
-        memoryUpdates: [],
-        correctionApplied: "",
-        shouldEndCall: false,
-    });
+    const fallbackResult = (replyStr) => {
+        const cleanReply = looksLikeRawBrainJson(replyStr) ? "" : sanitizeSpokenText(replyStr);
+        return {
+            rewrittenUser: cleanedOriginal,
+            detectedLanguage: fallbackLang,
+            reply: cleanReply,
+            detailedSummary: "",
+            visualTitle: "",
+            needsBrowse: false,
+            browseQuery: "",
+            isNewTopic: false,
+            detectedEmotion: "neutral",
+            emotionCue: "",
+            heartFeeling: "",
+            heartThought: "",
+            browserAction: null,
+            selfLearned: "",
+            talkedToSomeoneElse: false,
+            memoryUpdates: [],
+            correctionApplied: "",
+            shouldEndCall: false,
+        };
+    };
 
     if (!rawContent || typeof rawContent !== "string") {
         return fallbackResult("");
@@ -856,26 +890,66 @@ export function parseCognitiveBrainOutput(rawContent, fallbackLang = "hi", origi
         .trim();
 
     let parsed = null;
-    try {
-        parsed = JSON.parse(unfenced);
-    } catch {
+    const tryParseJson = (candidate) => {
+        if (!candidate) return null;
+        try {
+            return JSON.parse(candidate);
+        } catch {
+            // Repair common LLM JSON glitches: trailing commas & raw unescaped newlines inside JSON strings
+            const repaired = candidate
+                .replace(/,\s*([}\]])/g, "$1")
+                .replace(/\r?\n/g, " ");
+            try {
+                return JSON.parse(repaired);
+            } catch {
+                return null;
+            }
+        }
+    };
+
+    parsed = tryParseJson(unfenced);
+    if (!parsed) {
         const firstBrace = unfenced.indexOf("{");
         const lastBrace = unfenced.lastIndexOf("}");
         if (firstBrace !== -1 && lastBrace > firstBrace) {
-            try {
-                parsed = JSON.parse(unfenced.slice(firstBrace, lastBrace + 1));
-            } catch {
-                parsed = null;
-            }
+            parsed = tryParseJson(unfenced.slice(firstBrace, lastBrace + 1));
+        }
+    }
+
+    if (!parsed && looksLikeRawBrainJson(unfenced)) {
+        const recoveredReply = extractJsonStringField(unfenced, "reply");
+        if (recoveredReply) {
+            parsed = {
+                reply: recoveredReply,
+                rewritten_user: extractJsonStringField(unfenced, "rewritten_user") || extractJsonStringField(unfenced, "rewrittenuser"),
+                detected_language: extractJsonStringField(unfenced, "detected_language") || extractJsonStringField(unfenced, "detectedlanguage"),
+                detailed_summary: extractJsonStringField(unfenced, "detailed_summary") || extractJsonStringField(unfenced, "detailedsummary"),
+                visual_title: extractJsonStringField(unfenced, "visual_title") || extractJsonStringField(unfenced, "visualtitle"),
+                browse_query: extractJsonStringField(unfenced, "browse_query") || extractJsonStringField(unfenced, "browsequery"),
+                detected_emotion: extractJsonStringField(unfenced, "detected_emotion") || extractJsonStringField(unfenced, "detectedemotion"),
+                emotion_cue: extractJsonStringField(unfenced, "emotion_cue") || extractJsonStringField(unfenced, "emotioncue"),
+                heart_feeling: extractJsonStringField(unfenced, "heart_feeling") || extractJsonStringField(unfenced, "heartfeeling"),
+                heart_thought: extractJsonStringField(unfenced, "heart_thought") || extractJsonStringField(unfenced, "heartthought"),
+                self_learned: extractJsonStringField(unfenced, "self_learned") || extractJsonStringField(unfenced, "selflearned"),
+                correction_applied: extractJsonStringField(unfenced, "correction_applied") || extractJsonStringField(unfenced, "correctionapplied"),
+                needs_browse: extractJsonBooleanField(unfenced, "needs_browse", false),
+                is_new_topic: extractJsonBooleanField(unfenced, "is_new_topic", false),
+                talked_to_someone_else: extractJsonBooleanField(unfenced, "talked_to_someone_else", false),
+                should_end_call: extractJsonBooleanField(unfenced, "should_end_call", false),
+            };
         }
     }
 
     if (parsed && typeof parsed === "object" && typeof parsed.reply === "string" && parsed.reply.trim()) {
         const reply = sanitizeSpokenText(parsed.reply);
-        const rawRewritten = typeof parsed.rewritten_user === "string" ? parsed.rewritten_user.trim() : "";
+        const rawRewritten = typeof (parsed.rewritten_user ?? parsed.rewrittenuser) === "string"
+            ? String(parsed.rewritten_user ?? parsed.rewrittenuser).trim()
+            : "";
         const rewrittenUser = rawRewritten && rawRewritten.length >= 1 ? rawRewritten : cleanedOriginal;
 
-        let detectedLanguage = typeof parsed.detected_language === "string" ? parsed.detected_language.toLowerCase().trim() : fallbackLang;
+        let detectedLanguage = typeof (parsed.detected_language ?? parsed.detectedlanguage) === "string"
+            ? String(parsed.detected_language ?? parsed.detectedlanguage).toLowerCase().trim()
+            : fallbackLang;
         if (!detectedLanguage || detectedLanguage === "auto") {
             detectedLanguage = detectLanguage(reply, "auto", fallbackLang);
         }

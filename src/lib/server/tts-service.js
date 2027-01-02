@@ -261,6 +261,10 @@ const GEMINI_TTS_MODELS = [
     "gemini-3.1-flash-tts-preview",
     "gemini-2.5-flash-preview-tts",
 ];
+const GEMINI_LIVE_AUDIO_MODELS = [
+    "gemini-3.8-live",
+    "gemini-2.5-flash-native-audio-latest",
+];
 let geminiCooldownUntil = 0;
 let geminiCooldownKey = "";
 let groqTtsCooldownUntil = 0;
@@ -1052,10 +1056,11 @@ export class ServerTtsService {
                     }
                     if (response.status === 429 || response.status === 404) {
                         sawRateLimit = response.status === 429;
-                        // Daily quota vs transient RPM cooldown per model so remaining 3.8 / 3.1 models stay active!
+                        // Only apply long cooldown for TRUE daily exhaustion ("PerDay" / "retry in Xh");
+                        // short per-minute RPM spikes recover after 25s so Leda comes right back!
                         const errTxt = await response.text().catch(() => "");
-                        const perDayExhausted = /PerDay|free_tier_requests.*limit:\s*\d+/i.test(errTxt);
-                        geminiModelCooldownUntil.set(modelId, Date.now() + (perDayExhausted ? 30 * 60 * 1000 : 45 * 1000));
+                        const perDayExhausted = /PerDay|requests\s+per\s+day|retry\s+in\s+\d+h/i.test(errTxt);
+                        geminiModelCooldownUntil.set(modelId, Date.now() + (perDayExhausted ? 15 * 60 * 1000 : 25 * 1000));
                         console.warn(`Gemini TTS model ${modelId} unavailable (${response.status}), trying next Leda model`);
                     }
                     continue;
@@ -1087,12 +1092,145 @@ export class ServerTtsService {
             }
         }
 
+        // Fallback Leda Tier: Gemini Live Audio WebSocket (`gemini-3.8-live`, `gemini-2.5-flash-native-audio-latest`)
+        // Uses separate 20 RPD / 5 RPM Live API pools so cute Leda keeps speaking even if REST TTS pools hit quota!
+        if (!sawHardAuthError) {
+            for (const liveModel of GEMINI_LIVE_AUDIO_MODELS) {
+                const liveCooldownEnd = Number(geminiModelCooldownUntil.get(liveModel) || 0);
+                if (liveCooldownEnd > Date.now()) continue;
+
+                const liveResult = await this.synthesizeGeminiLiveAudio(liveModel, apiKey, voiceName, text, effectiveLang);
+                if (liveResult?.wavBuffer) {
+                    geminiCooldownUntil = 0;
+                    return liveResult;
+                }
+                if (liveResult?.rateLimited) {
+                    geminiModelCooldownUntil.set(liveModel, Date.now() + 60 * 1000);
+                }
+            }
+        }
+
         if (sawHardAuthError || sawRateLimit) {
             geminiCooldownKey = apiKey;
-            geminiCooldownUntil = Date.now() + 15 * 1000;
+            geminiCooldownUntil = Date.now() + 12 * 1000;
             return { wavBuffer: null, throttled: true };
         }
         return null;
+    }
+
+    static async synthesizeGeminiLiveAudio(modelId, apiKey, voiceName, cleanText, langCode = "hi") {
+        try {
+            const { default: WebSocket } = await import("isomorphic-ws");
+            const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+
+            return await new Promise((resolve) => {
+                let ws = null;
+                let done = false;
+                const pcmChunks = [];
+
+                const finish = (result) => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timeout);
+                    try {
+                        ws?.close();
+                    } catch {
+                        // ignore
+                    }
+                    resolve(result);
+                };
+
+                const timeout = setTimeout(() => finish(null), 9500);
+                try {
+                    ws = new WebSocket(url);
+                } catch {
+                    finish(null);
+                    return;
+                }
+
+                ws.onopen = () => {
+                    ws.send(JSON.stringify({
+                        setup: {
+                            model: `models/${modelId}`,
+                            generationConfig: {
+                                responseModalities: ["AUDIO"],
+                                speechConfig: {
+                                    voiceConfig: {
+                                        prebuiltVoiceConfig: { voiceName },
+                                    },
+                                },
+                            },
+                            systemInstruction: {
+                                parts: [{
+                                    text: `You are an expressive young Indian girl voice narrator (${langCode === "hi" ? "Hindi / Hinglish" : langCode}). Read ONLY the user's exact message verbatim with warm affectionate human emotion and natural breath rhythm—add zero extra words.`,
+                                }],
+                            },
+                        },
+                    }));
+                };
+
+                ws.onmessage = async (ev) => {
+                    let raw = "";
+                    try {
+                        if (typeof ev.data === "string") raw = ev.data;
+                        else if (Buffer.isBuffer(ev.data)) raw = ev.data.toString("utf8");
+                        else if (ev.data?.arrayBuffer) raw = Buffer.from(await ev.data.arrayBuffer()).toString("utf8");
+                        else raw = String(ev.data || "");
+                    } catch {
+                        return;
+                    }
+
+                    let msg;
+                    try {
+                        msg = JSON.parse(raw);
+                    } catch {
+                        return;
+                    }
+
+                    if (msg.setupComplete) {
+                        ws.send(JSON.stringify({
+                            clientContent: {
+                                turns: [{ role: "user", parts: [{ text: String(cleanText || "").trim() }] }],
+                                turnComplete: true,
+                            },
+                        }));
+                        return;
+                    }
+
+                    const parts = msg.serverContent?.modelTurn?.parts || [];
+                    for (const p of parts) {
+                        if (p.inlineData?.data) {
+                            pcmChunks.push(Buffer.from(p.inlineData.data, "base64"));
+                        }
+                    }
+
+                    if (msg.serverContent?.turnComplete) {
+                        if (pcmChunks.length > 0) {
+                            const wavBuf = pcm16MonoToWavBuffer(Buffer.concat(pcmChunks), 24000);
+                            if (wavBuf && wavBuf.length > 44) {
+                                finish({
+                                    wavBuffer: wavBuf,
+                                    contentType: "audio/wav",
+                                    provider: `${modelId}-${voiceName.toLowerCase()}`,
+                                    throttled: false,
+                                });
+                                return;
+                            }
+                        }
+                        finish(null);
+                    }
+                };
+
+                ws.onerror = () => finish(null);
+                ws.onclose = (ev) => {
+                    const reason = String(ev?.reason || "");
+                    const rateLimited = ev?.code === 1008 || /quota|limit|429|resource/i.test(reason);
+                    finish(rateLimited ? { wavBuffer: null, rateLimited: true } : null);
+                };
+            });
+        } catch {
+            return null;
+        }
     }
 
     static async synthesize(text, language = "hi", customVoiceId, emotion = "", voiceTelemetry = null, preferFreeVoice = false) {

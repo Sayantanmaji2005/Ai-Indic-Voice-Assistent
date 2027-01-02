@@ -928,7 +928,7 @@ async function executeLiveChatTurn(authenticatedUser, body, emit = () => {}) {
             cleanMsg: brainUserTurnMsg,
             cameraImage,
             screenImage,
-            maxTokens: (isDetailOrVisualRequest || hasScreenShare) ? 900 : 560,
+            maxTokens: (isDetailOrVisualRequest || hasScreenShare) ? 1050 : 780,
         });
     }
 
