@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { ServerTtsService } from "@/lib/server/tts-service";
 
+export const maxDuration = 60;
+
 export async function POST(request) {
     try {
         const { text, language, voiceId, emotion, voiceTelemetry, stream = true, preferFreeVoice = false } = (await request.json());

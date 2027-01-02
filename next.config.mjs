@@ -7,7 +7,7 @@ const nextConfig = {
       process.env.VERCEL_DEPLOYMENT_ID ||
       `indica-${Date.now().toString(36)}`,
   },
-  serverExternalPackages: ["tesseract.js", "msedge-tts"],
+  serverExternalPackages: ["tesseract.js", "msedge-tts", "ws", "isomorphic-ws"],
   experimental: {
     cpus: 1,
   },

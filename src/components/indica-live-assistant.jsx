@@ -2711,7 +2711,7 @@ export function IndicaLiveAssistant({
             } catch {
                 // ignore
             }
-        }, 30000);
+        }, 38000);
 
         try {
             const ttsRes = await fetch("/api/tts", {

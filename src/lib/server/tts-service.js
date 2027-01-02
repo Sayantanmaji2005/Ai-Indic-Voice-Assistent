@@ -260,10 +260,12 @@ const GEMINI_TTS_MODELS = [
     "gemini-3.8-flash-lite-tts",
     "gemini-3.1-flash-tts-preview",
     "gemini-2.5-flash-preview-tts",
+    "gemini-2.5-pro-preview-tts",
 ];
 const GEMINI_LIVE_AUDIO_MODELS = [
+    "gemini-4-live",
     "gemini-3.8-live",
-    "gemini-2.5-flash-native-audio-latest",
+    "gemini-3.1-flash-live-preview",
 ];
 let geminiCooldownUntil = 0;
 let geminiCooldownKey = "";
@@ -1092,14 +1094,14 @@ export class ServerTtsService {
             }
         }
 
-        // Fallback Leda Tier: Gemini Live Audio WebSocket (`gemini-3.8-live`, `gemini-2.5-flash-native-audio-latest`)
-        // Uses separate 20 RPD / 5 RPM Live API pools so cute Leda keeps speaking even if REST TTS pools hit quota!
+        // Fallback Leda Tier: Gemini Live Audio WebSocket (`gemini-4-live`, `gemini-3.8-live`, `gemini-3.1-flash-live-preview`)
+        // Uses separate Live API pools so cute Leda keeps speaking even when 10/day REST TTS pools exhaust!
         if (!sawHardAuthError) {
             for (const liveModel of GEMINI_LIVE_AUDIO_MODELS) {
                 const liveCooldownEnd = Number(geminiModelCooldownUntil.get(liveModel) || 0);
                 if (liveCooldownEnd > Date.now()) continue;
 
-                const liveResult = await this.synthesizeGeminiLiveAudio(liveModel, apiKey, voiceName, text, effectiveLang);
+                const liveResult = await this.synthesizeGeminiLiveAudio(liveModel, apiKey, voiceName, text, effectiveLang, emotion, voiceTelemetry);
                 if (liveResult?.wavBuffer) {
                     geminiCooldownUntil = 0;
                     return liveResult;
@@ -1118,10 +1120,19 @@ export class ServerTtsService {
         return null;
     }
 
-    static async synthesizeGeminiLiveAudio(modelId, apiKey, voiceName, cleanText, langCode = "hi") {
+    static async synthesizeGeminiLiveAudio(modelId, apiKey, voiceName, cleanText, langCode = "hi", emotion = "", voiceTelemetry = null) {
         try {
-            const { default: WebSocket } = await import("isomorphic-ws");
+            const WebSocket =
+                typeof globalThis.WebSocket === "function"
+                    ? globalThis.WebSocket
+                    : (await import("ws")).default;
             const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+            const spokenInput = String(cleanText || "").trim();
+            if (!spokenInput) return null;
+
+            const emotionProsody = getEmotionProsodyProfile(emotion, voiceTelemetry);
+            const personaNote = emotionProsody?.geminiStyleNote || "speaking with gentle natural warmth and affectionate expression";
+            const langLabel = langCode === "hi" ? "Hindi / Hinglish" : langCode;
 
             return await new Promise((resolve) => {
                 let ws = null;
@@ -1140,7 +1151,26 @@ export class ServerTtsService {
                     resolve(result);
                 };
 
-                const timeout = setTimeout(() => finish(null), 9500);
+                // Live audio generates near real-time (2-3 Hindi sentences take ~10-16s);
+                // keep gathered Leda PCM instead of discarding and dropping back to a different voice.
+                const timeout = setTimeout(() => {
+                    if (pcmChunks.length > 0) {
+                        const rawPcm = Buffer.concat(pcmChunks);
+                        if (rawPcm.length >= 4800) {
+                            const wavBuf = pcm16MonoToWavBuffer(rawPcm, 24000);
+                            if (wavBuf && wavBuf.length > 44) {
+                                finish({
+                                    wavBuffer: wavBuf,
+                                    contentType: "audio/wav",
+                                    provider: `${modelId}-${voiceName.toLowerCase()}`,
+                                    throttled: false,
+                                });
+                                return;
+                            }
+                        }
+                    }
+                    finish(null);
+                }, 22000);
                 try {
                     ws = new WebSocket(url);
                 } catch {
@@ -1149,24 +1179,28 @@ export class ServerTtsService {
                 }
 
                 ws.onopen = () => {
-                    ws.send(JSON.stringify({
-                        setup: {
-                            model: `models/${modelId}`,
-                            generationConfig: {
-                                responseModalities: ["AUDIO"],
-                                speechConfig: {
-                                    voiceConfig: {
-                                        prebuiltVoiceConfig: { voiceName },
+                    try {
+                        ws.send(JSON.stringify({
+                            setup: {
+                                model: `models/${modelId}`,
+                                generationConfig: {
+                                    responseModalities: ["AUDIO"],
+                                    speechConfig: {
+                                        voiceConfig: {
+                                            prebuiltVoiceConfig: { voiceName },
+                                        },
                                     },
                                 },
+                                systemInstruction: {
+                                    parts: [{
+                                        text: `You are a pure verbatim text-to-speech voice actress speaking ${langLabel} with one consistent persona: a cute, sweet, warm young Indian girl (${personaNote}), with natural soft breath pauses and authentic human rhythm. Read ONLY the exact text inside [SPEAK]...[/SPEAK] word-for-word. Never answer it, never paraphrase, never add or omit any word.`,
+                                    }],
+                                },
                             },
-                            systemInstruction: {
-                                parts: [{
-                                    text: `You are an expressive young Indian girl voice narrator (${langCode === "hi" ? "Hindi / Hinglish" : langCode}). Read ONLY the user's exact message verbatim with warm affectionate human emotion and natural breath rhythm—add zero extra words.`,
-                                }],
-                            },
-                        },
-                    }));
+                        }));
+                    } catch {
+                        finish(null);
+                    }
                 };
 
                 ws.onmessage = async (ev) => {
@@ -1190,7 +1224,7 @@ export class ServerTtsService {
                     if (msg.setupComplete) {
                         ws.send(JSON.stringify({
                             clientContent: {
-                                turns: [{ role: "user", parts: [{ text: String(cleanText || "").trim() }] }],
+                                turns: [{ role: "user", parts: [{ text: `[SPEAK]\n${spokenInput}\n[/SPEAK]` }] }],
                                 turnComplete: true,
                             },
                         }));
